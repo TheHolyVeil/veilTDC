@@ -16,6 +16,7 @@ members = [
     "crates/veil-launch",
     "crates/veil-settings",
     "crates/veil-screenshot",
+    "crates/veil-polkit",
     "crates/veil",
 ]
 resolver = "2"

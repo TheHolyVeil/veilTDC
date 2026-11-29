@@ -457,9 +457,11 @@ fn draw_menu(text: &mut TextSystem, pm: &mut Pixmap, t: &Theme, m: Menu, cx: f32
 fn draw_avatar(pm: &mut Pixmap, av: &Pixmap, cx: f32, cy: f32, r: f32) {
     let scale = 2.0 * r / av.width() as f32;
     let to_canvas = Transform::from_translate(cx - r, cy - r).pre_scale(scale, scale);
-    let mut paint = Paint::default();
-    paint.shader = Pattern::new(av.as_ref(), SpreadMode::Pad, FilterQuality::Bicubic, 1.0, to_canvas);
-    paint.anti_alias = true;
+    let paint = Paint {
+        shader: Pattern::new(av.as_ref(), SpreadMode::Pad, FilterQuality::Bicubic, 1.0, to_canvas),
+        anti_alias: true,
+        ..Default::default()
+    };
     let mut pb = PathBuilder::new();
     pb.push_circle(cx, cy, r);
     if let Some(path) = pb.finish() {

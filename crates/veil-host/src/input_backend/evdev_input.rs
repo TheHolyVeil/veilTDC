@@ -199,12 +199,20 @@ impl InputBackend for EvdevInput {
             .collect();
 
         let mut was_active = true;
-        // Maps the kernel's wall-clock event timestamps onto `Instant`s.
-        let clock = (std::time::Instant::now(), std::time::SystemTime::now());
+        // Maps the kernel's event timestamps onto `Instant`s (monotonic, so a
+        // wall-clock step cannot skew typing detection).
+        let clock = EventClock::new(&devices);
         // Disable-while-typing for the touchpad: default on, set by
         // `[touchpad]` in config.toml (re-read live via `refresh`), and
         // overridden by `VEIL_DWT=off` / `VEIL_DWT=<ms>` when that is set.
         let mut dwt = Dwt::configured();
+        // Within one wakeup the keyboards and mice are read before the
+        // touchpads, so a key and a palm that arrive together are judged in
+        // the right order (the keyboard is always known when the pad is).
+        let order: Vec<usize> = (0..devices.len())
+            .filter(|&i| touchpads[i].is_none())
+            .chain((0..devices.len()).filter(|&i| touchpads[i].is_some()))
+            .collect();
 
         while running.load(Ordering::Relaxed) {
             dwt.refresh();
@@ -317,7 +325,18 @@ impl InputBackend for EvdevInput {
             if n <= 0 {
                 continue;
             } // 0 = timeout, <0 = EINTR/error → re-check running
-            for (i, dev) in devices.iter_mut().enumerate() {
+            let mut pads_synced = false;
+            for &i in &order {
+                if !pads_synced && touchpads[i].is_some() {
+                    // Every keyboard above has been read: tell the pads what
+                    // the typing state is, whether or not they have events.
+                    pads_synced = true;
+                    let state = dwt.typing(std::time::Instant::now());
+                    for tp in touchpads.iter_mut().flatten() {
+                        tp.set_typing(state);
+                    }
+                }
+                let dev = &mut devices[i];
                 let re = pfds[i].revents;
                 pfds[i].revents = 0;
                 if re & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
@@ -340,9 +359,6 @@ impl InputBackend for EvdevInput {
                 let mut moved = false;
                 let mut tp_out: Vec<touchpad::Out> = Vec::new();
                 let mut ts_out: Vec<touchscreen::Out> = Vec::new();
-                let now = std::time::Instant::now();
-                // Is the user typing right now? Decided once per batch.
-                let typing = dwt.blocks(now);
                 // Output size in pixels: the touchscreen measures slop and
                 // scroll distance on screen, not in device units.
                 let touch_size = (
@@ -354,11 +370,9 @@ impl InputBackend for EvdevInput {
                     // BTN_TOOL_*, SYN_REPORT) feed the touchpad state machine.
                     // The physical click (BTN_LEFT..) falls through below.
                     if let Some(tp) = touchpads[i].as_mut() {
-                        // Typing in progress: palm rejection (see `Dwt`).
-                        tp.set_blocked(typing);
                         let ours = match ev.destructure() {
                             EventSummary::Key(_, key, value) if value != 2 => {
-                                tp.key(key.code(), value == 1, now)
+                                tp.key(key.code(), value == 1, event_time(clock, ev.timestamp()))
                             }
                             EventSummary::AbsoluteAxis(_, axis, value) => {
                                 // Non-position axes (MT slots, pressure) are
@@ -639,17 +653,74 @@ fn emit_touch(
     }
 }
 
-/// The `Instant` a kernel event timestamp corresponds to, given a matching
-/// `(Instant, SystemTime)` pair taken at the same moment. Evdev stamps events
-/// with the wall clock. Falls back to the base instant for anything that
-/// does not map (a clock step, a different clock id).
-fn event_time(
-    base: (std::time::Instant, std::time::SystemTime),
-    ts: std::time::SystemTime,
-) -> std::time::Instant {
-    match ts.duration_since(base.1) {
-        Ok(d) => base.0 + d,
-        Err(e) => base.0.checked_sub(e.duration()).unwrap_or(base.0),
+/// `EVIOCSCLOCKID` = `_IOW('E', 0xa0, int)`: choose the clock the kernel
+/// stamps a device's events with. `evdev` 0.13 has the ioctl but keeps it
+/// private.
+const EVIOCSCLOCKID: libc::Ioctl = 0x4004_45a0;
+
+/// Turns kernel event timestamps into `Instant`s.
+///
+/// Events are stamped with the wall clock by default. Anchoring that to an
+/// `Instant` once at startup breaks when the wall clock steps afterwards (NTP
+/// right after login is common): every key then lands seconds off, and
+/// disable-while-typing either never blocks or blocks for ages. So each device
+/// is switched to `CLOCK_MONOTONIC`, the clock `Instant` itself uses on Linux.
+/// If any device refuses, everything falls back to the wall clock.
+#[derive(Clone, Copy)]
+struct EventClock {
+    base: std::time::Instant,
+    /// What the kernel's clock read at `base`, as a duration since its epoch.
+    base_ts: std::time::Duration,
+}
+
+impl EventClock {
+    fn new(devices: &[Device]) -> Self {
+        let set = |clk: libc::c_int| {
+            devices.iter().fold(true, |ok, d| {
+                // SAFETY: plain ioctl with a pointer to a live c_int.
+                ok & (unsafe { libc::ioctl(d.as_raw_fd(), EVIOCSCLOCKID, &clk) } == 0)
+            })
+        };
+        let monotonic = set(libc::CLOCK_MONOTONIC);
+        if !monotonic {
+            eprintln!("[veil-host] evdev: monotonic event clock unavailable, using the wall clock");
+            set(libc::CLOCK_REALTIME);
+        }
+        let base = std::time::Instant::now();
+        let base_ts = if monotonic {
+            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            // SAFETY: valid pointer to a timespec.
+            unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+            std::time::Duration::new(ts.tv_sec.max(0) as u64, ts.tv_nsec.max(0) as u32)
+        } else {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+        };
+        Self { base, base_ts }
+    }
+}
+
+/// The `Instant` a kernel event timestamp corresponds to. An event cannot be
+/// from the future or from long ago, so anything outside that (a synthetic
+/// event stamped by the wall clock, a clock oddity) reads as "just now".
+fn event_time(clock: EventClock, ts: std::time::SystemTime) -> std::time::Instant {
+    let now = std::time::Instant::now();
+    let Ok(d) = ts.duration_since(std::time::UNIX_EPOCH) else {
+        return now;
+    };
+    let t = if d >= clock.base_ts {
+        clock.base + (d - clock.base_ts)
+    } else {
+        match clock.base.checked_sub(clock.base_ts - d) {
+            Some(t) => t,
+            None => return now,
+        }
+    };
+    if t > now || now.duration_since(t) > std::time::Duration::from_secs(10) {
+        now
+    } else {
+        t
     }
 }
 

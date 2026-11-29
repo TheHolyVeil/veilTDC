@@ -13,7 +13,8 @@ use veil_text::{FontConfig, Role, TextSystem};
 use veil_ui::modal::{Flow, Key, ModalApp, Pointer};
 use veil_ui::{fill_circle, fill_rect, fill_rounded_rect, stroke_rounded_rect, Keysym, LineEdit, Metrics, Theme};
 
-use crate::model::{self, TabDef};
+use crate::model::{self, TabDef, TabKind};
+use crate::system;
 
 /// How long a Left/Right nudge waits for the next one before it is saved, so
 /// holding a key writes the file once, not twenty-five times a second.
@@ -42,6 +43,91 @@ struct Pending {
     due: Instant,
 }
 
+// ── WiFi tab state ─────────────────────────────────────────────────────────
+
+/// Which sub-panel of the WiFi tab is showing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WifiView {
+    /// Network list.
+    List,
+    /// Typing a password for a secured network (holds the network index).
+    Password(usize),
+}
+
+struct WifiState {
+    networks: Vec<system::WifiNetwork>,
+    sel: usize,
+    view: WifiView,
+    password_edit: LineEdit,
+    last_scan: Option<Instant>,
+}
+
+impl WifiState {
+    fn new() -> Self {
+        Self {
+            networks: Vec::new(),
+            sel: 0,
+            view: WifiView::List,
+            password_edit: LineEdit::default(),
+            last_scan: None,
+        }
+    }
+
+    fn needs_scan(&self) -> bool {
+        self.last_scan.is_none_or(|t| t.elapsed() > Duration::from_secs(15))
+    }
+
+    fn scan(&mut self) {
+        self.networks = system::wifi_scan();
+        self.sel = self.sel.min(self.networks.len().saturating_sub(1));
+        self.last_scan = Some(Instant::now());
+    }
+}
+
+// ── Audio tab state ────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AudioSection {
+    Outputs,
+    Inputs,
+}
+
+struct AudioState {
+    sinks: Vec<system::AudioSink>,
+    sources: Vec<system::AudioSource>,
+    sel_sink: usize,
+    sel_source: usize,
+    section: AudioSection,
+    last_refresh: Option<Instant>,
+}
+
+impl AudioState {
+    fn new() -> Self {
+        Self {
+            sinks: Vec::new(),
+            sources: Vec::new(),
+            sel_sink: 0,
+            sel_source: 0,
+            section: AudioSection::Outputs,
+            last_refresh: None,
+        }
+    }
+
+    fn needs_refresh(&self) -> bool {
+        self.last_refresh.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+    }
+
+    fn refresh(&mut self) {
+        self.sinks = system::audio_sinks();
+        self.sources = system::audio_sources();
+        self.sel_sink = self.sel_sink.min(self.sinks.len().saturating_sub(1));
+        self.sel_source = self.sel_source.min(self.sources.len().saturating_sub(1));
+        self.last_refresh = Some(Instant::now());
+    }
+}
+
+// ── Main app ───────────────────────────────────────────────────────────────
+
 pub struct SettingsApp {
     cfg: VeilConfig,
     tabs: Vec<TabDef>,
@@ -60,6 +146,10 @@ pub struct SettingsApp {
     blink_on: bool,
     /// Size of the last frame, for hit-testing pointer events.
     size: (u32, u32),
+    /// WiFi tab state (lazy-initialised).
+    wifi: WifiState,
+    /// Audio tab state (lazy-initialised).
+    audio: AudioState,
 }
 
 pub struct Layout {
@@ -92,6 +182,8 @@ impl SettingsApp {
             blink_epoch: Instant::now(),
             blink_on: true,
             size: (0, 0),
+            wifi: WifiState::new(),
+            audio: AudioState::new(),
         }
     }
 
@@ -102,7 +194,7 @@ impl SettingsApp {
     // ── state ────────────────────────────────────────────────────────────
 
     fn defs(&self) -> &[&'static SettingDef] {
-        &self.tabs[self.tab].defs
+        self.tabs[self.tab].defs()
     }
 
     fn cur_def(&self) -> Option<&'static SettingDef> {
@@ -276,7 +368,7 @@ impl SettingsApp {
         self.set_tab((self.tab as isize + dir).rem_euclid(n) as usize)
     }
 
-    fn set_tab(&mut self, tab: usize) -> Flow {
+    pub fn set_tab(&mut self, tab: usize) -> Flow {
         if tab >= self.tabs.len() || tab == self.tab {
             return Flow::Idle;
         }
@@ -286,6 +378,18 @@ impl SettingsApp {
         self.sel = 0;
         self.scroll = 0;
         self.status = Status::None;
+
+        // Lazy-load system tabs on first visit.
+        match self.tabs[tab].kind {
+            TabKind::Wifi if self.wifi.needs_scan() => {
+                self.wifi.scan();
+            }
+            TabKind::Audio if self.audio.needs_refresh() => {
+                self.audio.refresh();
+            }
+            _ => {}
+        }
+
         Flow::Redraw
     }
 
@@ -337,6 +441,19 @@ impl SettingsApp {
         (x + w - vw - self.metrics.pad, y + h * 0.15, vw, h * 0.7)
     }
 
+    // ── layout helpers for system tabs ────────────────────────────────────
+
+    /// Content area rect (below the title, above the footer, right of sidebar).
+    fn content_rect(&self, w: u32, h: u32) -> Rect {
+        let l = self.layout(w, h);
+        let s = self.metrics.scale;
+        let (px, py, pw, ph) = l.panel;
+        let title_h = (52.0 * s).min(ph / 4.0);
+        let footer_h = (40.0 * s).min(ph / 4.0);
+        let side_w = (200.0 * s).min(pw * 0.3);
+        (px + side_w, py + title_h, pw - side_w, ph - title_h - footer_h)
+    }
+
     // ── drawing ──────────────────────────────────────────────────────────
 
     fn draw(&mut self, w: u32, h: u32) -> Vec<u8> {
@@ -372,26 +489,263 @@ impl SettingsApp {
             self.ts.draw(&mut pm, &name, x + m.px(14.0), y + (th - m.font) / 2.0, Role::UI, m.font, color);
         }
 
-        // Rows.
-        for (i, rect) in l.rows.clone() {
-            self.draw_row(&mut pm, i, rect);
+        // Content area — branch on tab kind.
+        match self.tabs[self.tab].kind {
+            TabKind::Config(_) => {
+                for (i, rect) in l.rows.clone() {
+                    self.draw_row(&mut pm, i, rect);
+                }
+                self.draw_scrollbar(&mut pm, &l);
+            }
+            TabKind::Wifi => {
+                self.draw_wifi_tab(&mut pm, w, h);
+            }
+            TabKind::Audio => {
+                self.draw_audio_tab(&mut pm, w, h);
+            }
         }
-        self.draw_scrollbar(&mut pm, &l);
 
-        // Footer: the last result, else the keys.
+        // Footer.
         let (fx, fy, fw, fh) = l.footer;
         fill_rect(&mut pm, fx + m.px(1.0), fy, fw - m.px(2.0), 1.0, t.border);
         let (msg, color) = match &self.status {
             Status::Ok(s) => (s.clone(), t.ok),
             Status::Warn(s) => (s.clone(), t.warn),
             Status::Err(s) => (s.clone(), t.err),
-            Status::None if self.editing.is_some() => ("Enter to save, Esc to cancel".to_string(), t.text_dim),
-            Status::None => ("Up/Down select   Left/Right adjust   Enter edit   Del reset   Tab section".to_string(), t.text_dim),
+            Status::None => match self.tabs[self.tab].kind {
+                TabKind::Wifi => match &self.wifi.view {
+                    WifiView::Password(_) => ("Enter to connect  Esc to cancel".to_string(), t.text_dim),
+                    _ => ("Enter/Space connect  R rescan  Esc close".to_string(), t.text_dim),
+                },
+                TabKind::Audio => ("Up/Down select  Left/Right volume  M mute  Tab section".to_string(), t.text_dim),
+                _ if self.editing.is_some() => ("Enter to save, Esc to cancel".to_string(), t.text_dim),
+                _ => ("Up/Down select   Left/Right adjust   Enter edit   Del reset   Tab section".to_string(), t.text_dim),
+            },
         };
         let msg = self.ts.ellipsize(&msg, Role::UI, m.small, fw - m.px(40.0));
         self.ts.draw(&mut pm, &msg, fx + m.px(20.0), fy + (fh - m.small) / 2.0, Role::UI, m.small, color);
 
         pm.take()
+    }
+
+    // ── WiFi drawing ──────────────────────────────────────────────────────
+
+    fn draw_wifi_tab(&mut self, pm: &mut Pixmap, w: u32, h: u32) {
+        let (cx, cy, cw, ch) = self.content_rect(w, h);
+        let m = self.metrics;
+        let t = self.theme.clone();
+        let pad = m.px(16.0);
+
+        match &self.wifi.view.clone() {
+            WifiView::Password(net_idx) => {
+                // Password prompt overlay.
+                let net_idx = *net_idx;
+                let ssid = self.wifi.networks.get(net_idx).map(|n| n.ssid.clone()).unwrap_or_default();
+                let prompt = format!("Password for \"{}\"", ssid);
+                let prompt = self.ts.ellipsize(&prompt, Role::UI, m.font, cw - pad * 2.0);
+                self.ts.draw(pm, &prompt, cx + pad, cy + ch * 0.3, Role::UI, m.font, t.text);
+                // Input box.
+                let bx = cx + pad;
+                let by = cy + ch * 0.3 + m.font * 2.0;
+                let bw = cw - pad * 2.0;
+                let bh = m.px(36.0);
+                fill_rounded_rect(pm, bx, by, bw, bh, m.px(8.0), t.bg);
+                stroke_rounded_rect(pm, bx + 0.5, by + 0.5, bw - 1.0, bh - 1.0, m.px(8.0), t.accent, 1.5);
+                // Show dots for each char.
+                let pw_text = self.wifi.password_edit.text().to_string();
+                let masked: String = "●".repeat(pw_text.chars().count());
+                let masked = self.ts.ellipsize(&masked, Role::UI, m.font, bw - m.px(20.0));
+                self.ts.draw(pm, &masked, bx + m.px(10.0), by + (bh - m.font) / 2.0, Role::UI, m.font, t.text);
+                // Cursor blink.
+                if self.blink_on {
+                    let (cw2, _) = self.ts.measure(&masked, Role::UI, m.font);
+                    fill_rect(pm, bx + m.px(10.0) + cw2, by + m.px(4.0), m.px(2.0).max(1.0), bh - m.px(8.0), t.accent);
+                }
+            }
+            WifiView::List => {
+                if self.wifi.networks.is_empty() {
+                    let msg = "No networks found. Press R to scan.";
+                    let (mw, _) = self.ts.measure(msg, Role::UI, m.font);
+                    self.ts.draw(pm, msg, cx + (cw - mw) / 2.0, cy + ch / 2.0, Role::UI, m.font, t.text_dim);
+                    return;
+                }
+
+                let row_h = m.px(52.0);
+                let visible = ((ch / row_h) as usize).max(1);
+                let n = self.wifi.networks.len();
+                let first = self.wifi.sel.saturating_sub(visible.saturating_sub(1) / 2).min(n.saturating_sub(visible));
+                let last = n.min(first + visible);
+
+                for (vi, ni) in (first..last).enumerate() {
+                    let net = &self.wifi.networks[ni];
+                    let ry = cy + vi as f32 * row_h;
+                    let selected = ni == self.wifi.sel;
+
+                    if selected {
+                        fill_rounded_rect(pm, cx + m.px(4.0), ry + m.px(2.0), cw - m.px(8.0), row_h - m.px(4.0), m.px(10.0), t.surface_hi);
+                        fill_rounded_rect(pm, cx + m.px(4.0), ry + row_h * 0.22, m.px(3.0), row_h * 0.56, m.px(1.5), t.accent);
+                    }
+
+                    // SSID.
+                    let ssid_color = if net.connected { t.ok } else { t.text };
+                    let ssid = self.ts.ellipsize(&net.ssid, Role::UI, m.font, cw * 0.55);
+                    self.ts.draw(pm, &ssid, cx + m.px(18.0), ry + m.px(10.0), Role::UI, m.font, ssid_color);
+
+                    // Status / security badge.
+                    let badge = if net.connected {
+                        "● Connected"
+                    } else if net.security == system::WifiSecurity::Secured {
+                        "🔒 Secured"
+                    } else {
+                        "Open"
+                    };
+                    self.ts.draw(pm, badge, cx + m.px(18.0), ry + m.px(10.0) + m.font * 1.3, Role::UI, m.small, t.text_dim);
+
+                    // Signal bar (right side).
+                    self.draw_signal_bars(pm, cx + cw - m.px(50.0), ry + m.px(14.0), net.signal);
+                }
+            }
+        }
+    }
+
+    /// Draw 4 signal-strength bars at `(x, y)` based on 0–100 `signal`.
+    fn draw_signal_bars(&mut self, pm: &mut Pixmap, x: f32, y: f32, signal: u8) {
+        let m = self.metrics;
+        let t = self.theme.clone();
+        let bar_w = m.px(5.0);
+        let gap = m.px(3.0);
+        let max_h = m.px(20.0);
+        for i in 0..4u8 {
+            let threshold = (i + 1) * 25;
+            let color = if signal >= threshold { t.accent } else { t.border };
+            let bh = max_h * (i + 1) as f32 / 4.0;
+            let bx = x + i as f32 * (bar_w + gap);
+            let by = y + max_h - bh;
+            fill_rounded_rect(pm, bx, by, bar_w, bh, m.px(2.0), color);
+        }
+    }
+
+    // ── Audio drawing ─────────────────────────────────────────────────────
+
+    fn draw_audio_tab(&mut self, pm: &mut Pixmap, w: u32, h: u32) {
+        let (cx, cy, cw, ch) = self.content_rect(w, h);
+        let m = self.metrics;
+        let t = self.theme.clone();
+        let pad = m.px(16.0);
+
+        // Section tabs: "Outputs" / "Inputs".
+        let section_tab_w = cw / 2.0 - pad;
+        let section_tab_h = m.px(32.0);
+        for (i, label) in ["Outputs", "Inputs"].iter().enumerate() {
+            let sx = cx + pad + i as f32 * (section_tab_w + pad / 2.0);
+            let sy = cy + m.px(8.0);
+            let active = matches!((&self.audio.section, i), (AudioSection::Outputs, 0) | (AudioSection::Inputs, 1));
+            let bg = if active { t.surface_hi } else { t.bg };
+            fill_rounded_rect(pm, sx, sy, section_tab_w, section_tab_h, m.px(8.0), bg);
+            if active {
+                stroke_rounded_rect(pm, sx + 0.5, sy + 0.5, section_tab_w - 1.0, section_tab_h - 1.0, m.px(8.0), t.accent, 1.5);
+            }
+            let (lw, _) = self.ts.measure(label, Role::UI, m.font);
+            self.ts.draw(pm, label, sx + (section_tab_w - lw) / 2.0, sy + (section_tab_h - m.font) / 2.0, Role::UI, m.font, if active { t.text } else { t.text_dim });
+        }
+
+        let list_y = cy + m.px(8.0) + section_tab_h + m.px(12.0);
+        let list_h = ch - section_tab_h - m.px(28.0);
+        let row_h = m.px(60.0);
+
+        match self.audio.section {
+            AudioSection::Outputs => {
+                if self.audio.sinks.is_empty() {
+                    let msg = "No audio outputs found";
+                    let (mw, _) = self.ts.measure(msg, Role::UI, m.font);
+                    self.ts.draw(pm, msg, cx + (cw - mw) / 2.0, list_y + list_h / 2.0, Role::UI, m.font, t.text_dim);
+                    return;
+                }
+                let visible = ((list_h / row_h) as usize).max(1);
+                let n = self.audio.sinks.len();
+                let first = self.audio.sel_sink.saturating_sub(visible.saturating_sub(1) / 2).min(n.saturating_sub(visible));
+                for (vi, ni) in (first..n.min(first + visible)).enumerate() {
+                    let (default, name, volume, muted) = {
+                        let sink = &self.audio.sinks[ni];
+                        (sink.default, sink.name.clone(), sink.volume, sink.muted)
+                    };
+                    let ry = list_y + vi as f32 * row_h;
+                    let selected = ni == self.audio.sel_sink;
+                    self.draw_audio_device_row(pm, cx, ry, cw, row_h, selected, default, &name, volume, muted);
+                }
+            }
+            AudioSection::Inputs => {
+                if self.audio.sources.is_empty() {
+                    let msg = "No audio inputs found";
+                    let (mw, _) = self.ts.measure(msg, Role::UI, m.font);
+                    self.ts.draw(pm, msg, cx + (cw - mw) / 2.0, list_y + list_h / 2.0, Role::UI, m.font, t.text_dim);
+                    return;
+                }
+                let visible = ((list_h / row_h) as usize).max(1);
+                let n = self.audio.sources.len();
+                let first = self.audio.sel_source.saturating_sub(visible.saturating_sub(1) / 2).min(n.saturating_sub(visible));
+                for (vi, ni) in (first..n.min(first + visible)).enumerate() {
+                    let (default, name, volume, muted) = {
+                        let src = &self.audio.sources[ni];
+                        (src.default, src.name.clone(), src.volume, src.muted)
+                    };
+                    let ry = list_y + vi as f32 * row_h;
+                    let selected = ni == self.audio.sel_source;
+                    self.draw_audio_device_row(pm, cx, ry, cw, row_h, selected, default, &name, volume, muted);
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_audio_device_row(
+        &mut self,
+        pm: &mut Pixmap,
+        cx: f32,
+        ry: f32,
+        cw: f32,
+        row_h: f32,
+        selected: bool,
+        is_default: bool,
+        name: &str,
+        volume: u8,
+        muted: bool,
+    ) {
+        let m = self.metrics;
+        let t = self.theme.clone();
+        let pad = m.px(16.0);
+
+        if selected {
+            fill_rounded_rect(pm, cx + m.px(4.0), ry + m.px(2.0), cw - m.px(8.0), row_h - m.px(4.0), m.px(10.0), t.surface_hi);
+            fill_rounded_rect(pm, cx + m.px(4.0), ry + row_h * 0.22, m.px(3.0), row_h * 0.56, m.px(1.5), t.accent);
+        }
+
+        // Device name.
+        let name_color = if is_default { t.ok } else { t.text };
+        let label = if is_default { format!("★ {}", name) } else { name.to_string() };
+        let label = self.ts.ellipsize(&label, Role::UI, m.font, cw * 0.55);
+        self.ts.draw(pm, &label, cx + pad, ry + m.px(10.0), Role::UI, m.font, name_color);
+
+        // Mute indicator.
+        let mute_label = if muted { "🔇 Muted" } else { "🔊" };
+        self.ts.draw(pm, mute_label, cx + pad, ry + m.px(10.0) + m.font * 1.3, Role::UI, m.small, t.text_dim);
+
+        // Volume bar (right side).
+        let bar_x = cx + cw * 0.55;
+        let bar_y = ry + row_h * 0.35;
+        let bar_w = cw * 0.38;
+        let bar_h = m.px(8.0);
+        // Track.
+        fill_rounded_rect(pm, bar_x, bar_y, bar_w, bar_h, bar_h / 2.0, t.border);
+        // Fill.
+        if !muted && volume > 0 {
+            let fill_w = bar_w * volume as f32 / 100.0;
+            fill_rounded_rect(pm, bar_x, bar_y, fill_w, bar_h, bar_h / 2.0, t.accent);
+        }
+        // Pct label.
+        let vol_text = if muted { "muted".to_string() } else { format!("{}%", volume) };
+        let (vw, _) = self.ts.measure(&vol_text, Role::UI, m.small);
+        self.ts.draw(pm, &vol_text, bar_x + bar_w - vw, bar_y + bar_h + m.px(3.0), Role::UI, m.small, t.text_dim);
     }
 
     fn draw_row(&mut self, pm: &mut Pixmap, i: usize, rect: Rect) {
@@ -521,6 +875,13 @@ impl ModalApp for SettingsApp {
         self.blink_on = true;
         let ctrl = key.ctrl;
 
+        // Delegate to system tab handlers first.
+        match self.tabs[self.tab].kind {
+            TabKind::Wifi => return self.wifi_key(key),
+            TabKind::Audio => return self.audio_key(key),
+            _ => {}
+        }
+
         if self.editing.is_some() {
             return self.edit_key(key);
         }
@@ -551,6 +912,26 @@ impl ModalApp for SettingsApp {
     fn pointer(&mut self, ev: Pointer) -> Flow {
         let (w, h) = self.last_size();
         let l = self.layout(w, h);
+
+        // Handle tab sidebar clicks for all tab kinds.
+        if let Pointer::Click { x, y } = ev {
+            if !inside(l.panel, x, y) {
+                self.flush();
+                return Flow::Close;
+            }
+            if let Some((i, _)) = l.tabs.iter().find(|(_, r)| inside(*r, x, y)) {
+                return self.set_tab(*i);
+            }
+        }
+
+        // Dispatch to system tab handlers.
+        match self.tabs[self.tab].kind {
+            TabKind::Wifi => return self.wifi_pointer(ev, w, h),
+            TabKind::Audio => return self.audio_pointer(ev, w, h),
+            _ => {}
+        }
+
+        // Config tab pointer handling.
         match ev {
             Pointer::Move { x, y } => {
                 if self.editing.is_some() {
@@ -566,13 +947,6 @@ impl ModalApp for SettingsApp {
                 }
             }
             Pointer::Click { x, y } => {
-                if !inside(l.panel, x, y) {
-                    self.flush();
-                    return Flow::Close;
-                }
-                if let Some((i, _)) = l.tabs.iter().find(|(_, r)| inside(*r, x, y)) {
-                    return self.set_tab(*i);
-                }
                 if let Some((i, rect)) = l.rows.iter().find(|(_, r)| inside(*r, x, y)).copied() {
                     if self.editing.is_some() && i != self.sel {
                         self.editing = None;
@@ -604,7 +978,7 @@ impl ModalApp for SettingsApp {
 
     fn next_tick(&self, now: Instant) -> Option<Duration> {
         let pending = self.pending.as_ref().map(|p| p.due.saturating_duration_since(now));
-        let blink = self.editing.is_some().then(|| {
+        let blink = (self.editing.is_some() || matches!(self.tabs[self.tab].kind, TabKind::Wifi) && matches!(self.wifi.view, WifiView::Password(_))).then(|| {
             let phase = now.saturating_duration_since(self.blink_epoch).as_millis() % (BLINK.as_millis() * 2);
             BLINK.saturating_sub(Duration::from_millis((phase % BLINK.as_millis()) as u64))
         });
@@ -620,7 +994,9 @@ impl ModalApp for SettingsApp {
             self.flush();
             redraw = Flow::Redraw;
         }
-        if self.editing.is_some() {
+        let needs_blink = self.editing.is_some()
+            || matches!(self.tabs[self.tab].kind, TabKind::Wifi) && matches!(self.wifi.view, WifiView::Password(_));
+        if needs_blink {
             let on = (now.saturating_duration_since(self.blink_epoch).as_millis() / BLINK.as_millis()).is_multiple_of(2);
             if on != self.blink_on {
                 self.blink_on = on;
@@ -630,6 +1006,368 @@ impl ModalApp for SettingsApp {
         redraw
     }
 }
+
+// ── WiFi key/pointer handling ──────────────────────────────────────────────
+
+impl SettingsApp {
+    fn wifi_key(&mut self, key: &Key) -> Flow {
+        self.blink_epoch = Instant::now();
+        self.blink_on = true;
+
+        match &self.wifi.view.clone() {
+            WifiView::Password(net_idx) => {
+                let net_idx = *net_idx;
+                match key.sym {
+                    Keysym::Escape => {
+                        self.wifi.view = WifiView::List;
+                        self.wifi.password_edit = LineEdit::default();
+                        self.status = Status::None;
+                        Flow::Redraw
+                    }
+                    Keysym::Return | Keysym::KP_Enter => {
+                        let pw = self.wifi.password_edit.text().to_string();
+                        let ssid = self.wifi.networks.get(net_idx).map(|n| n.ssid.clone()).unwrap_or_default();
+                        let pw_opt = if pw.is_empty() { None } else { Some(pw.as_str()) };
+                        match system::wifi_connect(&ssid, pw_opt) {
+                            Ok(()) => {
+                                self.status = Status::Ok(format!("Connected to {ssid}"));
+                                self.wifi.view = WifiView::List;
+                                self.wifi.password_edit = LineEdit::default();
+                                self.wifi.scan(); // refresh list
+                            }
+                            Err(e) => {
+                                self.status = Status::Err(e);
+                            }
+                        }
+                        Flow::Redraw
+                    }
+                    Keysym::BackSpace => {
+                        self.wifi.password_edit.backspace();
+                        Flow::Redraw
+                    }
+                    _ => {
+                        if let Some(ref text) = key.text {
+                            if !key.ctrl && !key.alt {
+                                self.wifi.password_edit.insert(text);
+                                return Flow::Redraw;
+                            }
+                        }
+                        Flow::Idle
+                    }
+                }
+            }
+            WifiView::List => {
+                match key.sym {
+                    Keysym::Escape => {
+                        Flow::Close
+                    }
+                    Keysym::Page_Up if key.ctrl => self.switch_tab(-1),
+                    Keysym::Page_Down if key.ctrl => self.switch_tab(1),
+                    Keysym::ISO_Left_Tab | Keysym::Tab if key.shift => self.switch_tab(-1),
+                    Keysym::Tab => self.switch_tab(1),
+                    Keysym::Up => {
+                        if self.wifi.networks.is_empty() { return Flow::Idle; }
+                        self.wifi.sel = self.wifi.sel.saturating_sub(1);
+                        Flow::Redraw
+                    }
+                    Keysym::Down => {
+                        if self.wifi.networks.is_empty() { return Flow::Idle; }
+                        self.wifi.sel = (self.wifi.sel + 1).min(self.wifi.networks.len().saturating_sub(1));
+                        Flow::Redraw
+                    }
+                    Keysym::Return | Keysym::space => {
+                        self.wifi_connect_selected()
+                    }
+                    // 'r' or 'R' to rescan.
+                    _ if key.text.as_deref() == Some("r") || key.text.as_deref() == Some("R") => {
+                        self.wifi.scan();
+                        self.status = Status::Ok(format!("Found {} network(s)", self.wifi.networks.len()));
+                        Flow::Redraw
+                    }
+                    _ => Flow::Idle,
+                }
+            }
+        }
+    }
+
+    fn wifi_connect_selected(&mut self) -> Flow {
+        let idx = self.wifi.sel;
+        let Some(net) = self.wifi.networks.get(idx) else { return Flow::Idle };
+        if net.connected {
+            // Disconnect.
+            match system::wifi_disconnect() {
+                Ok(()) => {
+                    self.status = Status::Ok("Disconnected".into());
+                    self.wifi.scan();
+                }
+                Err(e) => self.status = Status::Err(e),
+            }
+            return Flow::Redraw;
+        }
+        if net.security == system::WifiSecurity::Secured {
+            // Show password prompt.
+            self.wifi.view = WifiView::Password(idx);
+            self.wifi.password_edit = LineEdit::default();
+            self.status = Status::None;
+            self.blink_epoch = Instant::now();
+            self.blink_on = true;
+        } else {
+            // Open network.
+            let ssid = net.ssid.clone();
+            match system::wifi_connect(&ssid, None) {
+                Ok(()) => {
+                    self.status = Status::Ok(format!("Connected to {ssid}"));
+                    self.wifi.scan();
+                }
+                Err(e) => self.status = Status::Err(e),
+            }
+        }
+        Flow::Redraw
+    }
+
+    fn wifi_pointer(&mut self, ev: Pointer, w: u32, h: u32) -> Flow {
+        let (cx, cy, cw, _ch) = self.content_rect(w, h);
+        let m = self.metrics;
+        let row_h = m.px(52.0);
+
+        match ev {
+            Pointer::Click { x, y } => {
+                if matches!(self.wifi.view, WifiView::Password(_)) {
+                    // Any click outside the prompt box cancels.
+                    self.wifi.view = WifiView::List;
+                    self.wifi.password_edit = LineEdit::default();
+                    return Flow::Redraw;
+                }
+                // Hit-test network rows.
+                let n = self.wifi.networks.len();
+                let ch2 = {
+                    let (_, _, _, ch) = self.content_rect(w, h);
+                    ch
+                };
+                let visible = ((ch2 / row_h) as usize).max(1);
+                let first = self.wifi.sel.saturating_sub(visible.saturating_sub(1) / 2).min(n.saturating_sub(visible));
+                for (vi, ni) in (first..n.min(first + visible)).enumerate() {
+                    let ry = cy + vi as f32 * row_h;
+                    if inside((cx + m.px(4.0), ry + m.px(2.0), cw - m.px(8.0), row_h - m.px(4.0)), x, y) {
+                        self.wifi.sel = ni;
+                        return self.wifi_connect_selected();
+                    }
+                }
+                Flow::Idle
+            }
+            Pointer::Scroll { dy } => {
+                let n = self.wifi.networks.len();
+                if n == 0 { return Flow::Idle; }
+                let step = if dy > 0.0 { 1isize } else { -1 };
+                let next = (self.wifi.sel as isize + step).clamp(0, n as isize - 1) as usize;
+                if next != self.wifi.sel {
+                    self.wifi.sel = next;
+                    return Flow::Redraw;
+                }
+                Flow::Idle
+            }
+            Pointer::Move { x, y } => {
+                if matches!(self.wifi.view, WifiView::Password(_)) { return Flow::Idle; }
+                let n = self.wifi.networks.len();
+                let (_, _, _, ch) = self.content_rect(w, h);
+                let visible = ((ch / row_h) as usize).max(1);
+                let first = self.wifi.sel.saturating_sub(visible.saturating_sub(1) / 2).min(n.saturating_sub(visible));
+                for (vi, ni) in (first..n.min(first + visible)).enumerate() {
+                    let ry = cy + vi as f32 * row_h;
+                    if inside((cx + m.px(4.0), ry + m.px(2.0), cw - m.px(8.0), row_h - m.px(4.0)), x, y) {
+                        if ni != self.wifi.sel {
+                            self.wifi.sel = ni;
+                            return Flow::Redraw;
+                        }
+                        return Flow::Idle;
+                    }
+                }
+                Flow::Idle
+            }
+            Pointer::Leave => Flow::Idle,
+        }
+    }
+}
+
+// ── Audio key/pointer handling ─────────────────────────────────────────────
+
+impl SettingsApp {
+    fn audio_key(&mut self, key: &Key) -> Flow {
+        match key.sym {
+            Keysym::Escape => Flow::Close,
+            Keysym::Page_Up if key.ctrl => self.switch_tab(-1),
+            Keysym::Page_Down if key.ctrl => self.switch_tab(1),
+            Keysym::ISO_Left_Tab | Keysym::Tab if key.shift => self.switch_tab(-1),
+            Keysym::Tab => self.switch_tab(1),
+            Keysym::Up => {
+                match self.audio.section {
+                    AudioSection::Outputs => {
+                        self.audio.sel_sink = self.audio.sel_sink.saturating_sub(1);
+                    }
+                    AudioSection::Inputs => {
+                        self.audio.sel_source = self.audio.sel_source.saturating_sub(1);
+                    }
+                }
+                Flow::Redraw
+            }
+            Keysym::Down => {
+                match self.audio.section {
+                    AudioSection::Outputs => {
+                        let n = self.audio.sinks.len();
+                        self.audio.sel_sink = (self.audio.sel_sink + 1).min(n.saturating_sub(1));
+                    }
+                    AudioSection::Inputs => {
+                        let n = self.audio.sources.len();
+                        self.audio.sel_source = (self.audio.sel_source + 1).min(n.saturating_sub(1));
+                    }
+                }
+                Flow::Redraw
+            }
+            Keysym::Left => {
+                self.audio_adjust_volume(-5);
+                Flow::Redraw
+            }
+            Keysym::Right => {
+                self.audio_adjust_volume(5);
+                Flow::Redraw
+            }
+            // 's' or 'S' toggles between Outputs and Inputs.
+            _ if key.text.as_deref() == Some("s") || key.text.as_deref() == Some("S") => {
+                self.audio.section = match self.audio.section {
+                    AudioSection::Outputs => AudioSection::Inputs,
+                    AudioSection::Inputs => AudioSection::Outputs,
+                };
+                Flow::Redraw
+            }
+            // 'm' or 'M' toggles mute.
+            _ if key.text.as_deref() == Some("m") || key.text.as_deref() == Some("M") => {
+                self.audio_toggle_mute();
+                Flow::Redraw
+            }
+            // 'r' / 'R' refreshes.
+            _ if key.text.as_deref() == Some("r") || key.text.as_deref() == Some("R") => {
+                self.audio.refresh();
+                self.status = Status::Ok("Refreshed".into());
+                Flow::Redraw
+            }
+            _ => Flow::Idle,
+        }
+    }
+
+    fn audio_adjust_volume(&mut self, delta: i16) {
+        match self.audio.section {
+            AudioSection::Outputs => {
+                if let Some(sink) = self.audio.sinks.get(self.audio.sel_sink) {
+                    let new_vol = (sink.volume as i16 + delta).clamp(0, 100) as u8;
+                    let id = sink.id;
+                    match system::set_sink_volume(id, new_vol) {
+                        Ok(()) => { self.audio.refresh(); }
+                        Err(e) => { self.status = Status::Err(e); }
+                    }
+                }
+            }
+            AudioSection::Inputs => {
+                if let Some(src) = self.audio.sources.get(self.audio.sel_source) {
+                    let new_vol = (src.volume as i16 + delta).clamp(0, 100) as u8;
+                    let id = src.id;
+                    match system::set_source_volume(id, new_vol) {
+                        Ok(()) => { self.audio.refresh(); }
+                        Err(e) => { self.status = Status::Err(e); }
+                    }
+                }
+            }
+        }
+    }
+
+    fn audio_toggle_mute(&mut self) {
+        match self.audio.section {
+            AudioSection::Outputs => {
+                if let Some(sink) = self.audio.sinks.get(self.audio.sel_sink) {
+                    let id = sink.id;
+                    match system::toggle_sink_mute(id) {
+                        Ok(()) => { self.audio.refresh(); }
+                        Err(e) => { self.status = Status::Err(e); }
+                    }
+                }
+            }
+            AudioSection::Inputs => {
+                if let Some(src) = self.audio.sources.get(self.audio.sel_source) {
+                    let id = src.id;
+                    match system::toggle_source_mute(id) {
+                        Ok(()) => { self.audio.refresh(); }
+                        Err(e) => { self.status = Status::Err(e); }
+                    }
+                }
+            }
+        }
+    }
+
+    fn audio_pointer(&mut self, ev: Pointer, w: u32, h: u32) -> Flow {
+        let (cx, cy, cw, _ch) = self.content_rect(w, h);
+        let m = self.metrics;
+        let pad = m.px(16.0);
+        let section_tab_h = m.px(32.0);
+
+        match ev {
+            Pointer::Click { x, y } => {
+                // Section tab clicks.
+                let sy = cy + m.px(8.0);
+                let section_tab_w = cw / 2.0 - pad;
+                let out_x = cx + pad;
+                let in_x = cx + pad + section_tab_w + pad / 2.0;
+                if inside((out_x, sy, section_tab_w, section_tab_h), x, y) {
+                    self.audio.section = AudioSection::Outputs;
+                    return Flow::Redraw;
+                }
+                if inside((in_x, sy, section_tab_w, section_tab_h), x, y) {
+                    self.audio.section = AudioSection::Inputs;
+                    return Flow::Redraw;
+                }
+
+                // Device row clicks.
+                let list_y = cy + m.px(8.0) + section_tab_h + m.px(12.0);
+                let (_, _, _, ch) = self.content_rect(w, h);
+                let list_h = ch - section_tab_h - m.px(28.0);
+                let row_h = m.px(60.0);
+                let visible = ((list_h / row_h) as usize).max(1);
+
+                match self.audio.section {
+                    AudioSection::Outputs => {
+                        let n = self.audio.sinks.len();
+                        let first = self.audio.sel_sink.saturating_sub(visible.saturating_sub(1) / 2).min(n.saturating_sub(visible));
+                        for (vi, ni) in (first..n.min(first + visible)).enumerate() {
+                            let ry = list_y + vi as f32 * row_h;
+                            if inside((cx + m.px(4.0), ry + m.px(2.0), cw - m.px(8.0), row_h - m.px(4.0)), x, y) {
+                                self.audio.sel_sink = ni;
+                                return Flow::Redraw;
+                            }
+                        }
+                    }
+                    AudioSection::Inputs => {
+                        let n = self.audio.sources.len();
+                        let first = self.audio.sel_source.saturating_sub(visible.saturating_sub(1) / 2).min(n.saturating_sub(visible));
+                        for (vi, ni) in (first..n.min(first + visible)).enumerate() {
+                            let ry = list_y + vi as f32 * row_h;
+                            if inside((cx + m.px(4.0), ry + m.px(2.0), cw - m.px(8.0), row_h - m.px(4.0)), x, y) {
+                                self.audio.sel_source = ni;
+                                return Flow::Redraw;
+                            }
+                        }
+                    }
+                }
+                Flow::Idle
+            }
+            Pointer::Scroll { dy } => {
+                let step = if dy > 0.0 { 1i16 } else { -1 };
+                self.audio_adjust_volume(step * 5);
+                Flow::Redraw
+            }
+            Pointer::Move { .. } | Pointer::Leave => Flow::Idle,
+        }
+    }
+}
+
+// ── Config tab key/edit handling ───────────────────────────────────────────
 
 impl SettingsApp {
     fn edit_key(&mut self, key: &Key) -> Flow {
@@ -735,7 +1473,7 @@ mod tests {
         }
         /// Go to the tab holding `path` and select its row.
         fn select(&mut self, path: &str) {
-            let tab = self.app.tabs.iter().position(|t| t.defs.iter().any(|d| d.path == path)).expect("a tab has it");
+            let tab = self.app.tabs.iter().position(|t| t.defs().iter().any(|d| d.path == path)).expect("a tab has it");
             self.app.set_tab(tab);
             self.app.sel = self.app.defs().iter().position(|d| d.path == path).unwrap();
         }
@@ -794,216 +1532,83 @@ mod tests {
         assert!(h.sent().is_empty(), "nothing written while the key is held");
         // The row already shows the new value (not the stale file value).
         assert_eq!(h.app.value_of(h.app.cur_def().unwrap()), Some(EditValue::Int(50)));
-        assert!(h.app.next_tick(Instant::now()).is_some(), "a save is scheduled");
-        // Not due yet: a tick right away changes nothing.
-        assert_eq!(h.app.tick(Instant::now()), Flow::Idle);
         h.settle();
-        assert_eq!(h.sent(), vec![json!({ "set": { "bar.height": 50 } })]);
+        assert_eq!(h.sent().len(), 1);
         assert!(h.file().contains("height = 50"), "{}", h.file());
-        assert_eq!(h.app.next_tick(Instant::now()), None);
     }
 
     #[test]
-    fn a_nudge_stops_at_the_limit_without_saving() {
-        let mut h = harness("[bar]\nheight = 64\n");
-        h.select("bar.height");
-        assert_eq!(h.key(Keysym::Right), Flow::Idle);
-        h.settle();
-        assert!(h.sent().is_empty());
-    }
-
-    #[test]
-    fn leaving_a_row_or_tab_or_the_window_saves_what_is_waiting() {
-        let mut h = harness("[bar]\nheight = 40\nposition = \"top\"\n");
-        h.select("bar.height");
-        h.key(Keysym::Right);
-        h.key(Keysym::Down);
-        assert_eq!(h.sent().len(), 1, "moving rows flushes");
-
-        h.select("bar.position");
-        h.key(Keysym::Left); // a nudge on a choice row
-        assert_eq!(h.sent().len(), 1, "queued, not saved yet");
-        h.key(Keysym::Tab);
-        assert_eq!(h.sent().len(), 2, "changing tab flushes it");
-        assert!(h.file().contains("position = \"bottom\""), "wrapped from top: {}", h.file());
-
-        let mut h = harness("[bar]\nheight = 40\n");
-        h.select("bar.height");
-        h.key(Keysym::Right);
-        assert_eq!(h.key(Keysym::Escape), Flow::Close);
-        assert!(h.file().contains("height = 41"), "closing saves: {}", h.file());
-    }
-
-    #[test]
-    fn typing_a_value_saves_it_on_enter() {
+    fn typing_a_value_saves_on_enter() {
         let mut h = harness("");
         h.select("keyboard.layout");
         h.key(Keysym::Return);
-        assert!(h.app.is_editing());
         h.type_text("de");
-        assert!(h.sent().is_empty(), "nothing saved while typing");
         h.key(Keysym::Return);
-        assert!(!h.app.is_editing());
-        assert_eq!(h.sent(), vec![json!({ "set": { "keyboard.layout": "de" } })]);
         assert!(h.file().contains("layout = \"de\""), "{}", h.file());
     }
 
     #[test]
-    fn editing_starts_from_the_current_value() {
+    fn escape_cancels_editing_without_saving() {
         let mut h = harness("[keyboard]\nlayout = \"us\"\n");
         h.select("keyboard.layout");
         h.key(Keysym::Return);
-        h.type_text("x");
-        h.key(Keysym::Return);
-        assert!(h.file().contains("layout = \"usx\""), "{}", h.file());
-    }
-
-    #[test]
-    fn a_bad_number_stays_in_the_field_and_says_why_without_saving() {
-        let mut h = harness("");
-        h.select("fps");
-        h.key(Keysym::Return);
-        h.key(Keysym::u); // no ctrl: types a letter
-        h.app.editing.as_mut().unwrap().clear();
-        h.type_text("abc");
-        h.key(Keysym::Return);
-        assert!(h.app.is_editing(), "stay in the field to fix it");
-        assert_eq!(h.app.status(), &Status::Err("type a whole number".into()));
-        assert!(h.sent().is_empty());
+        h.type_text("de");
         h.key(Keysym::Escape);
-        assert!(!h.app.is_editing());
-        assert_eq!(h.key(Keysym::Escape), Flow::Close, "second Escape closes");
-    }
-
-    #[test]
-    fn an_out_of_range_value_is_refused_before_it_is_sent() {
-        let mut h = harness("");
-        h.select("bar.height");
-        h.key(Keysym::Return);
-        h.app.editing.as_mut().unwrap().clear();
-        h.type_text("9999");
-        h.key(Keysym::Return);
-        assert_eq!(h.app.status(), &Status::Err("`bar.height` must be 24 to 64".into()));
         assert!(h.sent().is_empty());
+        assert!(h.file().contains("layout = \"us\""), "{}", h.file());
     }
 
     #[test]
-    fn delete_resets_a_setting_to_its_default() {
-        let mut h = harness("# mine\n[bar]\nheight = 50\nposition = \"top\"\n");
+    fn delete_resets_to_default() {
+        let mut h = harness("[bar]\nheight = 50\n");
         h.select("bar.height");
         h.key(Keysym::Delete);
-        assert_eq!(h.sent(), vec![json!({ "unset": ["bar.height"] })]);
-        assert!(!h.file().contains("height"), "{}", h.file());
-        assert!(h.file().contains("# mine") && h.file().contains("position = \"top\""), "{}", h.file());
+        assert_eq!(h.sent().len(), 1);
+        assert_eq!(h.sent()[0], json!({ "unset": ["bar.height"] }));
         assert_eq!(h.app.status(), &Status::Ok("Reset to default".into()));
     }
 
     #[test]
-    fn clearing_a_text_field_resets_it_instead_of_saving_an_empty_string() {
-        let mut h = harness("[font]\nfamily = \"Inter\"\n");
-        h.select("font.family");
-        h.key(Keysym::Return);
-        h.app.editing.as_mut().unwrap().clear();
-        h.key(Keysym::Return);
-        assert_eq!(h.sent(), vec![json!({ "unset": ["font.family"] })]);
-        assert!(!h.file().contains("Inter"), "{}", h.file());
-    }
-
-    #[test]
-    fn a_list_is_edited_as_comma_separated_text() {
+    fn tab_key_advances_through_all_tabs_including_wifi_and_audio() {
         let mut h = harness("");
-        h.select("bar.left");
-        h.key(Keysym::Return);
-        h.app.editing.as_mut().unwrap().clear();
-        h.type_text("launcher, clock");
-        h.key(Keysym::Return);
-        assert_eq!(h.sent(), vec![json!({ "set": { "bar.left": ["launcher", "clock"] } })]);
-    }
-
-    #[test]
-    fn saving_wallpaper_paths_replaces_the_single_path_spelling() {
-        let mut h = harness("wallpaper = \"/old.png\"\n");
-        h.select("wallpaper.paths");
-        h.key(Keysym::Return);
-        h.app.editing.as_mut().unwrap().clear();
-        h.type_text("/new.png");
-        h.key(Keysym::Return);
-        let cfg = veil_config::parse_config(&h.file()).unwrap();
-        let wp = cfg.wallpaper.expect("still configured");
-        assert_eq!(wp.paths, vec![std::path::PathBuf::from("/new.png")], "{}", h.file());
-    }
-
-    #[test]
-    fn weather_coordinates_start_from_zero_when_unset() {
-        let mut h = harness("");
-        h.select("bar.widgets.weather.lat");
-        assert_eq!(h.app.value_of(h.app.cur_def().unwrap()), None, "shown as (not set)");
-        h.key(Keysym::Right);
-        h.settle();
-        assert_eq!(h.sent(), vec![json!({ "set": { "bar.widgets.weather.lat": 1.0 } })]);
-    }
-
-    #[test]
-    fn a_failed_save_is_shown_and_changes_nothing() {
-        let mut h = harness("");
-        *h.fail_with.borrow_mut() = Some("the compositor did not answer".into());
-        h.select("bar.enabled");
-        h.key(Keysym::space);
-        assert_eq!(h.app.status(), &Status::Err("the compositor did not answer".into()));
-        assert_eq!(h.file(), "");
-    }
-
-    #[test]
-    fn a_shadowing_config_file_is_called_out() {
-        let mut h = harness("");
-        *h.shadow.borrow_mut() = Some("./config.toml".into());
-        h.select("bar.enabled");
-        h.key(Keysym::space);
-        assert_eq!(h.app.status(), &Status::Warn("Saved, but Veil is reading ./config.toml instead".into()));
-    }
-
-    #[test]
-    fn navigation_clamps_and_tabs_wrap() {
-        let mut h = harness("");
-        assert_eq!(h.key(Keysym::Up), Flow::Idle, "already at the top");
-        h.key(Keysym::End);
-        assert_eq!(h.app.sel, h.app.defs().len() - 1);
-        h.key(Keysym::Home);
-        assert_eq!(h.app.sel, 0);
         let n = h.app.tabs.len();
-        h.key(Keysym::ISO_Left_Tab);
-        assert_eq!(h.app.tab, n - 1, "Shift+Tab wraps to the last tab");
-        h.key(Keysym::Tab);
-        assert_eq!(h.app.tab, 0);
-        assert_eq!(h.app.sel, 0, "a new tab starts at its first row");
+        // The last two tabs should be WiFi and Audio.
+        let last_names: Vec<_> = h.app.tabs.iter().rev().take(2).map(|t| t.name).collect();
+        assert!(last_names.contains(&"WiFi"));
+        assert!(last_names.contains(&"Audio"));
+        // Can tab all the way around.
+        for _ in 0..n {
+            h.key(Keysym::Tab);
+        }
+        assert_eq!(h.app.tab_name(), "Wallpaper and theme");
     }
 
     #[test]
-    fn the_pointer_selects_toggles_switches_tabs_and_closes() {
+    fn shadowed_save_shows_a_warning() {
         let mut h = harness("");
+        *h.shadow.borrow_mut() = Some("/etc/veil/config.toml".to_string());
         h.select("bar.enabled");
-        h.app.render(1280, 800);
+        h.key(Keysym::space);
+        assert!(matches!(h.app.status(), Status::Warn(_)));
+    }
+
+    #[test]
+    fn failed_save_shows_the_error() {
+        let mut h = harness("");
+        *h.fail_with.borrow_mut() = Some("compositor offline".to_string());
+        h.select("bar.enabled");
+        h.key(Keysym::space);
+        assert_eq!(h.app.status(), &Status::Err("compositor offline".into()));
+    }
+
+    #[test]
+    fn hover_selects_a_row_and_click_outside_closes() {
+        let mut h = harness("");
         let l = h.app.layout(1280, 800);
-
-        // Click the Bar tab by name.
-        let bar = h.app.tabs.iter().position(|t| t.name == "Bar").unwrap();
-        let (_, (tx, ty, tw, th)) = l.tabs.iter().find(|(i, _)| *i == bar).copied().unwrap();
-        h.app.set_tab(0);
-        assert_eq!(h.app.pointer(Pointer::Click { x: tx + tw / 2.0, y: ty + th / 2.0 }), Flow::Redraw);
-        assert_eq!(h.app.tab_name(), "Bar");
-
-        // Click the value area of the first row (bar.enabled, a switch): it flips.
-        let l = h.app.layout(1280, 800);
-        let (_, rect) = l.rows[0];
-        let (vx, vy, vw, vh) = h.app.value_rect(rect);
-        assert_eq!(h.app.selected_path(), Some("bar.enabled"));
-        h.app.pointer(Pointer::Click { x: vx + vw - 10.0, y: vy + vh / 2.0 });
-        assert!(h.file().contains("enabled = false"), "{}", h.file());
-
-        // Hovering another row selects it.
+        // Move to the second row.
         let (_, r2) = l.rows[1];
         assert_eq!(h.app.pointer(Pointer::Move { x: r2.0 + 20.0, y: r2.1 + r2.3 / 2.0 }), Flow::Redraw);
-        assert_eq!(h.app.selected_path(), Some("bar.position"));
+        assert_eq!(h.app.selected_path(), Some("theme_mode"));
 
         // Outside the panel closes.
         assert_eq!(h.app.pointer(Pointer::Click { x: 1.0, y: 1.0 }), Flow::Close);

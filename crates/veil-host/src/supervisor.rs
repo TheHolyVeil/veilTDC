@@ -168,6 +168,7 @@ impl Supervisor {
         self.register("bar", ComponentKind::Persistent, true);
         self.register("notify", ComponentKind::Persistent, true);
         self.register("osd", ComponentKind::Persistent, true);
+        self.register("polkit", ComponentKind::Persistent, true);
         self.register("launch", ComponentKind::OnDemand, true);
         self.register("power", ComponentKind::OnDemand, true);
         self.register("settings", ComponentKind::OnDemand, true);

@@ -101,7 +101,7 @@ fn decode_inner(path: &Path) -> Option<Pixmap> {
 
     // tiny-skia wants premultiplied alpha.
     let mut data = scaled.into_raw();
-    for px in data.chunks_exact_mut(4) {
+    for px in data.as_chunks_mut::<4>().0 {
         let a = u32::from(px[3]);
         for c in &mut px[..3] {
             *c = ((u32::from(*c) * a + 127) / 255) as u8;

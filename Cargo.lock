@@ -5182,6 +5182,7 @@ dependencies = [
  "veil-lock",
  "veil-notify",
  "veil-osd",
+ "veil-polkit",
  "veil-power",
  "veil-screenshot",
  "veil-settings",
@@ -5351,6 +5352,28 @@ dependencies = [
 [[package]]
 name = "veil-palette"
 version = "0.1.0"
+
+[[package]]
+name = "veil-polkit"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "futures-lite",
+ "libc",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tiny-skia 0.12.0",
+ "tracing",
+ "tracing-subscriber",
+ "uzers",
+ "veil-ipc",
+ "veil-palette",
+ "veil-text",
+ "veil-ui",
+ "zbus 6.2.1",
+ "zeroize",
+]
 
 [[package]]
 name = "veil-power"

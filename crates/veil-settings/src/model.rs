@@ -6,9 +6,9 @@
 use serde_json::{json, Value};
 use veil_config::schema::{EditValue, Kind, SettingDef, SETTINGS};
 
-/// Tabs in the order they appear. A tab with no settings left after
-/// filtering is dropped, so this can name tabs ahead of their settings.
-const TAB_ORDER: &[&str] = &[
+/// Tabs in the order they appear. Config tabs must match a tab name used in
+/// schema.rs; system tabs (WiFi, Audio) are dynamic and have no schema rows.
+const CONFIG_TAB_ORDER: &[&str] = &[
     "Wallpaper and theme",
     "Fonts",
     "Input",
@@ -18,9 +18,29 @@ const TAB_ORDER: &[&str] = &[
     "General",
 ];
 
+/// The kind of content a tab holds.
+pub enum TabKind {
+    /// Rows backed by `config.toml` via the compositor's `config.set`.
+    Config(Vec<&'static SettingDef>),
+    /// Live WiFi management (nmcli).
+    Wifi,
+    /// Live audio control (wpctl / pactl).
+    Audio,
+}
+
 pub struct TabDef {
     pub name: &'static str,
-    pub defs: Vec<&'static SettingDef>,
+    pub kind: TabKind,
+}
+
+impl TabDef {
+    /// For backwards-compat: config defs or empty slice for system tabs.
+    pub fn defs(&self) -> &[&'static SettingDef] {
+        match &self.kind {
+            TabKind::Config(v) => v,
+            _ => &[],
+        }
+    }
 }
 
 /// Settings the window edits, grouped by tab, in schema order within a tab.
@@ -29,17 +49,22 @@ pub struct TabDef {
 /// widget; there is no single row for those) and `wallpaper.path` (the
 /// `wallpaper.paths` row covers it and clears it on save).
 pub fn tabs() -> Vec<TabDef> {
-    TAB_ORDER
+    let mut result: Vec<TabDef> = CONFIG_TAB_ORDER
         .iter()
-        .map(|name| TabDef {
-            name,
-            defs: SETTINGS
+        .map(|name| {
+            let defs: Vec<&'static SettingDef> = SETTINGS
                 .iter()
                 .filter(|d| d.tab == *name && !d.path.contains('*') && d.path != "wallpaper.path")
-                .collect(),
+                .collect();
+            TabDef { name, kind: TabKind::Config(defs) }
         })
-        .filter(|t| !t.defs.is_empty())
-        .collect()
+        .filter(|t| !t.defs().is_empty())
+        .collect();
+
+    // Append system tabs.
+    result.push(TabDef { name: "WiFi", kind: TabKind::Wifi });
+    result.push(TabDef { name: "Audio", kind: TabKind::Audio });
+    result
 }
 
 /// `bar.widgets.weather.lat` → `Weather lat`; `keyboard.repeat_rate` →
@@ -189,9 +214,14 @@ mod tests {
     #[test]
     fn tabs_follow_the_order_and_hide_what_has_no_row() {
         let t = tabs();
-        let names: Vec<_> = t.iter().map(|t| t.name).collect();
-        assert_eq!(names, TAB_ORDER, "every named tab has settings today");
-        let all: Vec<_> = t.iter().flat_map(|t| t.defs.iter().map(|d| d.path)).collect();
+        // Last two are WiFi and Audio.
+        let last_two: Vec<_> = t.iter().rev().take(2).map(|t| t.name).collect();
+        assert!(last_two.contains(&"WiFi"));
+        assert!(last_two.contains(&"Audio"));
+        // Config tabs come first.
+        let config_names: Vec<_> = t.iter().filter(|t| matches!(t.kind, TabKind::Config(_))).map(|t| t.name).collect();
+        assert_eq!(config_names, CONFIG_TAB_ORDER);
+        let all: Vec<_> = t.iter().flat_map(|t| t.defs().iter().map(|d| d.path)).collect();
         assert!(all.iter().all(|p| !p.contains('*')), "no per-name tables");
         assert!(!all.contains(&"wallpaper.path"));
         assert!(all.contains(&"wallpaper.paths") && all.contains(&"keyboard.layout"));

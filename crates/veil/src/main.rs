@@ -76,9 +76,16 @@ fn main() -> std::io::Result<()> {
                     }
                     return Ok(());
                 }
+                "polkit" => {
+                    if let Err(e) = veil_polkit::run_polkit() {
+                        eprintln!("[veil shell polkit] Error: {e}");
+                        std::process::exit(1);
+                    }
+                    return Ok(());
+                }
                 other => {
                     eprintln!("Unknown shell component: {other}");
-                    eprintln!("Available components: bar, notify, power, osd, launch, settings, lock, screenshot");
+                    eprintln!("Available components: bar, notify, power, osd, launch, settings, lock, screenshot, polkit");
                     std::process::exit(1);
                 }
             }

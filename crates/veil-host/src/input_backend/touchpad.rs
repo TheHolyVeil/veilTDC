@@ -14,6 +14,7 @@
 //!
 //! It is pure (time is passed in), so it is unit-tested without a device.
 
+use super::dwt::Typing;
 use std::time::{Duration, Instant};
 
 pub const ABS_X: u16 = 0x00;
@@ -46,6 +47,12 @@ const NATURAL_SCROLL: bool = true;
 /// A tap is a touch shorter than this that barely moved.
 const TAP_MAX_TIME: Duration = Duration::from_millis(200);
 const TAP_MAX_TRAVEL_MM: f32 = 1.5;
+/// A palm usually lands a moment *before* the first key of a burst. A touch
+/// that began this long before typing started and has barely moved is taken
+/// for that palm (a deliberate touch that then types within this window is
+/// rare; a resting palm that makes no events at all is the common case).
+const PALM_LOOKBACK: Duration = Duration::from_millis(200);
+const PALM_LOOKBACK_TRAVEL_MM: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Out {
@@ -79,11 +86,14 @@ pub struct Touchpad {
     rem_y: f32,
     prev_t: Option<Instant>,
     speed: f32,
-    /// Disable-while-typing is in effect (set by the caller from `Dwt`).
-    blocked: bool,
-    /// The current touch began while typing: a resting palm. It is ignored
-    /// until the finger lifts, even after typing stops.
+    /// What the keyboard says (set by the caller from `Dwt`, once per wakeup).
+    typing: Typing,
+    /// The current touch is a palm: it landed while typing, or just before
+    /// the first key. It is ignored until it lifts, unless it began after the
+    /// last key press (see `sync_at`).
     palm_touch: bool,
+    /// The current touch was a palm at some point: it must never tap.
+    no_tap: bool,
 }
 
 impl Touchpad {
@@ -110,19 +120,50 @@ impl Touchpad {
             rem_y: 0.0,
             prev_t: None,
             speed: 0.0,
-            blocked: false,
+            typing: Typing::default(),
             palm_touch: false,
+            no_tap: false,
         }
     }
 
-    /// Whether the pad should ignore touches because the user is typing.
-    /// Call before feeding each batch of events. Motion, scrolling and taps
-    /// are dropped while blocked; a touch that *starts* while blocked stays
-    /// ignored until it lifts; a touch already in progress picks up again
-    /// where the finger is, without a jump, once typing stops. The physical
-    /// click is not the pad's business and still works.
-    pub fn set_blocked(&mut self, blocked: bool) {
-        self.blocked = blocked;
+    /// Tell the pad what the keyboard is doing. Call once per wakeup, after
+    /// the keyboards were read and before the pad's own events. Motion,
+    /// scrolling and taps are dropped while typing; a touch that *starts*
+    /// while typing is a palm and stays ignored until it lifts, unless it
+    /// began after the last key press (a finger reaching for the pad as the
+    /// block runs out takes over without re-landing, but cannot tap). A touch
+    /// already in progress when typing starts picks up again where the finger
+    /// is, without a jump, once typing stops, unless it is a palm that landed
+    /// just before the first key (`PALM_LOOKBACK`). The physical click is not
+    /// the pad's business and still works.
+    pub fn set_typing(&mut self, t: Typing) {
+        let new_burst = t.burst_start.is_some() && t.burst_start != self.typing.burst_start;
+        self.typing = t;
+        let Some(burst) = t.burst_start.filter(|_| new_burst) else {
+            return;
+        };
+        let landed_just_before = self
+            .touch_started
+            .and_then(|s| burst.checked_duration_since(s))
+            .is_some_and(|d| d < PALM_LOOKBACK);
+        if self.touching
+            && !self.palm_touch
+            && landed_just_before
+            && self.peak_fingers <= 1
+            && self.travelled_mm < PALM_LOOKBACK_TRAVEL_MM
+        {
+            self.palm_touch = true;
+            self.no_tap = true;
+        }
+    }
+
+    /// The current touch began after the most recent typed key.
+    fn began_after_last_key(&self) -> bool {
+        match (self.touch_started, self.typing.last_press) {
+            (Some(s), Some(k)) => s > k,
+            (Some(_), None) => true,
+            _ => false,
+        }
     }
 
     /// Forget any touch in progress (used when the session goes inactive).
@@ -158,7 +199,8 @@ impl Touchpad {
                     self.speed = 0.0;
                     self.last = None;
                     // Landing while the user is typing: a resting palm.
-                    self.palm_touch = self.blocked;
+                    self.palm_touch = self.typing.blocked;
+                    self.no_tap = self.palm_touch;
                 } else {
                     let quick = self
                         .touch_started
@@ -168,11 +210,13 @@ impl Touchpad {
                         && self.peak_fingers == 1
                         && self.travelled_mm < TAP_MAX_TRAVEL_MM
                         && !self.palm_touch
+                        && !self.no_tap
                     {
                         self.pending_tap = true;
                     }
                     self.touching = false;
                     self.palm_touch = false;
+                    self.no_tap = false;
                     self.last = None;
                 }
             }
@@ -217,7 +261,17 @@ impl Touchpad {
 
     /// `sync` with an explicit clock (tests).
     pub fn sync_at(&mut self, out: &mut Vec<Out>, now: Instant) {
-        if self.blocked || self.palm_touch {
+        if self.palm_touch && !self.typing.blocked && self.began_after_last_key() {
+            // The finger landed after the last key press, while the block was
+            // still running out: it is a hand reaching for the pad, not a
+            // palm. Control comes back now, without a jump and without a tap.
+            self.palm_touch = false;
+            self.last = None;
+            self.rem_x = 0.0;
+            self.rem_y = 0.0;
+            self.speed = 0.0;
+        }
+        if self.typing.blocked || self.palm_touch {
             // Typing (or a palm that landed while typing): emit nothing, and
             // forget the finger position so motion resumes without a jump.
             self.pending_tap = false;
@@ -501,11 +555,25 @@ mod palm_tests {
         Touchpad::new(10.0, 10.0)
     }
 
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// Typing state as the keyboard would report it, last key at `last`.
+    fn typing(blocked: bool, last: Instant) -> Typing {
+        Typing { blocked, burst_start: None, last_press: Some(last) }
+    }
+
+    /// The first key of a new burst at `at`.
+    fn burst(at: Instant) -> Typing {
+        Typing { blocked: true, burst_start: Some(at), last_press: Some(at) }
+    }
+
     fn frame(tp: &mut Touchpad, x: i32, y: i32) -> Vec<Out> {
         tp.abs(ABS_X, x);
         tp.abs(ABS_Y, y);
         let mut out = Vec::new();
-        let now = tp.prev_t.map_or_else(Instant::now, |t| t + Duration::from_millis(8));
+        let now = tp.prev_t.map_or_else(Instant::now, |t| t + ms(8));
         tp.sync_at(&mut out, now);
         out
     }
@@ -524,7 +592,7 @@ mod palm_tests {
     fn a_blocked_pad_emits_nothing() {
         let mut tp = pad();
         let t = Instant::now();
-        tp.set_blocked(true);
+        tp.set_typing(typing(true, t));
         down(&mut tp, t);
         for i in 0..10 {
             assert!(frame(&mut tp, 500 + i * 10, 500).is_empty());
@@ -532,31 +600,56 @@ mod palm_tests {
     }
 
     #[test]
-    fn a_palm_that_landed_during_typing_stays_ignored_after_typing_stops() {
+    fn a_palm_that_landed_mid_typing_stays_ignored_after_typing_stops() {
         let mut tp = pad();
         let t = Instant::now();
-        tp.set_blocked(true);
+        tp.set_typing(typing(true, t + ms(10))); // the palm lands, then one more key
         down(&mut tp, t);
         frame(&mut tp, 500, 500);
-        tp.set_blocked(false); // typing is over, the palm is still there
+        tp.set_typing(typing(false, t + ms(10))); // typing is over, the palm is still there
         for i in 1..10 {
             assert!(frame(&mut tp, 500 + i * 10, 500).is_empty(), "palm must stay ignored");
         }
         // Lifting it ends the palm; the next touch works normally.
-        up(&mut tp, t + Duration::from_millis(300));
-        down(&mut tp, t + Duration::from_millis(400));
+        up(&mut tp, t + ms(300));
+        down(&mut tp, t + ms(400));
         frame(&mut tp, 100, 100);
         assert!(matches!(frame(&mut tp, 110, 100).as_slice(), [Out::Motion(..)]));
+    }
+
+    #[test]
+    fn a_finger_that_lands_after_the_last_key_takes_over_without_re_landing() {
+        let mut tp = pad();
+        let t = Instant::now();
+        tp.set_typing(typing(true, t)); // last key at t
+        down(&mut tp, t + ms(300)); // reaching for the pad inside the block
+        assert!(frame(&mut tp, 500, 500).is_empty());
+        assert!(frame(&mut tp, 600, 500).is_empty(), "still blocked");
+        tp.set_typing(typing(false, t)); // the block ran out
+        assert!(frame(&mut tp, 610, 500).is_empty(), "re-seed, no jump");
+        assert!(matches!(frame(&mut tp, 620, 500).as_slice(), [Out::Motion(..)]));
+    }
+
+    #[test]
+    fn a_finger_that_took_over_after_typing_still_cannot_tap() {
+        let mut tp = pad();
+        let t = Instant::now();
+        tp.set_typing(typing(true, t));
+        down(&mut tp, t + ms(300));
+        tp.set_typing(typing(false, t));
+        frame(&mut tp, 500, 500);
+        up(&mut tp, t + ms(360)); // quick and still: would tap
+        assert!(frame(&mut tp, 500, 500).is_empty());
     }
 
     #[test]
     fn a_palm_touch_is_never_a_tap() {
         let mut tp = pad();
         let t = Instant::now();
-        tp.set_blocked(true);
+        tp.set_typing(typing(true, t + ms(10)));
         down(&mut tp, t);
-        tp.set_blocked(false);
-        up(&mut tp, t + Duration::from_millis(60)); // quick, still: would tap
+        tp.set_typing(typing(false, t + ms(10)));
+        up(&mut tp, t + ms(60)); // quick, still: would tap
         assert!(frame(&mut tp, 500, 500).is_empty());
     }
 
@@ -568,10 +661,11 @@ mod palm_tests {
         frame(&mut tp, 500, 500);
         assert!(matches!(frame(&mut tp, 510, 500).as_slice(), [Out::Motion(..)]));
 
-        tp.set_blocked(true); // typing starts mid-touch
+        // Typing starts mid-touch (the touch is old and has moved: no palm).
+        tp.set_typing(Typing { blocked: true, burst_start: Some(t + ms(2000)), last_press: Some(t + ms(2000)) });
         assert!(frame(&mut tp, 700, 500).is_empty());
         assert!(frame(&mut tp, 900, 500).is_empty());
-        tp.set_blocked(false);
+        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(2000)), last_press: Some(t + ms(2000)) });
         // First report after the block only re-seeds; the 40 mm the finger
         // travelled meanwhile must not come out as one giant jump.
         assert!(frame(&mut tp, 910, 500).is_empty());
@@ -582,15 +676,54 @@ mod palm_tests {
     }
 
     #[test]
+    fn a_palm_resting_just_before_the_first_key_is_caught() {
+        let mut tp = pad();
+        let t = Instant::now();
+        down(&mut tp, t);
+        frame(&mut tp, 500, 500); // the palm lands and sits still
+        tp.set_typing(burst(t + ms(120))); // first key, 120 ms later
+        assert!(frame(&mut tp, 502, 500).is_empty());
+        // Typing stops; the palm began before the last key, so it stays ignored.
+        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(120)), last_press: Some(t + ms(120)) });
+        assert!(frame(&mut tp, 504, 500).is_empty());
+        assert!(frame(&mut tp, 506, 500).is_empty());
+    }
+
+    #[test]
+    fn a_touch_that_is_moving_or_old_is_not_taken_for_a_palm() {
+        // Moving the pointer when the first key lands.
+        let mut tp = pad();
+        let t = Instant::now();
+        down(&mut tp, t);
+        frame(&mut tp, 500, 500);
+        frame(&mut tp, 600, 500); // 10 mm
+        tp.set_typing(burst(t + ms(100)));
+        assert!(frame(&mut tp, 700, 500).is_empty(), "blocked");
+        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(100)), last_press: Some(t + ms(100)) });
+        assert!(frame(&mut tp, 710, 500).is_empty(), "re-seed");
+        assert!(matches!(frame(&mut tp, 720, 500).as_slice(), [Out::Motion(..)]));
+
+        // A finger that has been down for a while.
+        let mut tp = pad();
+        down(&mut tp, t);
+        frame(&mut tp, 500, 500);
+        tp.set_typing(burst(t + ms(600)));
+        assert!(frame(&mut tp, 502, 500).is_empty(), "blocked");
+        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(600)), last_press: Some(t + ms(600)) });
+        assert!(frame(&mut tp, 504, 500).is_empty(), "re-seed");
+        assert!(frame(&mut tp, 560, 500).iter().any(|o| matches!(o, Out::Motion(..))));
+    }
+
+    #[test]
     fn a_tap_that_ends_during_typing_is_dropped() {
         let mut tp = pad();
         let t = Instant::now();
         down(&mut tp, t);
         frame(&mut tp, 500, 500);
-        tp.set_blocked(true);
-        up(&mut tp, t + Duration::from_millis(60));
+        tp.set_typing(typing(true, t + ms(2000)));
+        up(&mut tp, t + ms(2060));
         assert!(frame(&mut tp, 500, 500).is_empty());
-        tp.set_blocked(false);
+        tp.set_typing(typing(false, t + ms(2000)));
         assert!(frame(&mut tp, 500, 500).is_empty(), "the tap must not appear late");
     }
 
@@ -598,11 +731,11 @@ mod palm_tests {
     fn taps_work_again_after_typing() {
         let mut tp = pad();
         let t = Instant::now();
-        tp.set_blocked(true);
-        tp.set_blocked(false);
-        down(&mut tp, t);
+        tp.set_typing(typing(true, t));
+        tp.set_typing(typing(false, t));
+        down(&mut tp, t + ms(800));
         frame(&mut tp, 500, 500);
-        up(&mut tp, t + Duration::from_millis(60));
+        up(&mut tp, t + ms(860));
         assert_eq!(frame(&mut tp, 500, 500), vec![Out::Tap]);
     }
 }

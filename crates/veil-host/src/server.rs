@@ -501,6 +501,8 @@ pub struct State {
     pub notify_dirty: bool,
     /// `veil shell notify` has been started for this session.
     pub notify_started: bool,
+    /// `veil shell polkit` has been started for this session.
+    pub polkit_started: bool,
     /// `osd = { ... }` — see `veil_config::OsdConfig`. (`osd` below is the
     /// built-in fallback OSD.)
     pub osd_cfg: veil_config::OsdConfig,
@@ -6867,6 +6869,14 @@ fn ipc_pump(state: &mut State) -> bool {
         }
     }
 
+    // PolicyKit authentication agent (veil-polkit): persistent supervisor child.
+    if state.shell_ready && !state.polkit_started {
+        state.polkit_started = true;
+        if let Err(e) = state.supervisor.start_component("polkit", now) {
+            tracing::warn!("shell: polkit did not start: {e}");
+        }
+    }
+
     // `veil-host start`: the launcher component, or the built-in one when the
     // component cannot start.
     if state.shell_ready && state.launcher_on_ready {
@@ -7275,6 +7285,7 @@ pub fn run(
         notify,
         notify_dirty: false,
         notify_started: false,
+        polkit_started: false,
         osd_cfg,
         blur_cfg,
         idle_cfg,
@@ -7368,6 +7379,11 @@ pub fn run(
         .policy
         .trusted_namespaces
         .extend(shell_opts.trusted_namespaces.iter().cloned());
+    data.state
+        .layer_shell
+        .policy
+        .trusted_namespaces
+        .insert("veil-polkit".into());
     if let Err(e) = data.state.ipc.bind() {
         let alt = veil_ipc::socket_path().with_file_name(format!(
             "ipc-{}.sock",

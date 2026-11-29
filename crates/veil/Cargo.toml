@@ -18,6 +18,7 @@ veil-launch = { path = "../veil-launch", optional = true }
 veil-settings = { path = "../veil-settings", optional = true }
 veil-screenshot = { path = "../veil-screenshot", optional = true }
 veil-lock   = { path = "../veil-lock", optional = true }
+veil-polkit = { path = "../veil-polkit", optional = true }
 veil-ipc    = { path = "../veil-ipc" }
 veil-config = { path = "../veil-config" }
 serde_json  = { workspace = true }
@@ -25,7 +26,7 @@ mimalloc    = { workspace = true }
 
 [features]
 default = ["shell"]
-shell   = ["dep:veil-bar", "dep:veil-notify", "dep:veil-power", "dep:veil-osd", "dep:veil-launch", "dep:veil-settings", "dep:veil-lock", "dep:veil-screenshot"]
+shell   = ["dep:veil-bar", "dep:veil-notify", "dep:veil-power", "dep:veil-osd", "dep:veil-launch", "dep:veil-settings", "dep:veil-lock", "dep:veil-screenshot", "dep:veil-polkit"]
 
 [dev-dependencies]
 veil-ui = { path = "../veil-ui" }
