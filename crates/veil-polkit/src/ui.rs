@@ -29,7 +29,10 @@ const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 #[derive(Debug, Clone)]
 pub enum AuthOutcome {
     Success,
+    /// Wrong password; the helper will ask again.
     Failed(String),
+    /// No further attempts will happen (helper missing/broken, too many failures).
+    Fatal(String),
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +73,8 @@ pub struct PolkitApp {
     pub is_verifying: bool,
     pub error_msg: Option<String>,
     pub zones: Vec<ClickZone>,
+    pub fatal: bool,
+    pub close_at: Option<Instant>,
 }
 
 impl PolkitApp {
@@ -106,11 +111,13 @@ impl PolkitApp {
             is_verifying: false,
             error_msg: None,
             zones: Vec::new(),
+            fatal: false,
+            close_at: None,
         }
     }
 
     fn submit(&mut self) -> Flow {
-        if self.is_verifying || self.password.is_empty() {
+        if self.is_verifying || self.fatal || self.password.is_empty() {
             return Flow::Idle;
         }
         self.is_verifying = true;
@@ -125,7 +132,7 @@ impl PolkitApp {
     }
 
     fn insert_text(&mut self, s: &str) {
-        if self.is_verifying {
+        if self.is_verifying || self.fatal {
             return;
         }
         for c in s.chars() {
@@ -441,34 +448,50 @@ impl ModalApp for PolkitApp {
     }
 
     fn next_tick(&self, now: Instant) -> Option<Duration> {
-        if self.is_verifying {
-            Some(Duration::from_millis(50))
+        let base = if self.is_verifying {
+            Duration::from_millis(50)
         } else {
-            let next_blink = self.last_blink + BLINK_INTERVAL;
-            Some(next_blink.saturating_duration_since(now).max(Duration::from_millis(10)))
-        }
+            (self.last_blink + BLINK_INTERVAL).saturating_duration_since(now).max(Duration::from_millis(10))
+        };
+        Some(match self.close_at {
+            Some(t) => base.min(t.saturating_duration_since(now)),
+            None => base,
+        })
     }
 
     fn tick(&mut self, now: Instant) -> Flow {
+        // The authority cancelled the request (the requester gave up): close.
+        if self.cancelled.load(Ordering::SeqCst) {
+            return Flow::Close;
+        }
+        if self.close_at.is_some_and(|t| now >= t) {
+            return Flow::Close;
+        }
+
         let mut redraw = false;
 
-        // Check if verification finished on worker thread
-        if self.is_verifying {
-            if let Ok(outcome) = self.rx_outcome.try_recv() {
-                self.is_verifying = false;
-                match outcome {
-                    AuthOutcome::Success => {
-                        self.authenticated.store(true, Ordering::SeqCst);
-                        return Flow::Close;
-                    }
-                    AuthOutcome::Failed(msg) => {
-                        self.error_msg = Some(msg);
-                        self.password.clear();
-                        self.cursor = 0;
-                        redraw = true;
-                    }
+        // Always drain: an outcome must never sit unread in the channel.
+        while let Ok(outcome) = self.rx_outcome.try_recv() {
+            self.is_verifying = false;
+            match outcome {
+                AuthOutcome::Success => {
+                    self.authenticated.store(true, Ordering::SeqCst);
+                    return Flow::Close;
+                }
+                AuthOutcome::Failed(msg) => {
+                    self.error_msg = Some(msg);
+                    self.password.clear();
+                    self.cursor = 0;
+                }
+                AuthOutcome::Fatal(msg) => {
+                    self.fatal = true;
+                    self.error_msg = Some(msg);
+                    self.password.clear();
+                    self.cursor = 0;
+                    self.close_at = Some(now + Duration::from_secs(3));
                 }
             }
+            redraw = true;
         }
 
         // Cursor blink handling
@@ -478,11 +501,7 @@ impl ModalApp for PolkitApp {
             redraw = true;
         }
 
-        if redraw {
-            Flow::Redraw
-        } else {
-            Flow::Idle
-        }
+        if redraw { Flow::Redraw } else { Flow::Idle }
     }
 
     fn blur(&self, _w: u32, _h: u32) -> Vec<(i32, i32, i32, i32)> {

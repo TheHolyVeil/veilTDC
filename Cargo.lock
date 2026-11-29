@@ -5357,8 +5357,8 @@ version = "0.1.0"
 name = "veil-polkit"
 version = "0.1.0"
 dependencies = [
+ "blocking",
  "crossbeam-channel",
- "futures-lite",
  "libc",
  "serde",
  "serde_json",

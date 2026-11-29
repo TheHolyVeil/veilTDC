@@ -6,15 +6,16 @@
 use std::collections::HashMap;
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crossbeam_channel::bounded;
+use crossbeam_channel::{bounded, unbounded, Receiver, RecvTimeoutError, Sender};
 use veil_palette::Tokens;
 use veil_text::FontConfig;
 use zbus::{OwnedVariant, Variant};
+use zeroize::Zeroizing;
 
-use crate::agent::{find_helper, HelperRequest, HelperSession};
+use crate::agent::{helper_available, HelperEvent, HelperSession, HELPER_SOCKET};
 use crate::ui::{AuthOutcome, PolkitApp};
 
 pub const AGENT_OBJECT_PATH: &str = "/org/theholyveil/Veil/PolkitAgent";
@@ -35,10 +36,11 @@ pub enum PolkitError {
 /// Shared state between the D-Bus interface and active prompts.
 #[derive(Clone)]
 pub struct AgentContext {
-    pub tokens: Arc<std::sync::Mutex<Tokens>>,
-    pub font_cfg: Arc<std::sync::Mutex<Option<FontConfig>>>,
-    pub active_cookie: Arc<std::sync::Mutex<Option<String>>>,
-    pub cancel_flag: Arc<AtomicBool>,
+    pub tokens: Arc<Mutex<Tokens>>,
+    pub font_cfg: Arc<Mutex<Option<FontConfig>>>,
+    /// cookie -> cancel flag of that request. One flag per request, so a second
+    /// BeginAuthentication can't reset the first one's.
+    pub active: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
 }
 
 pub struct PolkitAgent {
@@ -54,7 +56,7 @@ impl PolkitAgent {
 #[zbus::interface(name = "org.freedesktop.PolicyKit1.AuthenticationAgent")]
 impl PolkitAgent {
     /// Polkit authority requests authentication for an action.
-    /// This method must block until authentication finishes or is cancelled.
+    /// Replies once authentication finishes or is cancelled.
     #[allow(clippy::too_many_arguments)]
     async fn begin_authentication(
         &self,
@@ -65,184 +67,177 @@ impl PolkitAgent {
         cookie: String,
         identities: Vec<(String, HashMap<String, OwnedVariant>)>,
     ) -> Result<(), PolkitError> {
-        tracing::info!("Polkit request: action={action_id}, cookie={cookie}");
+        // The cookie is a bearer token for this request: never log it.
+        tracing::info!("Polkit request: action={action_id}");
 
-        // Store active cookie for cancel tracking
-        {
-            let mut guard = self.ctx.active_cookie.lock().unwrap();
-            *guard = Some(cookie.clone());
+        if !helper_available() {
+            tracing::error!("no polkit helper: {HELPER_SOCKET} is missing and so is the binary");
+            return Err(PolkitError::Failed("polkit-agent-helper-1 not found on this system".into()));
         }
-        self.ctx.cancel_flag.store(false, Ordering::SeqCst);
 
-        // Resolve target username
         let user = resolve_identity(&identities);
         let tokens = *self.ctx.tokens.lock().unwrap();
         let font_cfg = self.ctx.font_cfg.lock().unwrap().clone();
-        let cancelled = self.ctx.cancel_flag.clone();
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.ctx.active.lock().unwrap().insert(cookie.clone(), cancelled.clone());
         let authenticated = Arc::new(AtomicBool::new(false));
 
-        // Channels between UI and PAM helper thread
+        // Channels between UI and PAM helper thread. Outcomes are unbounded so
+        // the helper thread can never block on a UI that isn't listening.
         let (tx_pass, rx_pass) = bounded(1);
-        let (tx_outcome, rx_outcome) = bounded(1);
+        let (tx_outcome, rx_outcome) = unbounded();
 
-        // Helper path verification
-        let Some(helper_path) = find_helper() else {
-            tracing::error!("polkit-agent-helper-1 binary not found");
-            return Err(PolkitError::Failed(
-                "polkit-agent-helper-1 binary not found on system".into(),
-            ));
+        let helper_thread = {
+            let (user, cookie, cancelled) = (user.clone(), cookie.clone(), cancelled.clone());
+            std::thread::spawn(move || run_helper_loop(user, cookie, cancelled, rx_pass, tx_outcome))
         };
 
-        // Spawn PAM helper orchestrator thread
-        let h_path = helper_path.clone();
-        let h_user = user.clone();
-        let h_cookie = cookie.clone();
-        let h_cancelled = cancelled.clone();
-        let h_rx_pass = rx_pass;
-        let h_tx_outcome = tx_outcome;
-
-        let helper_thread = std::thread::spawn(move || {
-            run_helper_loop(h_path, h_user, h_cookie, h_cancelled, h_rx_pass, h_tx_outcome);
-        });
-
-        // Spawn UI modal on dedicated thread
-        let ui_action = action_id.clone();
         let ui_msg = if message.trim().is_empty() {
             format!("An application is attempting to perform an action that requires privileges ({action_id}).")
         } else {
-            message.clone()
+            message
         };
-        let ui_user = user.clone();
-        let ui_cancelled = cancelled.clone();
-        let ui_auth = authenticated.clone();
+        let ui_thread = {
+            let (ui_action, ui_user) = (action_id.clone(), user.clone());
+            let (ui_cancelled, ui_auth) = (cancelled.clone(), authenticated.clone());
+            std::thread::spawn(move || {
+                let app = PolkitApp::new(
+                    ui_action,
+                    ui_msg,
+                    ui_user,
+                    tokens,
+                    font_cfg.as_ref(),
+                    tx_pass,
+                    rx_outcome,
+                    ui_cancelled,
+                    ui_auth,
+                );
+                if let Err(e) = veil_ui::modal::run(
+                    Box::new(app),
+                    veil_ui::modal::Options { namespace: "veil-polkit" },
+                ) {
+                    tracing::warn!("Modal run error: {e}");
+                }
+            })
+        };
 
-        let ui_thread = std::thread::spawn(move || {
-            let app = PolkitApp::new(
-                ui_action,
-                ui_msg,
-                ui_user,
-                tokens,
-                font_cfg.as_ref(),
-                tx_pass,
-                rx_outcome,
-                ui_cancelled,
-                ui_auth,
-            );
-            if let Err(e) = veil_ui::modal::run(
-                Box::new(app),
-                veil_ui::modal::Options {
-                    namespace: "veil-polkit",
-                },
-            ) {
-                tracing::warn!("Modal run error: {e}");
-            }
-        });
+        // Both joins block. Keep them off the D-Bus executor thread: while this
+        // method sat in `join()`, CancelAuthentication (and every other call)
+        // could not even be dispatched until the dialog closed.
+        let stop_helper = cancelled.clone();
+        blocking::unblock(move || {
+            let _ = ui_thread.join();
+            stop_helper.store(true, Ordering::SeqCst); // dialog gone: stop the helper loop
+            let _ = helper_thread.join();
+        })
+        .await;
 
-        // Wait for UI thread to finish
-        let _ = ui_thread.join();
-        // Wait for helper thread to finish
-        cancelled.store(true, Ordering::SeqCst);
-        let _ = helper_thread.join();
-
-        // Clear active cookie
-        {
-            let mut guard = self.ctx.active_cookie.lock().unwrap();
-            *guard = None;
-        }
+        self.ctx.active.lock().unwrap().remove(&cookie);
 
         if authenticated.load(Ordering::SeqCst) {
             tracing::info!("Polkit request {action_id} authorized successfully");
             Ok(())
         } else {
-            tracing::info!("Polkit request {action_id} cancelled");
+            tracing::info!("Polkit request {action_id} not authorized");
             Err(PolkitError::Cancelled("Authentication cancelled".into()))
         }
     }
 
     /// PolicyKit authority cancels a pending request.
     async fn cancel_authentication(&self, cookie: String) -> zbus::fdo::Result<()> {
-        let matches = {
-            let guard = self.ctx.active_cookie.lock().unwrap();
-            guard.as_deref() == Some(&cookie)
-        };
-        if matches {
-            tracing::info!("Polkit cancelled cookie {cookie}");
-            self.ctx.cancel_flag.store(true, Ordering::SeqCst);
+        if let Some(flag) = self.ctx.active.lock().unwrap().get(&cookie) {
+            tracing::info!("Polkit cancelled a pending request");
+            flag.store(true, Ordering::SeqCst);
         }
         Ok(())
     }
 }
 
-/// Loop to handle up to 3 PAM authentication attempts against polkit-agent-helper-1.
+/// Up to three password attempts, one helper session each.
 fn run_helper_loop(
-    helper_path: std::path::PathBuf,
     user: String,
     cookie: String,
     cancelled: Arc<AtomicBool>,
-    rx_pass: crossbeam_channel::Receiver<zeroize::Zeroizing<String>>,
-    tx_outcome: crossbeam_channel::Sender<AuthOutcome>,
+    rx_pass: Receiver<Zeroizing<String>>,
+    tx_outcome: Sender<AuthOutcome>,
 ) {
-    let mut attempts = 0;
-    while attempts < 3 && !cancelled.load(Ordering::SeqCst) {
-        attempts += 1;
-        let mut session = match HelperSession::start(&helper_path, &user, &cookie) {
-            Ok(s) => s,
+    const MAX_ATTEMPTS: u32 = 3;
+    const POLL: Duration = Duration::from_millis(50);
+
+    for attempt in 1..=MAX_ATTEMPTS {
+        if cancelled.load(Ordering::SeqCst) {
+            return;
+        }
+        // Nothing typed for a dead attempt may answer this one's prompt.
+        while rx_pass.try_recv().is_ok() {}
+
+        let (mut session, events) = match HelperSession::start(&user, &cookie) {
+            Ok(v) => v,
             Err(e) => {
-                let _ = tx_outcome.send(AuthOutcome::Failed(format!("Failed to spawn helper: {e}")));
+                let _ = tx_outcome.send(AuthOutcome::Fatal(format!("Could not start the polkit helper: {e}")));
                 return;
             }
         };
 
         let mut got_prompt = false;
-        while let Ok(Some(req)) = session.next_request() {
-            match req {
-                HelperRequest::Prompt { echo_on: _, .. } => {
+        let mut success = false;
+        let mut last_error: Option<String> = None;
+
+        'session: loop {
+            if cancelled.load(Ordering::SeqCst) {
+                return; // dropping `session` stops the helper
+            }
+            match events.recv_timeout(POLL) {
+                Ok(HelperEvent::Prompt { .. }) => {
                     got_prompt = true;
-                    // Wait for user to type password in UI
-                    loop {
+                    let pass = loop {
                         if cancelled.load(Ordering::SeqCst) {
-                            session.cancel();
                             return;
                         }
-                        if let Ok(pass) = rx_pass.recv_timeout(Duration::from_millis(50)) {
-                            if let Err(e) = session.respond(&pass) {
-                                tracing::error!("Failed to send password to helper: {e}");
-                            }
-                            break;
+                        match rx_pass.recv_timeout(POLL) {
+                            Ok(p) => break p,
+                            Err(RecvTimeoutError::Timeout) => {}
+                            Err(RecvTimeoutError::Disconnected) => return,
                         }
+                    };
+                    if let Err(e) = session.respond(&pass) {
+                        tracing::error!("Failed to send password to helper: {e}");
+                        break 'session;
                     }
                 }
-                HelperRequest::Error(err) => {
-                    tracing::debug!("Helper error: {err}");
+                Ok(HelperEvent::Error(msg)) => last_error = Some(msg),
+                Ok(HelperEvent::Info(info)) => tracing::debug!("helper info: {info}"),
+                Ok(HelperEvent::Success) => {
+                    success = true;
+                    break 'session;
                 }
-                HelperRequest::Info(info) => {
-                    tracing::debug!("Helper info: {info}");
-                }
+                Ok(HelperEvent::Failure) | Ok(HelperEvent::Closed) => break 'session,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break 'session,
             }
         }
 
-        if !got_prompt && cancelled.load(Ordering::SeqCst) {
-            session.cancel();
+        if success {
+            let _ = tx_outcome.send(AuthOutcome::Success);
             return;
         }
-
-        match session.finish() {
-            Ok(true) => {
-                let _ = tx_outcome.send(AuthOutcome::Success);
-                return;
-            }
-            Ok(false) => {
-                if cancelled.load(Ordering::SeqCst) {
-                    return;
-                }
-                let _ = tx_outcome.send(AuthOutcome::Failed(
-                    "Authentication failed. Please try again.".into(),
-                ));
-            }
-            Err(e) => {
-                let _ = tx_outcome.send(AuthOutcome::Failed(format!("Helper error: {e}")));
-            }
+        if cancelled.load(Ordering::SeqCst) {
+            return;
         }
+        if !got_prompt {
+            // The helper never asked for a password. That is a broken helper,
+            // not a wrong password, so don't retry (pam_faillock counts tries).
+            let why = last_error.unwrap_or_else(|| "the polkit helper exited without asking for a password".into());
+            let _ = tx_outcome.send(AuthOutcome::Fatal(why));
+            return;
+        }
+        if attempt == MAX_ATTEMPTS {
+            let _ = tx_outcome.send(AuthOutcome::Fatal("Too many failed attempts.".into()));
+            return;
+        }
+        let msg = last_error.unwrap_or_else(|| "Authentication failed. Please try again.".into());
+        let _ = tx_outcome.send(AuthOutcome::Failed(msg));
     }
 }
 

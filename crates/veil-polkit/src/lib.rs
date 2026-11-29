@@ -4,13 +4,14 @@ pub mod agent;
 pub mod dbus;
 pub mod ui;
 
+use std::collections::HashMap;
 use std::io::Write;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dbus::{register_agent, unregister_agent, AgentContext, PolkitAgent, AGENT_OBJECT_PATH};
-use futures_lite::future::block_on;
+use dbus::{register_agent, AgentContext, PolkitAgent, AGENT_OBJECT_PATH};
 use veil_ipc::{encode, ClientMessage};
 
 /// Main entry point for `veil shell polkit`.
@@ -21,13 +22,17 @@ pub fn run_polkit() -> Result<(), Box<dyn std::error::Error>> {
         .ok();
 
     tracing::info!("Starting veil-polkit authentication agent...");
+    tracing::info!(
+        "polkit helper: socket {} = {}, binary = {:?}",
+        agent::HELPER_SOCKET,
+        Path::new(agent::HELPER_SOCKET).exists(),
+        agent::find_helper()
+    );
 
     // 1. Connect to Veil IPC for theme tokens, font config, and supervisor registration
     let link = veil_ui::link::connect("polkit");
-    let tokens = Arc::new(std::sync::Mutex::new(link.tokens));
-    let font_cfg = Arc::new(std::sync::Mutex::new(link.font));
-    let active_cookie = Arc::new(std::sync::Mutex::new(None));
-    let cancel_flag = Arc::new(AtomicBool::new(false));
+    let tokens = Arc::new(Mutex::new(link.tokens));
+    let font_cfg = Arc::new(Mutex::new(link.font));
 
     // 2. Supervisor heartbeat thread: sends Ping every 3s over IPC stream
     let running = Arc::new(AtomicBool::new(true));
@@ -48,48 +53,37 @@ pub fn run_polkit() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     // 3. Build agent context and D-Bus interface
-    let ctx = AgentContext {
-        tokens,
-        font_cfg,
-        active_cookie,
-        cancel_flag,
-    };
+    let ctx = AgentContext { tokens, font_cfg, active: Arc::new(Mutex::new(HashMap::new())) };
     let agent = PolkitAgent::new(ctx);
 
-    // 4. Connect to system bus and export interface
-    block_on(async move {
-        let conn = match zbus::connection::Builder::system()
+    // 4. Connect to system bus, export the interface, register with polkit.
+    // `zbus::block_on` is how a program with no async runtime of its own drives
+    // a connection. Nothing in here may block: no thread::sleep.
+    let result = zbus::block_on(async move {
+        let conn = zbus::connection::Builder::system()
             .serve_at(AGENT_OBJECT_PATH, agent)
             .build()
             .await
-        {
-            Ok(c) => c,
-            Err(e) => {
+            .map_err(|e| {
                 tracing::warn!("Could not connect to system D-Bus: {e}");
-                return Err(Box::new(e) as Box<dyn std::error::Error>);
-            }
-        };
+                e
+            })?;
 
-        // 5. Register with PolicyKit authority
-        if let Err(e) = register_agent(&conn).await {
+        register_agent(&conn).await.map_err(|e| {
             tracing::error!("Failed to register with PolicyKit Authority: {e}");
-            return Err(Box::new(e) as Box<dyn std::error::Error>);
-        }
+            e
+        })?;
 
         tracing::info!("veil-polkit is active and listening for authentication requests");
 
-        // Keep running until disconnected or stopped
-        loop {
-            std::thread::sleep(Duration::from_secs(3600));
-        }
-
-        #[allow(unreachable_code)]
-        let _ = unregister_agent(&conn).await;
-        #[allow(unreachable_code)]
-        Ok(())
-    })?;
+        // Serve until the supervisor kills us; the bus drops the registration
+        // when the connection goes away.
+        std::future::pending::<()>().await;
+        drop(conn);
+        Ok::<(), Box<dyn std::error::Error>>(())
+    });
 
     running.store(false, Ordering::SeqCst);
     let _ = heartbeat_thread.join();
-    Ok(())
+    result
 }

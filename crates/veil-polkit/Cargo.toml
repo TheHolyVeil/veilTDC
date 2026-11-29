@@ -5,6 +5,7 @@ edition     = "2021"
 description = "Native Polkit authentication agent for the Veil desktop shell"
 
 [dependencies]
+blocking = "1.6"
 veil-ui            = { path = "../veil-ui" }
 veil-text          = { path = "../veil-text" }
 veil-palette       = { path = "../veil-palette" }
@@ -15,7 +16,6 @@ tracing-subscriber = { workspace = true }
 thiserror          = { workspace = true }
 zeroize            = { workspace = true }
 zbus               = { workspace = true }
-futures-lite       = { workspace = true }
 crossbeam-channel  = { workspace = true }
 libc               = { workspace = true }
 uzers              = { workspace = true }

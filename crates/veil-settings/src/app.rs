@@ -3,6 +3,7 @@
 //! sockets: saving goes through a `Sender` closure and re-reading the config
 //! through a `Loader`, so every behaviour here is tested without a display.
 
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use tiny_skia::{Color, Pixmap};
@@ -60,27 +61,47 @@ struct WifiState {
     view: WifiView,
     password_edit: LineEdit,
     last_scan: Option<Instant>,
+    jobs: system::Jobs,
+    /// A scan is queued or running; its answer arrives in `poll_system`.
+    scanning: bool,
 }
 
 impl WifiState {
-    fn new() -> Self {
+    fn new(jobs: system::Jobs) -> Self {
         Self {
             networks: Vec::new(),
             sel: 0,
             view: WifiView::List,
             password_edit: LineEdit::default(),
             last_scan: None,
+            jobs,
+            scanning: false,
         }
     }
 
     fn needs_scan(&self) -> bool {
-        self.last_scan.is_none_or(|t| t.elapsed() > Duration::from_secs(15))
+        !self.scanning && self.last_scan.is_none_or(|t| t.elapsed() > Duration::from_secs(15))
     }
 
+    /// Queue a refresh of the cached list. Never blocks.
     fn scan(&mut self) {
-        self.networks = system::wifi_scan();
-        self.sel = self.sel.min(self.networks.len().saturating_sub(1));
+        self.request_scan(false);
+    }
+
+    /// Queue a fresh radio scan (the `r` key).
+    fn rescan(&mut self) {
+        self.request_scan(true);
+    }
+
+    fn request_scan(&mut self, rescan: bool) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
         self.last_scan = Some(Instant::now());
+        if self.jobs.send(system::Job::WifiScan { rescan }).is_err() {
+            self.scanning = false;
+        }
     }
 }
 
@@ -99,10 +120,12 @@ struct AudioState {
     sel_source: usize,
     section: AudioSection,
     last_refresh: Option<Instant>,
+    jobs: system::Jobs,
+    refreshing: bool,
 }
 
 impl AudioState {
-    fn new() -> Self {
+    fn new(jobs: system::Jobs) -> Self {
         Self {
             sinks: Vec::new(),
             sources: Vec::new(),
@@ -110,19 +133,25 @@ impl AudioState {
             sel_source: 0,
             section: AudioSection::Outputs,
             last_refresh: None,
+            jobs,
+            refreshing: false,
         }
     }
 
     fn needs_refresh(&self) -> bool {
-        self.last_refresh.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+        !self.refreshing && self.last_refresh.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
     }
 
+    /// Queue a refresh. Never blocks; the answer arrives in `poll_system`.
     fn refresh(&mut self) {
-        self.sinks = system::audio_sinks();
-        self.sources = system::audio_sources();
-        self.sel_sink = self.sel_sink.min(self.sinks.len().saturating_sub(1));
-        self.sel_source = self.sel_source.min(self.sources.len().saturating_sub(1));
+        if self.refreshing {
+            return;
+        }
+        self.refreshing = true;
         self.last_refresh = Some(Instant::now());
+        if self.jobs.send(system::Job::AudioRefresh).is_err() {
+            self.refreshing = false;
+        }
     }
 }
 
@@ -150,6 +179,8 @@ pub struct SettingsApp {
     wifi: WifiState,
     /// Audio tab state (lazy-initialised).
     audio: AudioState,
+    /// Finished background work (Wi-Fi / audio commands), applied in `tick`.
+    results: Receiver<system::Done>,
 }
 
 pub struct Layout {
@@ -165,6 +196,7 @@ pub struct Layout {
 impl SettingsApp {
     pub fn new(cfg: VeilConfig, tokens: Tokens, font: Option<&FontConfig>, sender: Sender, loader: Loader) -> Self {
         let font_cfg = font.cloned().unwrap_or_default();
+        let (jobs, results) = system::spawn_worker();
         Self {
             cfg,
             tabs: model::tabs(),
@@ -182,8 +214,9 @@ impl SettingsApp {
             blink_epoch: Instant::now(),
             blink_on: true,
             size: (0, 0),
-            wifi: WifiState::new(),
-            audio: AudioState::new(),
+            wifi: WifiState::new(jobs.clone()),
+            audio: AudioState::new(jobs),
+            results,
         }
     }
 
@@ -391,6 +424,46 @@ impl SettingsApp {
         }
 
         Flow::Redraw
+    }
+
+    /// Apply what the worker has finished. True when something changed.
+    fn poll_system(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok(done) = self.results.try_recv() {
+            changed = true;
+            match done {
+                system::Done::WifiList(nets) => {
+                    self.wifi.scanning = false;
+                    self.wifi.networks = nets;
+                    self.wifi.sel = self.wifi.sel.min(self.wifi.networks.len().saturating_sub(1));
+                    self.wifi.last_scan = Some(Instant::now());
+                }
+                system::Done::WifiConnected { ssid, result } => match result {
+                    Ok(()) => {
+                        self.status = Status::Ok(format!("Connected to {ssid}"));
+                        self.wifi.scan();
+                    }
+                    Err(e) => self.status = Status::Err(e),
+                },
+                system::Done::WifiDisconnected(result) => match result {
+                    Ok(()) => {
+                        self.status = Status::Ok("Disconnected".into());
+                        self.wifi.scan();
+                    }
+                    Err(e) => self.status = Status::Err(e),
+                },
+                system::Done::Audio { sinks, sources } => {
+                    self.audio.refreshing = false;
+                    self.audio.sinks = sinks;
+                    self.audio.sources = sources;
+                    self.audio.sel_sink = self.audio.sel_sink.min(self.audio.sinks.len().saturating_sub(1));
+                    self.audio.sel_source = self.audio.sel_source.min(self.audio.sources.len().saturating_sub(1));
+                    self.audio.last_refresh = Some(Instant::now());
+                }
+                system::Done::AudioError(e) => self.status = Status::Err(e),
+            }
+        }
+        changed
     }
 
     fn ensure_visible(&mut self, visible: usize) {
@@ -982,14 +1055,16 @@ impl ModalApp for SettingsApp {
             let phase = now.saturating_duration_since(self.blink_epoch).as_millis() % (BLINK.as_millis() * 2);
             BLINK.saturating_sub(Duration::from_millis((phase % BLINK.as_millis()) as u64))
         });
-        match (pending, blink) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        // Poll the worker while a system tab is open (10 Hz, nothing is redrawn unless it answered).
+        let poll = matches!(self.tabs[self.tab].kind, TabKind::Wifi | TabKind::Audio).then_some(Duration::from_millis(100));
+        [pending, blink, poll].into_iter().flatten().min()
     }
 
     fn tick(&mut self, now: Instant) -> Flow {
         let mut redraw = Flow::Idle;
+        if self.poll_system() {
+            redraw = Flow::Redraw;
+        }
         if self.pending.as_ref().is_some_and(|p| now >= p.due) {
             self.flush();
             redraw = Flow::Redraw;
@@ -1027,18 +1102,11 @@ impl SettingsApp {
                     Keysym::Return | Keysym::KP_Enter => {
                         let pw = self.wifi.password_edit.text().to_string();
                         let ssid = self.wifi.networks.get(net_idx).map(|n| n.ssid.clone()).unwrap_or_default();
-                        let pw_opt = if pw.is_empty() { None } else { Some(pw.as_str()) };
-                        match system::wifi_connect(&ssid, pw_opt) {
-                            Ok(()) => {
-                                self.status = Status::Ok(format!("Connected to {ssid}"));
-                                self.wifi.view = WifiView::List;
-                                self.wifi.password_edit = LineEdit::default();
-                                self.wifi.scan(); // refresh list
-                            }
-                            Err(e) => {
-                                self.status = Status::Err(e);
-                            }
-                        }
+                        self.wifi.view = WifiView::List;
+                        self.wifi.password_edit = LineEdit::default();
+                        self.status = Status::Warn(format!("Connecting to {ssid}…"));
+                        let password = (!pw.is_empty()).then_some(pw);
+                        let _ = self.wifi.jobs.send(system::Job::WifiConnect { ssid, password });
                         Flow::Redraw
                     }
                     Keysym::BackSpace => {
@@ -1080,8 +1148,8 @@ impl SettingsApp {
                     }
                     // 'r' or 'R' to rescan.
                     _ if key.text.as_deref() == Some("r") || key.text.as_deref() == Some("R") => {
-                        self.wifi.scan();
-                        self.status = Status::Ok(format!("Found {} network(s)", self.wifi.networks.len()));
+                        self.wifi.rescan();
+                        self.status = Status::Warn("Scanning…".into());
                         Flow::Redraw
                     }
                     _ => Flow::Idle,
@@ -1094,17 +1162,9 @@ impl SettingsApp {
         let idx = self.wifi.sel;
         let Some(net) = self.wifi.networks.get(idx) else { return Flow::Idle };
         if net.connected {
-            // Disconnect.
-            match system::wifi_disconnect() {
-                Ok(()) => {
-                    self.status = Status::Ok("Disconnected".into());
-                    self.wifi.scan();
-                }
-                Err(e) => self.status = Status::Err(e),
-            }
-            return Flow::Redraw;
-        }
-        if net.security == system::WifiSecurity::Secured {
+            self.status = Status::Warn("Disconnecting…".into());
+            let _ = self.wifi.jobs.send(system::Job::WifiDisconnect);
+        } else if net.security == system::WifiSecurity::Secured {
             // Show password prompt.
             self.wifi.view = WifiView::Password(idx);
             self.wifi.password_edit = LineEdit::default();
@@ -1112,15 +1172,9 @@ impl SettingsApp {
             self.blink_epoch = Instant::now();
             self.blink_on = true;
         } else {
-            // Open network.
             let ssid = net.ssid.clone();
-            match system::wifi_connect(&ssid, None) {
-                Ok(()) => {
-                    self.status = Status::Ok(format!("Connected to {ssid}"));
-                    self.wifi.scan();
-                }
-                Err(e) => self.status = Status::Err(e),
-            }
+            self.status = Status::Warn(format!("Connecting to {ssid}…"));
+            let _ = self.wifi.jobs.send(system::Job::WifiConnect { ssid, password: None });
         }
         Flow::Redraw
     }
@@ -1247,33 +1301,27 @@ impl SettingsApp {
             // 'r' / 'R' refreshes.
             _ if key.text.as_deref() == Some("r") || key.text.as_deref() == Some("R") => {
                 self.audio.refresh();
-                self.status = Status::Ok("Refreshed".into());
+                self.status = Status::Warn("Refreshing…".into());
                 Flow::Redraw
             }
             _ => Flow::Idle,
         }
     }
 
+    /// Show the new level at once, let the worker apply it, and take the real
+    /// state from the snapshot it sends back.
     fn audio_adjust_volume(&mut self, delta: i16) {
         match self.audio.section {
             AudioSection::Outputs => {
-                if let Some(sink) = self.audio.sinks.get(self.audio.sel_sink) {
-                    let new_vol = (sink.volume as i16 + delta).clamp(0, 100) as u8;
-                    let id = sink.id;
-                    match system::set_sink_volume(id, new_vol) {
-                        Ok(()) => { self.audio.refresh(); }
-                        Err(e) => { self.status = Status::Err(e); }
-                    }
+                if let Some(sink) = self.audio.sinks.get_mut(self.audio.sel_sink) {
+                    sink.volume = (sink.volume as i16 + delta).clamp(0, 100) as u8;
+                    let _ = self.audio.jobs.send(system::Job::SinkVolume { id: sink.id, volume: sink.volume });
                 }
             }
             AudioSection::Inputs => {
-                if let Some(src) = self.audio.sources.get(self.audio.sel_source) {
-                    let new_vol = (src.volume as i16 + delta).clamp(0, 100) as u8;
-                    let id = src.id;
-                    match system::set_source_volume(id, new_vol) {
-                        Ok(()) => { self.audio.refresh(); }
-                        Err(e) => { self.status = Status::Err(e); }
-                    }
+                if let Some(src) = self.audio.sources.get_mut(self.audio.sel_source) {
+                    src.volume = (src.volume as i16 + delta).clamp(0, 100) as u8;
+                    let _ = self.audio.jobs.send(system::Job::SourceVolume { id: src.id, volume: src.volume });
                 }
             }
         }
@@ -1282,21 +1330,15 @@ impl SettingsApp {
     fn audio_toggle_mute(&mut self) {
         match self.audio.section {
             AudioSection::Outputs => {
-                if let Some(sink) = self.audio.sinks.get(self.audio.sel_sink) {
-                    let id = sink.id;
-                    match system::toggle_sink_mute(id) {
-                        Ok(()) => { self.audio.refresh(); }
-                        Err(e) => { self.status = Status::Err(e); }
-                    }
+                if let Some(sink) = self.audio.sinks.get_mut(self.audio.sel_sink) {
+                    sink.muted = !sink.muted;
+                    let _ = self.audio.jobs.send(system::Job::SinkMute { id: sink.id });
                 }
             }
             AudioSection::Inputs => {
-                if let Some(src) = self.audio.sources.get(self.audio.sel_source) {
-                    let id = src.id;
-                    match system::toggle_source_mute(id) {
-                        Ok(()) => { self.audio.refresh(); }
-                        Err(e) => { self.status = Status::Err(e); }
-                    }
+                if let Some(src) = self.audio.sources.get_mut(self.audio.sel_source) {
+                    src.muted = !src.muted;
+                    let _ = self.audio.jobs.send(system::Job::SourceMute { id: src.id });
                 }
             }
         }
