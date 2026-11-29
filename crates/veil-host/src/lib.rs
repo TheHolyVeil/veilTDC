@@ -32,6 +32,7 @@ pub mod output_management;
 pub mod powermenu;
 pub mod screencopy;
 pub mod seat;
+pub mod session_env;
 pub mod session_lock;
 pub mod server;
 pub mod sink;

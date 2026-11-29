@@ -7410,6 +7410,9 @@ pub fn run(
         })
         .map_err(|e| io::Error::other(format!("insert listener: {e}")))?;
     tracing::info!("listening on WAYLAND_DISPLAY={:?}", bound_name);
+    // Portals (file chooser, screen capture) are D-Bus activated and only see
+    // the activation environment, so publish ours now the socket exists.
+    crate::session_env::export_for_portals(&bound_name.to_string_lossy());
 
     // 2. Wayland display fd → dispatch protocol messages.
     let wl_fd = data.display.backend().poll_fd().as_raw_fd();

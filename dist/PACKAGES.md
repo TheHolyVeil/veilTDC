@@ -24,3 +24,21 @@ apps = [
   ["e",     "dolphin"],
 ]
 ```
+
+
+## Portals (file chooser, screen sharing)
+
+Browsers and most GTK/Qt apps open "Open/Save" dialogs through
+`xdg-desktop-portal`. Veil publishes its session environment to D-Bus at
+startup and ships `veil-portals.conf` (installed by `install-session.sh`) so
+the right backends are picked:
+
+| Role | Package |
+|---|---|
+| Portal frontend | `xdg-desktop-portal` |
+| File chooser, app chooser, print, settings | `xdg-desktop-portal-gtk` |
+| Screen capture / screenshot | `xdg-desktop-portal-wlr` |
+| Secrets (browser passwords) | `gnome-keyring` |
+
+A veil nested under another compositor leaves the activation environment
+alone; set `VEIL_NO_ENV_EXPORT=1` to opt out in a real session too.

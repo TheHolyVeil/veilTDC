@@ -140,22 +140,22 @@ pub fn run(app: Box<dyn ModalApp>, opts: Options) -> Result<(), Box<dyn std::err
     // No output named: the compositor puts the surface where the pointer is,
     // which is the monitor you are looking at.
     state.open_surface(&qh, opts.namespace);
-    queue.roundtrip(&mut state)?;
+    queue.roundtrip(&mut state).map_err(|e| format!("DBG roundtrip: {e}"))?;
 
     while !state.closing {
-        queue.flush()?;
+        queue.flush().map_err(|e| format!("DBG flush: {e}"))?;
         let now = Instant::now();
         let app_tick = state.app.next_tick(now).map(|d| now + d);
         let wake = [state.repeater.next_due(), app_tick].into_iter().flatten().min();
 
         if let Some(guard) = queue.prepare_read() {
             if wait_readable(&queue, wake.map(|t| t.saturating_duration_since(now))) {
-                guard.read()?;
+                guard.read().map_err(|e| format!("DBG read: {e}"))?;
             } else {
                 drop(guard);
             }
         }
-        queue.dispatch_pending(&mut state)?;
+        queue.dispatch_pending(&mut state).map_err(|e| format!("DBG dispatch: {e}"))?;
 
         let now = Instant::now();
         while let Some(key) = state.repeater.due(now) {
@@ -170,7 +170,7 @@ pub fn run(app: Box<dyn ModalApp>, opts: Options) -> Result<(), Box<dyn std::err
         }
         if state.configured && state.dirty {
             state.dirty = false;
-            state.repaint()?;
+            state.repaint().map_err(|e| format!("DBG repaint: {e}"))?;
         }
     }
     Ok(())
@@ -187,7 +187,7 @@ fn wait_readable(queue: &EventQueue<State>, timeout: Option<Duration>) -> bool {
     let ts = timeout.map(|d| Timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ });
     loop {
         match poll(&mut pfd, ts.as_ref()) {
-            Ok(n) => return n > 0,
+            Ok(n) => { if n > 0 { eprintln!("DBG poll n={n} revents={:?}", pfd[0].revents()); } return n > 0 }
             Err(rustix::io::Errno::INTR) => continue,
             Err(_) => return false,
         }
