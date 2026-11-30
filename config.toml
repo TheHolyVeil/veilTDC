@@ -158,6 +158,7 @@ rotate = "r"                # Alt+R (rotate split axis)
 close = "q"                 # Alt+Q (close window)
 fullscreen = "g"            # Alt+G (real fullscreen: covers the bar, client gets fullscreen state)
 fake_fullscreen = "f"       # Alt+F (focused window fills the work area, bar stays)
+toggle_floating = "v"       # Alt+V (float / tile the focused window; Alt+drag moves, Alt+right-drag resizes)
 resize_grow = "="           # Alt+= (grow primary pane)
 resize_shrink = "-"
 toggle_layout = "w"         # Switch between Dwindle and scroll window management, scroll has no window cap.
@@ -168,6 +169,15 @@ volume_down = "]"           # Alt+]
 # volume_mute = "m"
 # brightness_up = "."       # not "]" / "[": those are the volume binds above
 # brightness_down = ","
+
+# Windows that float instead of tiling. Dialogs (windows with a parent) and
+# fixed-size windows always float, and so do portal / polkit / pinentry
+# prompts, pavucontrol, calculators and picture-in-picture by default. Add
+# your own by app id (exact, "prefix*", "*suffix", "*contains*") or by
+# "title:text" (title contains text). Alt+V floats / tiles the focused window.
+# [windows]
+# float = ["mpv", "org.kde.ark", "title:Preferences"]
+# float_defaults = true       # false drops the built-in list above
 
 # App binds (mod_key + key). Each one also appears as a clickable tile on the
 # bar, in the order listed. Format: ["key", "command"]; "enter" = Return.

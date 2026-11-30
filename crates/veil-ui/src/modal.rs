@@ -31,6 +31,7 @@ use smithay_client_toolkit::{
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
 use wayland_client::{
+    backend::WaylandError,
     globals::registry_queue_init,
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
     Connection, EventQueue, QueueHandle,
@@ -140,22 +141,29 @@ pub fn run(app: Box<dyn ModalApp>, opts: Options) -> Result<(), Box<dyn std::err
     // No output named: the compositor puts the surface where the pointer is,
     // which is the monitor you are looking at.
     state.open_surface(&qh, opts.namespace);
-    queue.roundtrip(&mut state).map_err(|e| format!("DBG roundtrip: {e}"))?;
+    queue.roundtrip(&mut state)?;
 
     while !state.closing {
-        queue.flush().map_err(|e| format!("DBG flush: {e}"))?;
+        flush(&queue)?;
         let now = Instant::now();
         let app_tick = state.app.next_tick(now).map(|d| now + d);
         let wake = [state.repeater.next_due(), app_tick].into_iter().flatten().min();
 
         if let Some(guard) = queue.prepare_read() {
             if wait_readable(&queue, wake.map(|t| t.saturating_duration_since(now))) {
-                guard.read().map_err(|e| format!("DBG read: {e}"))?;
+                match guard.read() {
+                    Ok(_) => {}
+                    // The socket polled readable but had nothing left to read.
+                    // wayland-client documents WouldBlock here as "try again"; it
+                    // is not a dead connection, so it must not end the modal.
+                    Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(e) => return Err(e.into()),
+                }
             } else {
                 drop(guard);
             }
         }
-        queue.dispatch_pending(&mut state).map_err(|e| format!("DBG dispatch: {e}"))?;
+        queue.dispatch_pending(&mut state)?;
 
         let now = Instant::now();
         while let Some(key) = state.repeater.due(now) {
@@ -170,10 +178,28 @@ pub fn run(app: Box<dyn ModalApp>, opts: Options) -> Result<(), Box<dyn std::err
         }
         if state.configured && state.dirty {
             state.dirty = false;
-            state.repaint().map_err(|e| format!("DBG repaint: {e}"))?;
+            state.repaint()?;
         }
     }
     Ok(())
+}
+
+/// Send what is queued. A full socket buffer (WouldBlock) means the compositor
+/// is behind, not gone: wait briefly for room and let the loop try again.
+fn flush(queue: &EventQueue<State>) -> Result<(), WaylandError> {
+    match queue.flush() {
+        Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            use rustix::event::{poll, PollFd, PollFlags};
+            use rustix::fd::AsFd;
+            use rustix::time::Timespec;
+            let fd = queue.as_fd();
+            let mut pfd = [PollFd::new(&fd, PollFlags::OUT)];
+            let ts = Timespec { tv_sec: 0, tv_nsec: 10_000_000 };
+            let _ = poll(&mut pfd, Some(&ts));
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 /// Wait for the Wayland socket to become readable; `None` waits forever.
@@ -187,7 +213,7 @@ fn wait_readable(queue: &EventQueue<State>, timeout: Option<Duration>) -> bool {
     let ts = timeout.map(|d| Timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ });
     loop {
         match poll(&mut pfd, ts.as_ref()) {
-            Ok(n) => { if n > 0 { eprintln!("DBG poll n={n} revents={:?}", pfd[0].revents()); } return n > 0 }
+            Ok(n) => return n > 0,
             Err(rustix::io::Errno::INTR) => continue,
             Err(_) => return false,
         }

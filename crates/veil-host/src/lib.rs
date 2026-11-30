@@ -24,6 +24,7 @@ pub mod ipc;
 pub mod launcher;
 pub mod layer_shell;
 pub mod layout;
+pub mod float;
 pub mod lockfile;
 pub mod media;
 pub mod palette;

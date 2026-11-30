@@ -393,6 +393,9 @@ pub enum Action {
     /// "Fake fullscreen": the focused window fills the whole work area
     /// (bar stays, no client fullscreen state).
     ToggleFakeFullscreen,
+    /// Take the focused window out of the tiling (or put it back). Floating
+    /// windows keep their own size and position and sit above tiled ones.
+    ToggleFloating,
     /// Hot-reload config file on demand.
     ReloadConfig,
     /// Open (or close) the wallpaper chooser overlay.
@@ -427,6 +430,7 @@ impl Action {
             Self::ToggleLayout => "toggle layout mode".to_string(),
             Self::ToggleFullscreen => "toggle fullscreen".to_string(),
             Self::ToggleFakeFullscreen => "toggle fake fullscreen".to_string(),
+            Self::ToggleFloating => "toggle floating".to_string(),
             Self::ReloadConfig => "reload config".to_string(),
             Self::WallpaperChooser => "wallpaper chooser".to_string(),
             Self::SwitchWorkspace(n) => format!("switch to workspace {n}"),
@@ -498,6 +502,7 @@ impl Default for Keybinds {
                 ('w', Action::ToggleLayout),
                 ('f', Action::ToggleFakeFullscreen),
                 ('g', Action::ToggleFullscreen),
+                ('v', Action::ToggleFloating),
                 ('c', Action::ReloadConfig),
                 ('y', Action::WallpaperChooser),
             ]
@@ -535,7 +540,7 @@ fn bind_key(s: &str) -> Option<char> {
 }
 
 /// (config key, Action): order here is the help-menu display order.
-const KEYBIND_FIELDS: [(&str, Action); 19] = [
+const KEYBIND_FIELDS: [(&str, Action); 20] = [
     ("focus_left", Action::FocusLeft),
     ("focus_right", Action::FocusRight),
     ("focus_up", Action::FocusUp),
@@ -548,6 +553,7 @@ const KEYBIND_FIELDS: [(&str, Action); 19] = [
     ("toggle_layout", Action::ToggleLayout),
     ("fullscreen", Action::ToggleFullscreen),
     ("fake_fullscreen", Action::ToggleFakeFullscreen),
+    ("toggle_floating", Action::ToggleFloating),
     ("reload_config", Action::ReloadConfig),
     ("wallpaper_chooser", Action::WallpaperChooser),
     ("volume_up", Action::VolumeUp),
@@ -978,6 +984,24 @@ impl Default for BarConfig {
     }
 }
 
+/// The `[windows]` table: which windows float instead of tiling.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowsConfig {
+    /// Extra float rules, matched case-insensitively against a window's
+    /// app id: `"name"` (exact), `"prefix*"`, `"*suffix"`, or `"title:text"`
+    /// (the title contains text). Added to the built-in list.
+    pub float: Vec<String>,
+    /// Keep the built-in float list (portal and auth prompts, pinentry,
+    /// pavucontrol, calculators, picture-in-picture, ...). Default true.
+    pub float_defaults: bool,
+}
+
+impl Default for WindowsConfig {
+    fn default() -> Self {
+        Self { float: Vec::new(), float_defaults: true }
+    }
+}
+
 /// The `[notify]` table — the supervised notification daemon (`veil shell notify`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NotifyConfig {
@@ -1299,6 +1323,16 @@ fn parse_notify(root: &Table, default: &NotifyConfig) -> NotifyConfig {
         .filter(|n| *n > 0)
         .map_or(default.max_visible, |n| n.min(10) as u32);
     NotifyConfig { shell, timeout_ms, max_visible: max_visible.clamp(1, 10), dnd_critical }
+}
+
+fn parse_windows(root: &Table, default: &WindowsConfig) -> WindowsConfig {
+    let Some(wt) = tbl(root, "windows") else {
+        return default.clone();
+    };
+    WindowsConfig {
+        float: strings(wt, "float").unwrap_or_else(|| default.float.clone()),
+        float_defaults: get_bool(wt, "float_defaults", default.float_defaults),
+    }
 }
 
 fn parse_osd(root: &Table, default: &OsdConfig) -> OsdConfig {
@@ -1641,6 +1675,8 @@ pub struct VeilConfig {
     pub bar: BarConfig,
     /// The `[notify]` table — see `NotifyConfig`.
     pub notify: NotifyConfig,
+    /// The `[windows]` table — see `WindowsConfig`.
+    pub windows: WindowsConfig,
     /// The `[osd]` table — see `OsdConfig`.
     pub osd: OsdConfig,
     /// The `[blur]` table — see `BlurConfig`.
@@ -1678,6 +1714,7 @@ impl Default for VeilConfig {
             font: FontSettings::default(),
             bar: BarConfig::default(),
             notify: NotifyConfig::default(),
+            windows: WindowsConfig::default(),
             osd: OsdConfig::default(),
             blur: BlurConfig::default(),
             idle: IdleConfig::default(),
@@ -1697,9 +1734,10 @@ impl Default for VeilConfig {
 const TOP_KEYS: &[&str] = &[
     "quality", "fps", "clipboard_sync", "refresh", "cage_timeout_secs", "input",
     "gpu_render", "gpu_power", "default_layout", "screenshot", "output", "background", "theme", "theme_mode",
-    "keybinds", "apps", "font", "bar", "notify", "osd", "wallpaper", "blur", "idle",
+    "keybinds", "apps", "font", "bar", "notify", "windows", "osd", "wallpaper", "blur", "idle",
     "keyboard", "touchpad",
 ];
+const WINDOWS_KEYS: &[&str] = &["float", "float_defaults"];
 const FONT_KEYS: &[&str] = &["family", "mono", "icons", "fallback", "size", "weight"];
 const WALLPAPER_KEYS: &[&str] = &["engine", "paths", "path", "interval", "shuffle", "fit"];
 const BAR_KEYS: &[&str] = &[
@@ -1797,6 +1835,7 @@ fn lint_config(root: &Table) -> Vec<String> {
         ("font", FONT_KEYS),
         ("wallpaper", WALLPAPER_KEYS),
         ("notify", NOTIFY_KEYS),
+        ("windows", WINDOWS_KEYS),
         ("osd", OSD_KEYS),
         ("blur", BLUR_KEYS),
         ("idle", IDLE_KEYS),
@@ -1978,6 +2017,7 @@ pub fn parse_config(src: &str) -> Result<VeilConfig, String> {
             .unwrap_or(d.theme_mode),
         bar: parse_bar(&root, &d.bar),
         notify: parse_notify(&root, &d.notify),
+        windows: parse_windows(&root, &d.windows),
         osd: parse_osd(&root, &d.osd),
         blur: parse_blur(&root, &d.blur),
         idle: parse_idle(&root, &d.idle),
@@ -2700,5 +2740,19 @@ mod input_tests {
             };
             assert!(known.contains(&key), "schema key `{}` would be flagged as unknown by the linter", def.path);
         }
+    }
+}
+
+#[cfg(test)]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn windows_float_rules_parse() {
+        let c = parse_config("[windows]\nfloat = [\"mpv\", \"title:Picture\"]\nfloat_defaults = false\n").unwrap();
+        assert_eq!(c.windows.float, vec!["mpv".to_string(), "title:Picture".to_string()]);
+        assert!(!c.windows.float_defaults);
+        let d = parse_config("").unwrap();
+        assert!(d.windows.float.is_empty() && d.windows.float_defaults);
     }
 }

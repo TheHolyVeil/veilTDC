@@ -169,7 +169,13 @@ pub fn run(
         .min();
         if let Some(guard) = queue.prepare_read() {
             if wait_readable(&queue, wake) {
-                guard.read()?;
+                match guard.read() {
+                    Ok(_) => {}
+                    // Polled readable, nothing to read: try again, don't drop the lock.
+                    Err(wayland_client::backend::WaylandError::Io(e))
+                        if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(e) => return Err(e.into()),
+                }
             } else {
                 drop(guard);
             }

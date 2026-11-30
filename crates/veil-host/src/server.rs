@@ -152,6 +152,28 @@ pub struct Window {
     /// workspace was active on that monitor at the time; moved only by
     /// future move-to-workspace keybinds (none bound yet).
     pub workspace: u8,
+    /// Out of the tiling: sized and placed by `float_rect` instead of the
+    /// layout, and stacked above tiled windows. Set for dialogs at creation
+    /// and by the toggle-floating action.
+    pub floating: bool,
+    /// Where a floating window sits. `None` until the client has shown its
+    /// natural size (a dialog is placed from that, centred over its parent).
+    pub float_rect: Option<Rect>,
+    /// The new-window float rules (parent, fixed size) have been applied.
+    pub float_checked: bool,
+}
+
+/// A mouse move/resize of a window in progress (`<mod>` + left/right drag).
+#[derive(Clone)]
+pub struct WindowDrag {
+    pub monitor: usize,
+    pub surface: WlSurface,
+    /// Right button: resize (from the nearest corner). Left: move.
+    pub resize: bool,
+    pub button: u32,
+    pub start_ptr: (f64, f64),
+    pub start_rect: Rect,
+    pub corner: (bool, bool),
 }
 
 impl Window {
@@ -160,6 +182,9 @@ impl Window {
             surface,
             monitor,
             workspace,
+            floating: false,
+            float_rect: None,
+            float_checked: false,
         }
     }
 
@@ -234,6 +259,44 @@ impl Window {
         }
     }
 
+    /// Like [`configure_size`], for a floating window: no tiled states (so
+    /// toolkits keep their own shadows and frames), and `None` leaves the
+    /// size to the client. Never fullscreen; that goes through `configure_size`.
+    pub fn configure_floating(&self, rect: Option<Rect>, activated: bool) {
+        match &self.surface {
+            WindowSurface::Xdg(t) => {
+                t.with_pending_state(|s| {
+                    s.size = rect.map(|r| (r.w as i32, r.h as i32).into());
+                    if activated {
+                        s.states.set(xdg_toplevel::State::Activated);
+                    } else {
+                        s.states.unset(xdg_toplevel::State::Activated);
+                    }
+                    s.states.unset(xdg_toplevel::State::Fullscreen);
+                    for st in [
+                        xdg_toplevel::State::TiledLeft,
+                        xdg_toplevel::State::TiledRight,
+                        xdg_toplevel::State::TiledTop,
+                        xdg_toplevel::State::TiledBottom,
+                    ] {
+                        s.states.unset(st);
+                    }
+                });
+                t.send_configure();
+            }
+            WindowSurface::X11(surf) => {
+                if let Some(rect) = rect {
+                    let _ = surf.configure(Rectangle::new(
+                        Point::from((rect.x, rect.y)),
+                        Size::from((rect.w as i32, rect.h as i32)),
+                    ));
+                }
+                let _ = surf.set_activated(activated);
+                let _ = surf.set_fullscreen(false);
+            }
+        }
+    }
+
     /// Ask the client to close. Xdg: xdg_toplevel.close event, client may
     /// ignore it. X11: sends WM_DELETE_WINDOW / kills the connection per
     /// smithay's close(), same "may be ignored" caveat applies.
@@ -280,6 +343,9 @@ pub struct Monitor {
     pub workspace_layouts: [Layout; veil_config::WORKSPACE_COUNT as usize],
     pub active_workspace: u8,
     pub layout_rects: Vec<Rect>,
+    /// Same indexing as `layout_rects`: whether that window floats. Drives
+    /// stacking (floating above tiled) and hit-testing.
+    pub layout_floating: Vec<bool>,
     pub bar_hitboxes: Vec<(Rect, String)>,
     pub composite_buf: Vec<u8>,
     /// Pre-scaled wallpaper layer (RGBA, exactly `output_w * output_h * 4`),
@@ -333,6 +399,7 @@ impl Monitor {
             workspace_layouts: [layout; veil_config::WORKSPACE_COUNT as usize],
             active_workspace: 0,
             layout_rects: Vec::new(),
+            layout_floating: Vec::new(),
             bar_hitboxes: Vec::new(),
             composite_buf: Vec::with_capacity((width as usize) * (height as usize) * 4),
             wallpaper: None,
@@ -501,6 +568,9 @@ pub struct State {
     pub notify_dirty: bool,
     /// `veil shell notify` has been started for this session.
     pub notify_started: bool,
+    /// `[windows] float`: extra float rules, and whether the built-in list applies.
+    pub float_rules: Vec<String>,
+    pub float_defaults: bool,
     /// `veil shell polkit` has been started for this session.
     pub polkit_started: bool,
     /// `osd = { ... }` — see `veil_config::OsdConfig`. (`osd` below is the
@@ -551,6 +621,8 @@ pub struct State {
     /// N7: set when we consumed a left-button press (bar tile, modal); the
     /// next left release is dropped for the same reason.
     pub swallow_left_release: bool,
+    /// A window being moved or resized with the mouse.
+    pub drag: Option<WindowDrag>,
     /// Own Wayland socket name, so launcher-spawned clients can connect back
     /// into us (`WAYLAND_DISPLAY=<this>`).
     pub socket_name: String,
@@ -1001,6 +1073,20 @@ impl CompositorHandler for State {
             }
         }
 
+        // Floating windows: apply the new-window rules at the first commit
+        // (fixed-size windows only show their size limits then), and place a
+        // floating window once its natural size is known.
+        if let Some(tl) = self.toplevels.iter().find(|t| t.wl_surface().as_ref() == Some(surface)) {
+            let monitor = tl.monitor;
+            let unplaced = tl.floating && tl.float_rect.is_none();
+            let first = !tl.float_checked;
+            let became = first && apply_float_rules(self, surface, true);
+            if became || (unplaced && self.surface_buffers.contains_key(&surface.id())) {
+                relayout_monitor(self, monitor);
+                mark_dirty_full(self);
+            }
+        }
+
         // Let PopupManager update its internal book-keeping.
         self.popups.commit(surface);
 
@@ -1111,9 +1197,38 @@ impl XdgShellHandler for State {
         relayout(self);
     }
 
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        // The app id usually arrives right after the toplevel is created,
+        // before its first commit: float a rule-matched window before it tiles.
+        let wl = surface.wl_surface().clone();
+        if apply_float_rules(self, &wl, false) {
+            relayout(self);
+            refocus_keyboard(self);
+        }
+    }
+
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        let wl = surface.wl_surface().clone();
+        if apply_float_rules(self, &wl, false) {
+            relayout(self);
+            refocus_keyboard(self);
+        }
+    }
+
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        // A dialog names its parent right after it is created, before its
+        // first commit: float it now so it never gets a tile.
+        let wl = surface.wl_surface().clone();
+        if apply_float_rules(self, &wl, false) {
+            relayout(self);
+            refocus_keyboard(self);
+        }
+    }
+
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        let geometry = popup_geometry(self, &surface, &positioner);
         surface.with_pending_state(|s| {
-            s.geometry = positioner.get_geometry();
+            s.geometry = geometry;
             s.positioner = positioner;
         });
         if let Err(e) = self.popups.track_popup(PopupKind::Xdg(surface)) {
@@ -1140,8 +1255,9 @@ impl XdgShellHandler for State {
         // H9 (part): was an empty stub. A client that repositions a popup (GTK
         // and Qt do when a menu would overflow the screen) waits for the
         // `repositioned` event; answering it keeps the popup from hanging.
+        let geometry = popup_geometry(self, &surface, &positioner);
         surface.with_pending_state(|s| {
-            s.geometry = positioner.get_geometry();
+            s.geometry = geometry;
             s.positioner = positioner;
         });
         surface.send_repositioned(token);
@@ -2952,6 +3068,8 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
     state.config_path = path.clone();
 
     state.keybinds = new_cfg.keybinds;
+    state.float_rules = new_cfg.windows.float;
+    state.float_defaults = new_cfg.windows.float_defaults;
     state.background = [
         new_cfg.background[0],
         new_cfg.background[1],
@@ -3083,6 +3201,214 @@ fn cycle_focus(state: &mut State, forward: bool) {
     refocus_keyboard(state);
 }
 
+/// Index into `state.toplevels` of the `nth` live window on this monitor's
+/// active workspace: what `layout.focused` and `layout_rects` index by.
+fn live_toplevel(state: &State, idx: usize, nth: usize) -> Option<usize> {
+    let ws = state.monitors[idx].active_workspace;
+    state
+        .toplevels
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.alive() && t.monitor == idx && t.workspace == ws)
+        .map(|(i, _)| i)
+        .nth(nth)
+}
+
+/// Apply the new-window float rules (dialogs and fixed-size windows float) to
+/// the toplevel behind `wl`. Only ever turns floating ON, and only until the
+/// first commit has been seen, so a window the user tiled by hand stays tiled.
+/// Returns whether the window started floating.
+fn apply_float_rules(state: &mut State, wl: &WlSurface, first_commit: bool) -> bool {
+    let Some(tl) = state.toplevels.iter_mut().find(|t| t.wl_surface().as_ref() == Some(wl)) else {
+        return false;
+    };
+    if tl.float_checked || tl.floating {
+        if first_commit {
+            tl.float_checked = true;
+        }
+        return false;
+    }
+    let (has_parent, min, max, app_id, title) = match &tl.surface {
+        WindowSurface::Xdg(t) => {
+            let (min, max) = with_states(wl, |s| {
+                let mut c = s.cached_state.get::<SurfaceCachedState>();
+                let cur = c.current();
+                (cur.min_size, cur.max_size)
+            });
+            let (app_id, title) = with_states(wl, |s| {
+                s.data_map
+                    .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+                    .map(|d| {
+                        let d = d.lock().unwrap();
+                        (d.app_id.clone().unwrap_or_default(), d.title.clone().unwrap_or_default())
+                    })
+                    .unwrap_or_default()
+            });
+            (t.parent().is_some(), (min.w, min.h), (max.w, max.h), app_id, title)
+        }
+        WindowSurface::X11(x) => {
+            (x.is_transient_for().is_some(), (0, 0), (0, 0), x.class(), x.title())
+        }
+    };
+    let by_rule = crate::float::float_by_rule(&state.float_rules, state.float_defaults, &app_id, &title);
+    if first_commit {
+        tl.float_checked = true;
+    }
+    if by_rule || crate::float::wants_float(has_parent, min, max) {
+        tracing::info!(
+            "window floats by rule (app id {app_id:?}, rule: {by_rule}, parent: {has_parent}, min {min:?}, max {max:?})"
+        );
+        tl.floating = true;
+        return true;
+    }
+    false
+}
+
+/// Position of toplevel `ti` among the live windows on its monitor's active
+/// workspace (the inverse of [`live_toplevel`]).
+fn live_position(state: &State, ti: usize) -> Option<usize> {
+    let t = state.toplevels.get(ti)?;
+    let (m, ws) = (t.monitor, t.workspace);
+    Some(
+        state.toplevels[..ti]
+            .iter()
+            .filter(|o| o.alive() && o.monitor == m && o.workspace == ws)
+            .count(),
+    )
+}
+
+/// `<mod>` + left/right press on a window: arm a move/resize. Nothing changes
+/// until the pointer actually travels, so a plain mod+click only focuses.
+/// Returns whether the press was taken (it must then not reach the client).
+fn begin_window_drag(state: &mut State, idx: usize, button: u32) -> bool {
+    const BTN_LEFT: u32 = 0x110;
+    const BTN_RIGHT: u32 = 0x111;
+    if button != BTN_LEFT && button != BTN_RIGHT {
+        return false;
+    }
+    let mods = state.keyboard.modifier_state();
+    let held = match state.keybinds.mod_key {
+        veil_config::ModKey::Super => mods.logo,
+        veil_config::ModKey::Ctrl => mods.ctrl,
+        veil_config::ModKey::Alt => mods.alt,
+        veil_config::ModKey::Shift => mods.shift,
+    };
+    if !held {
+        return false;
+    }
+    let (px, py) = state.monitors[idx].pointer_pos;
+    let Some(t_idx) = toplevel_at(state, idx, px, py) else { return false };
+    let Some(ti) = live_toplevel(state, idx, t_idx) else { return false };
+    let Some(wl) = state.toplevels[ti].wl_surface() else { return false };
+    if state.monitors[idx].fullscreen.as_ref() == Some(&wl) {
+        return false;
+    }
+    let Some(rect) = state.monitors[idx].layout_rects.get(t_idx).copied() else { return false };
+    let start = state.toplevels[ti].float_rect.filter(|_| state.toplevels[ti].floating).unwrap_or(rect);
+    state.drag = Some(WindowDrag {
+        monitor: idx,
+        surface: wl,
+        resize: button == BTN_RIGHT,
+        button,
+        start_ptr: (px, py),
+        start_rect: start,
+        corner: crate::float::corner_of(start, px as i32, py as i32),
+    });
+    if t_idx != state.monitors[idx].layout.focused {
+        state.monitors[idx].layout.focused = t_idx;
+        state.monitors[idx].layout.skip_reveal = true;
+        relayout(state);
+        refocus_keyboard(state);
+    }
+    true
+}
+
+/// Pointer moved during a window drag: move or resize the window with it.
+/// A tiled window is floated, at its current rect, once the drag really starts.
+fn drag_motion(state: &mut State) {
+    let Some(d) = state.drag.clone() else { return };
+    let Some(ti) = state
+        .toplevels
+        .iter()
+        .position(|t| t.alive() && t.wl_surface().as_ref() == Some(&d.surface))
+    else {
+        state.drag = None;
+        return;
+    };
+    let (px, py) = state.monitors[d.monitor].pointer_pos;
+    let (dx, dy) = ((px - d.start_ptr.0) as i32, (py - d.start_ptr.1) as i32);
+    if !state.toplevels[ti].floating {
+        if dx.abs() < 6 && dy.abs() < 6 {
+            return;
+        }
+        let tl = &mut state.toplevels[ti];
+        tl.floating = true;
+        tl.float_rect = Some(d.start_rect);
+        state.monitors[d.monitor].layout.zoomed = false;
+        relayout_monitor(state, d.monitor);
+    }
+    let area = tiling_area(state, d.monitor);
+    let new = if d.resize {
+        crate::float::resized(d.start_rect, dx, dy, d.corner)
+    } else {
+        crate::float::moved(d.start_rect, dx, dy, area)
+    };
+    if state.toplevels[ti].float_rect == Some(new) {
+        return;
+    }
+    state.toplevels[ti].float_rect = Some(new);
+    if d.resize {
+        // The client has to be told its new size.
+        relayout_monitor(state, d.monitor);
+    } else {
+        // A move changes nowhere but the rect: no configure round trip.
+        if let Some(pos) = live_position(state, ti) {
+            if let Some(slot) = state.monitors[d.monitor].layout_rects.get_mut(pos) {
+                *slot = new;
+            }
+        }
+        mark_dirty_full(state);
+    }
+}
+
+/// Float the focused window if it is tiled, tile it if it floats. A window
+/// floated by hand opens at most of the work area, centred where it was; one
+/// that has floated before comes back where it was left.
+fn toggle_floating(state: &mut State, idx: usize) {
+    let focused = state.monitors[idx].layout.focused;
+    let Some(ti) = live_toplevel(state, idx, focused) else { return };
+    let area = tiling_area(state, idx);
+    let was = state.monitors[idx].layout_rects.get(focused).copied();
+    let tl = &mut state.toplevels[ti];
+    tracing::info!("toggle floating: {} -> {}", tl.floating, !tl.floating);
+    if tl.floating {
+        tl.floating = false;
+    } else {
+        tl.floating = true;
+        if tl.float_rect.is_none() {
+            tl.float_rect = Some(crate::float::place(crate::float::default_size(area), was, area));
+        }
+        // Fake fullscreen belongs to the tiling; a floating window just floats.
+        state.monitors[idx].layout.zoomed = false;
+    }
+}
+
+/// Resize the focused window if it floats (the tiling's grow/shrink keys
+/// resize its split instead). Returns whether it did.
+fn float_resize_focused(state: &mut State, idx: usize, by: i32) -> bool {
+    let focused = state.monitors[idx].layout.focused;
+    let Some(ti) = live_toplevel(state, idx, focused) else { return false };
+    let area = tiling_area(state, idx);
+    let tl = &mut state.toplevels[ti];
+    if !tl.floating {
+        return false;
+    }
+    if let Some(r) = tl.float_rect {
+        tl.float_rect = Some(crate::float::grown(r, by, area));
+    }
+    true
+}
+
 fn dispatch_action(state: &mut State, action: veil_config::Action) {
     use veil_config::Action::*;
     let idx = active_monitor_idx(state);
@@ -3122,6 +3448,13 @@ fn dispatch_action(state: &mut State, action: veil_config::Action) {
                 .filter(|(_, t)| t.alive() && t.monitor == idx && t.workspace == ws)
                 .map(|(i, _)| i)
                 .collect();
+            // A floating window has no place in the tiling order to swap.
+            let focused_floats = live_idx
+                .get(state.monitors[idx].layout.focused)
+                .is_some_and(|&i| state.toplevels[i].floating);
+            if focused_floats {
+                return;
+            }
             if let Some((a, b)) = state.monitors[idx].layout.swap_next(live_idx.len()) {
                 state.toplevels.swap(live_idx[a], live_idx[b]);
             }
@@ -3138,8 +3471,17 @@ fn dispatch_action(state: &mut State, action: veil_config::Action) {
                 tl.close_window();
             }
         }
-        ResizeGrow => state.monitors[idx].layout.resize_grow(),
-        ResizeShrink => state.monitors[idx].layout.resize_shrink(),
+        ResizeGrow => {
+            if !float_resize_focused(state, idx, 80) {
+                state.monitors[idx].layout.resize_grow();
+            }
+        }
+        ResizeShrink => {
+            if !float_resize_focused(state, idx, -80) {
+                state.monitors[idx].layout.resize_shrink();
+            }
+        }
+        ToggleFloating => toggle_floating(state, idx),
         ToggleLayout => state.monitors[idx].layout.toggle_mode(),
         ToggleFakeFullscreen => state.monitors[idx].layout.toggle_zoom(),
         ToggleFullscreen => {
@@ -3594,6 +3936,82 @@ const GAP: u32 = 12;
 /// Border drawn in the gap around each window (needs 2*BORDER <= GAP).
 const BORDER: u32 = 6;
 
+/// The part of the output windows are tiled (or float) inside: the layer
+/// work area minus the built-in bar, if that is what is showing.
+fn tiling_area(state: &State, idx: usize) -> Rect {
+    let (zone_x, zone_y, zone_w, zone_h) = layer_work_area(state, idx);
+    let (tile_h, tile_y) = if legacy_bar_visible(state, idx) {
+        let h = zone_h.saturating_sub(BAR_HEIGHT);
+        let y = if state.bar.position == veil_config::BarPosition::Top {
+            zone_y + BAR_HEIGHT as i32
+        } else {
+            zone_y
+        };
+        (h, y)
+    } else {
+        (zone_h, zone_y)
+    };
+    Rect { x: zone_x, y: tile_y, w: zone_w, h: tile_h }
+}
+
+/// The size a window wants to be: its window geometry when it set one, else
+/// the buffer it last showed. `None` until it has shown anything.
+fn natural_size(state: &State, tl: &Window) -> Option<(u32, u32)> {
+    match &tl.surface {
+        WindowSurface::Xdg(t) => {
+            let wl = t.wl_surface();
+            let geo = with_states(wl, |s| {
+                s.cached_state.get::<SurfaceCachedState>().current().geometry
+            });
+            if let Some(g) = geo.filter(|g| g.size.w > 0 && g.size.h > 0) {
+                return Some((g.size.w as u32, g.size.h as u32));
+            }
+            state.surface_buffers.get(&wl.id()).map(|b| (b.w, b.h))
+        }
+        WindowSurface::X11(x) => {
+            let g = x.geometry();
+            (g.size.w > 0 && g.size.h > 0).then_some((g.size.w as u32, g.size.h as u32))
+        }
+    }
+}
+
+/// Give every floating window on this monitor's active workspace that has no
+/// place yet one, as soon as its size is known: centred over its parent
+/// window, or over the work area.
+fn place_new_floaters(state: &mut State, idx: usize, ws: u8, area: Rect) {
+    let live: Vec<usize> = state
+        .toplevels
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.alive() && t.monitor == idx && t.workspace == ws)
+        .map(|(i, _)| i)
+        .collect();
+    let mut placed: Vec<(usize, Rect)> = Vec::new();
+    for &ti in live.iter() {
+        let tl = &state.toplevels[ti];
+        if !tl.floating || tl.float_rect.is_some() {
+            continue;
+        }
+        let Some(size) = natural_size(state, tl) else { continue };
+        let parent = match &tl.surface {
+            WindowSurface::Xdg(t) => t.parent(),
+            WindowSurface::X11(_) => None,
+        };
+        let over = parent.and_then(|p| {
+            let ppos = live
+                .iter()
+                .position(|&i| state.toplevels[i].wl_surface().as_ref() == Some(&p))?;
+            state.monitors[idx].layout_rects.get(ppos).copied()
+        });
+        let r = crate::float::place(size, over, area);
+        tracing::info!("floating window placed at {r:?} (size {size:?}, over parent: {})", over.is_some());
+        placed.push((ti, r));
+    }
+    for (ti, r) in placed {
+        state.toplevels[ti].float_rect = Some(r);
+    }
+}
+
 /// Recompute the dwindle tiling and push each toplevel its new size. Call
 /// whenever the live window set or the output size changes. Also marks the
 /// focused window Activated (others deactivated) so clients render focus state.
@@ -3617,6 +4035,9 @@ fn relayout_monitor(state: &mut State, idx: usize) {
         state.monitors[idx].layout.focused = n.saturating_sub(1);
     }
     let focused = state.monitors[idx].layout.focused;
+
+    let area = tiling_area(state, idx);
+    place_new_floaters(state, idx, ws, area);
 
     // Same alive-and-active-workspace-and-monitor sequence
     // configure/composite/pick_focus all already use — index into THIS, not
@@ -3646,18 +4067,7 @@ fn relayout_monitor(state: &mut State, idx: usize) {
     // just below, ignoring this: fullscreen conventionally covers the bar
     // too, and composite() skips drawing the bar while something's
     // fullscreen, so nothing's left peeking out from underneath it.
-    let (zone_x, zone_y, zone_w, zone_h) = layer_work_area(state, idx);
-    let (tile_h, tile_y) = if legacy_bar_visible(state, idx) {
-        let h = zone_h.saturating_sub(BAR_HEIGHT);
-        let y = if state.bar.position == veil_config::BarPosition::Top {
-            zone_y + BAR_HEIGHT as i32
-        } else {
-            zone_y
-        };
-        (h, y)
-    } else {
-        (zone_h, zone_y)
-    };
+    let (zone_x, zone_w, tile_y, tile_h) = (area.x, area.w, area.y, area.h);
 
     // Everyone tiles exactly as if nothing were fullscreen — this is what
     // keeps the *other* windows' positions stable across a fullscreen
@@ -3675,12 +4085,35 @@ fn relayout_monitor(state: &mut State, idx: usize) {
         zone_w.saturating_sub(GAP).max(1),
         tile_h.saturating_sub(GAP).max(1),
     );
-    state.monitors[idx].layout.sync_view(n, lw);
-    let mut rects = state.monitors[idx].layout.rects(n, lw, lh);
-    for r in rects.iter_mut() {
-        r.x += zone_x + half;
-        r.y += tile_y + half;
-        *r = r.inset(half);
+    // Floating windows are not part of the tiling: the layout sees only the
+    // tiled ones. `focused` indexes ALL live windows, so hand the layout the
+    // matching tiled position while it works, then put the real one back.
+    let floating: Vec<bool> = alive.iter().map(|t| t.floating).collect();
+    let tiled: Vec<usize> = (0..n).filter(|&i| !floating[i]).collect();
+    let tiled_focus = tiled.iter().position(|&i| i == focused).unwrap_or_else(|| {
+        tiled.iter().take_while(|&&i| i < focused).count().min(tiled.len().saturating_sub(1))
+    });
+    state.monitors[idx].layout.focused = tiled_focus;
+    state.monitors[idx].layout.sync_view(tiled.len(), lw);
+    let tiled_rects = state.monitors[idx].layout.rects(tiled.len(), lw, lh);
+    state.monitors[idx].layout.focused = focused;
+
+    let mut rects: Vec<Rect> = Vec::with_capacity(n);
+    let mut next_tiled = tiled_rects.into_iter();
+    for tl in alive.iter() {
+        let r = if tl.floating {
+            // Not placed yet (no buffer shown): a stand-in that is never drawn.
+            tl.float_rect.unwrap_or_else(|| {
+                let sz = crate::float::default_size(area);
+                crate::float::place(sz, None, area)
+            })
+        } else {
+            let mut r = next_tiled.next().unwrap_or(Rect { x: 0, y: 0, w: 1, h: 1 });
+            r.x += zone_x + half;
+            r.y += tile_y + half;
+            r.inset(half)
+        };
+        rects.push(r);
     }
     if let Some(fs_i) = fs_idx {
         rects[fs_i] = Rect {
@@ -3697,8 +4130,13 @@ fn relayout_monitor(state: &mut State, idx: usize) {
         // matches it visually being the only thing on screen. Otherwise,
         // normal focus-follows-tiling behavior.
         let activated = fs_idx.map_or(i == focused, |_| is_fs);
-        tl.configure_size(rects[i], activated, is_fs);
+        if tl.floating && !is_fs {
+            tl.configure_floating(tl.float_rect, activated);
+        } else {
+            tl.configure_size(rects[i], activated, is_fs);
+        }
     }
+    state.monitors[idx].layout_floating = floating;
 
     let old_rects = std::mem::replace(&mut state.monitors[idx].layout_rects, rects);
     // If geometry didn't change (focus-only), dirty just the two affected tiles.
@@ -4255,14 +4693,21 @@ fn composite_one_monitor(
                 h,
                 &state.surface_buffers,
                 &ps,
-                (rr.x + off.x, rr.y + off.y),
+                popup_pos(&popup, (rr.x, rr.y), off),
                 clip,
             );
         }
     }
     let mut seen: Vec<ObjectId> = Vec::new();
-    for (i, surf_opt) in toplevels.iter().enumerate() {
-        let Some(surf) = surf_opt else { continue };
+    // Tiled windows first, floating ones above them.
+    for i in crate::float::stacking_order(&m.layout_floating, toplevels.len()) {
+        let Some(surf) = toplevels[i].as_ref() else { continue };
+        // A floating window with no place yet has nothing to show.
+        if m.layout_floating.get(i).copied().unwrap_or(false)
+            && !state.surface_buffers.contains_key(&surf.id())
+        {
+            continue;
+        }
         let r = m
             .layout_rects
             .get(i)
@@ -4348,7 +4793,10 @@ fn composite_one_monitor(
                 h,
                 &state.surface_buffers,
                 &ps,
-                (r.x + off.x + in_dx, r.y + off.y + dy),
+                {
+                    let (px, py) = popup_pos(&popup, (r.x, r.y), off);
+                    (px + in_dx, py + dy)
+                },
                 clip,
                 open_alpha,
             );
@@ -4385,7 +4833,8 @@ fn composite_one_monitor(
             blit_subtree(back, w, h, &state.surface_buffers, &surf, (in_dx, 0), clip);
             for (popup, off) in PopupManager::popups_for_surface(&surf) {
                 let ps = popup.wl_surface().clone();
-                blit_subtree(back, w, h, &state.surface_buffers, &ps, (off.x + in_dx, off.y), clip);
+                let (px, py) = popup_pos(&popup, (0, 0), off);
+                blit_subtree(back, w, h, &state.surface_buffers, &ps, (px + in_dx, py), clip);
             }
         }
     }
@@ -5400,6 +5849,46 @@ fn send_frame_callbacks(surface: &WlSurface, time: u32) {
 /// that draw client-side shadow/frame (Chromium) put the real window at a
 /// nonzero offset; the buffer must be drawn at `rect - this` so the geometry
 /// lands exactly on the tiled rect. (0, 0) when unset or not an xdg surface.
+/// Where a popup goes relative to its parent, slid or flipped as its
+/// positioner allows so it stays on the monitor (menus and dropdowns near an
+/// edge otherwise hang off it). Falls back to the plain geometry when the
+/// popup's toplevel isn't on screen yet.
+fn popup_geometry(
+    state: &State,
+    surface: &PopupSurface,
+    positioner: &PositionerState,
+) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
+    use smithay::utils::Rectangle;
+    let plain = positioner.get_geometry();
+    let kind = PopupKind::Xdg(surface.clone());
+    let Ok(root) = smithay::desktop::find_popup_root_surface(&kind) else { return plain };
+    let Some((monitor, r)) = toplevel_rect_for(state, &root) else { return plain };
+    // Screen position of the parent's window geometry.
+    let mut origin = (r.x, r.y);
+    if let Some(parent) = surface.get_parent_surface().filter(|p| *p != root) {
+        if let Some((pp, off)) = PopupManager::popups_for_surface(&root)
+            .find(|(pp, _)| *pp.wl_surface() == parent)
+        {
+            let pos = popup_pos(&pp, (r.x, r.y), off);
+            let g = pp.geometry().loc;
+            origin = (pos.0 + g.x, pos.1 + g.y);
+        }
+    }
+    let m = &state.monitors[monitor];
+    let target = Rectangle::new(
+        (-origin.0, -origin.1).into(),
+        (m.output_w as i32, m.output_h as i32).into(),
+    );
+    positioner.get_unconstrained_geometry(target)
+}
+
+/// Screen position of a popup's surface origin, given where its toplevel's
+/// window geometry sits (`parent`) and the offset Smithay reports for it.
+fn popup_pos(popup: &PopupKind, parent: (i32, i32), off: smithay::utils::Point<i32, smithay::utils::Logical>) -> (i32, i32) {
+    let g = popup.geometry().loc;
+    crate::float::popup_origin(parent, (off.x, off.y), (g.x, g.y))
+}
+
 fn geometry_origin(surf: &WlSurface) -> (i32, i32) {
     with_states(surf, |s| {
         s.cached_state
@@ -5418,10 +5907,17 @@ fn geometry_origin(surf: &WlSurface) -> (i32, i32) {
 fn toplevel_at(state: &State, monitor: usize, x: f64, y: f64) -> Option<usize> {
     let xi = x as i32;
     let yi = y as i32;
-    state.monitors[monitor]
-        .layout_rects
-        .iter()
-        .position(|r| xi >= r.x && yi >= r.y && xi < r.x + r.w as i32 && yi < r.y + r.h as i32)
+    let m = &state.monitors[monitor];
+    // Topmost first, so a floating window wins over the tile under it.
+    crate::float::stacking_order(&m.layout_floating, m.layout_rects.len())
+        .into_iter()
+        .rev()
+        .find(|&i| {
+            let r = m.layout_rects[i];
+            let unplaced = m.layout_floating.get(i).copied().unwrap_or(false)
+                && live_toplevel(state, monitor, i).is_some_and(|ti| state.toplevels[ti].float_rect.is_none());
+            !unplaced && xi >= r.x && yi >= r.y && xi < r.x + r.w as i32 && yi < r.y + r.h as i32
+        })
 }
 
 /// Walk all toplevels' popups (newest first) then the toplevel root.
@@ -5488,8 +5984,10 @@ fn pick_focus(
         .filter(|t| t.alive() && t.monitor == monitor && t.workspace == ws)
         .map(|t| t.wl_surface())
         .collect();
-    for (i, root_opt) in live.iter().enumerate().rev() {
-        let Some(root) = root_opt else { continue };
+    // Topmost first: floating windows, newest first, then the tiled ones.
+    let order = crate::float::stacking_order(&state.monitors[monitor].layout_floating, live.len());
+    for i in order.into_iter().rev() {
+        let Some(root) = live[i].as_ref() else { continue };
         let (out_w, out_h) = (
             state.monitors[monitor].output_w,
             state.monitors[monitor].output_h,
@@ -5511,8 +6009,7 @@ fn pick_focus(
         for (popup, off) in popups.iter().rev() {
             let ps = popup.wl_surface();
             if let Some(buf) = state.surface_buffers.get(&ps.id()) {
-                let bx = r.x + off.x;
-                let by = r.y + off.y;
+                let (bx, by) = popup_pos(popup, (r.x, r.y), *off);
                 if xi >= bx && yi >= by && xi < bx + buf.w as i32 && yi < by + buf.h as i32 {
                     // loc = surface origin in compositor space; Smithay
                     // computes surface-local as event.location - loc.
@@ -5925,6 +6422,12 @@ fn apply_input(state: &mut State, cmd: InputCmd) {
                 mark_dirty_rect(state, idx, cursor_bbox((nx, ny)));
             }
 
+            // A window drag owns the pointer: move/resize, nothing to the client.
+            if state.drag.is_some() {
+                drag_motion(state);
+                return;
+            }
+
             // Resolve focus: prefer the topmost popup under the cursor,
             // else the toplevel. Surface-local coords are (global - origin).
             let focus = pick_focus(state, idx, nx, ny);
@@ -5963,6 +6466,11 @@ fn apply_input(state: &mut State, cmd: InputCmd) {
             // never reaches a client.
             if !pressed && button == BTN_LEFT && state.swallow_left_release {
                 state.swallow_left_release = false;
+                return;
+            }
+            // End of a mod+drag: its release never reaches a client either.
+            if !pressed && state.drag.as_ref().is_some_and(|d| d.button == button) {
+                state.drag = None;
                 return;
             }
             // A fresh left press that we do not consume must not inherit a
@@ -6007,6 +6515,11 @@ fn apply_input(state: &mut State, cmd: InputCmd) {
                     }
                     mark_dirty_full(state);
                 }
+                return;
+            }
+
+            // <mod> + left/right drag moves/resizes (and floats) a window.
+            if pressed && begin_window_drag(state, idx, button) {
                 return;
             }
 
@@ -6407,8 +6920,11 @@ impl XwmHandler for State {
         let wl = window.wl_surface();
         let idx = active_monitor_idx(self);
         let ws = self.monitors[idx].active_workspace;
-        self.toplevels
-            .push(Window::new(WindowSurface::X11(window), idx, ws));
+        let transient = window.is_transient_for().is_some();
+        let mut w = Window::new(WindowSurface::X11(window), idx, ws);
+        w.floating = transient;
+        w.float_checked = true;
+        self.toplevels.push(w);
         let n = self
             .toplevels
             .iter()
@@ -7285,6 +7801,8 @@ pub fn run(
         notify,
         notify_dirty: false,
         notify_started: false,
+        float_rules: Vec::new(),
+        float_defaults: true,
         polkit_started: false,
         osd_cfg,
         blur_cfg,
@@ -7308,6 +7826,7 @@ pub fn run(
         media: crate::media::MediaWorker::spawn(),
         suppressed_keys: std::collections::HashSet::new(),
         swallow_left_release: false,
+        drag: None,
         socket_name: socket_name.to_string(),
         popups: PopupManager::default(),
         popup_grabs: Vec::new(),
@@ -7347,6 +7866,11 @@ pub fn run(
     };
 
     let mut data = LoopData { state, display };
+    // Float rules from the config, before the first window can map.
+    if let Some(Ok(cfg)) = veil_config::config_path().map(|p| veil_config::try_load(&p)) {
+        data.state.float_rules = cfg.windows.float;
+        data.state.float_defaults = cfg.windows.float_defaults;
+    }
 
     // ── Calloop event loop ────────────────────────────────────────────────────
     let mut event_loop: EventLoop<'static, LoopData> =
