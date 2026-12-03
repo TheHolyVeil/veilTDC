@@ -376,6 +376,8 @@ pub struct State {
     pub(crate) output_mgmt: crate::output_management::OutputManagement,
     /// `wlr-screencopy` requests waiting on a frame (see `screencopy`).
     pub(crate) screencopy: crate::screencopy::Screencopy,
+    /// `wlr-foreign-toplevel-management`: what taskbar clients were told about each window.
+    pub(crate) foreign_toplevel: foreign_toplevel::ForeignToplevelState,
     /// ext-idle-notify listeners + idle-inhibit tracking.
     pub(crate) idle_notify: crate::idle_notify::IdleNotify,
     /// ext-background-effect-v1 tracking.
