@@ -9,7 +9,7 @@
 //! `config.set` validates against this before anything touches the file, so
 //! a caller can only write keys listed here, with values of the right shape.
 
-use crate::{parse_hex_color, VeilConfig};
+use crate::{parse_hex_color, Chord, ChordAction, ScreenshotKind, VeilConfig, KEYBIND_FIELDS};
 
 /// What a setting holds, with its limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,6 +26,15 @@ pub enum Kind {
     TextList,
     /// `#rrggbb`.
     Color,
+    /// One key of a `keybinds` action, pressed with the mod key. Empty
+    /// unbinds the action. Stored lowercase, as the parser reads it.
+    Key,
+    /// A named-key chord such as `Ctrl+Print`. Empty unbinds it.
+    Chord,
+    /// App launchers, `keybinds.apps`: a list of `"<key> <command>"` strings,
+    /// in bar order. `<key>` is one character or `enter`. The writer stores
+    /// them as the `[["t", "foot"], ...]` form the parser reads in order.
+    Apps,
 }
 
 /// One editable setting.
@@ -69,10 +78,40 @@ pub const THEMES: &[&str] = &[
     "solarized", "rosepine", "monokai", "onedark", "deepsage", "wallpaper",
 ];
 
+/// Every built-in bar widget with a line on what it shows, in the order the
+/// settings app offers them. `custom:<name>` widgets are the open-ended
+/// extra. veil-bar's registry keeps its own list of what it can build, and a
+/// test there checks the two name the same widgets.
+pub const BAR_WIDGETS: &[(&str, &str)] = &[
+    ("workspaces", "Numbered workspace pills, active and occupied"),
+    ("window_title", "Title of the focused window"),
+    ("clock", "Date and time (format under Bar)"),
+    ("battery", "Charge, charging state and time left"),
+    ("cpu", "CPU usage"),
+    ("memory", "RAM usage"),
+    ("disk", "Disk usage of one mount, `/` by default"),
+    ("temp", "CPU and GPU temperature"),
+    ("network", "Wi-Fi name and signal, wired, or offline"),
+    ("audio", "Volume and mute state"),
+    ("media", "Now playing from any MPRIS player; click to pause"),
+    ("weather", "Temperature from Open-Meteo; needs a location"),
+    ("systray", "Tray icons from apps that use StatusNotifier"),
+    ("notifications", "Bell with the unread count; click opens history"),
+    ("control_center", "Button that opens these settings"),
+    ("activities", "Button that opens the launcher"),
+];
+
 const TAB_THEME: &str = "Wallpaper and theme";
 const TAB_FONTS: &str = "Fonts";
 const TAB_INPUT: &str = "Input";
+const TAB_KEYS: &str = "Keybinds";
+const TAB_APPS: &str = "App launchers";
+const TAB_WINDOWS: &str = "Windows";
+const TAB_SHOTS: &str = "Screenshots";
 const TAB_BAR: &str = "Bar";
+/// The bar sections are edited as ordered lists on the Bar layout tab, not as
+/// typed rows of Bar, so their rows name a tab that lists no rows.
+const TAB_BAR_LAYOUT: &str = "Bar layout";
 const TAB_NOTIFY: &str = "Notifications";
 const TAB_POWER: &str = "Power and lock";
 const TAB_GENERAL: &str = "General";
@@ -102,14 +141,62 @@ pub static SETTINGS: &[SettingDef] = &[
     def!("keyboard.repeat_rate", Kind::Int { min: 0, max: 100 }, TAB_INPUT, "Repeats per second; 0 turns repeat off."),
     def!("touchpad.dwt", Kind::Bool, TAB_INPUT, "Ignore the touchpad briefly after typing. `VEIL_DWT` overrides."),
     def!("touchpad.dwt_timeout", Kind::Int { min: 50, max: 5000 }, TAB_INPUT, "Milliseconds the pad stays off after the last typed key."),
+    // ── Keybinds ────────────────────────────────────────────────────────────
+    // One row per `KEYBIND_FIELDS` entry (a test keeps the two in step). The
+    // parser takes a single character, so these are single keys, held with
+    // the mod key. App launchers (`keybinds.apps`) are not editable here.
+    def!("keybinds.mod_key", Kind::Choice(&["super", "ctrl", "alt", "shift"]), TAB_KEYS, "Held down with every key below."),
+    def!("keybinds.focus_left", Kind::Key, TAB_KEYS, "Focus the window to the left."),
+    def!("keybinds.focus_right", Kind::Key, TAB_KEYS, "Focus the window to the right."),
+    def!("keybinds.focus_up", Kind::Key, TAB_KEYS, "Focus the window above."),
+    def!("keybinds.focus_down", Kind::Key, TAB_KEYS, "Focus the window below."),
+    def!("keybinds.swap", Kind::Key, TAB_KEYS, "Swap the focused window with the next one."),
+    def!("keybinds.rotate", Kind::Key, TAB_KEYS, "Rotate the split of the focused window."),
+    def!("keybinds.close", Kind::Key, TAB_KEYS, "Close the focused window."),
+    def!("keybinds.resize_grow", Kind::Key, TAB_KEYS, "Make the focused window bigger."),
+    def!("keybinds.resize_shrink", Kind::Key, TAB_KEYS, "Make the focused window smaller."),
+    def!("keybinds.toggle_layout", Kind::Key, TAB_KEYS, "Switch between dwindle and scroller."),
+    def!("keybinds.fullscreen", Kind::Key, TAB_KEYS, "Real fullscreen for the focused window."),
+    def!("keybinds.fake_fullscreen", Kind::Key, TAB_KEYS, "Fill the work area; the bar stays."),
+    def!("keybinds.toggle_floating", Kind::Key, TAB_KEYS, "Float or re-tile the focused window."),
+    def!("keybinds.reload_config", Kind::Key, TAB_KEYS, "Re-read config.toml."),
+    def!("keybinds.wallpaper_chooser", Kind::Key, TAB_KEYS, "Open the wallpaper chooser."),
+    def!("keybinds.volume_up", Kind::Key, TAB_KEYS, "Volume up. Unbound by default."),
+    def!("keybinds.volume_down", Kind::Key, TAB_KEYS, "Volume down. Unbound by default."),
+    def!("keybinds.volume_mute", Kind::Key, TAB_KEYS, "Toggle mute. Unbound by default."),
+    def!("keybinds.brightness_up", Kind::Key, TAB_KEYS, "Brightness up. Unbound by default."),
+    def!("keybinds.brightness_down", Kind::Key, TAB_KEYS, "Brightness down. Unbound by default."),
+    def!("screenshot.full.keys", Kind::Chord, TAB_KEYS, "Whole-screen screenshot, e.g. `Print`. Setting any screenshot key turns on the others at their defaults."),
+    def!("screenshot.area.keys", Kind::Chord, TAB_KEYS, "Region screenshot, e.g. `Shift+Print`."),
+    def!("screenshot.window.keys", Kind::Chord, TAB_KEYS, "Window screenshot, e.g. `Ctrl+Print`. Not Alt: Alt+SysRq is a kernel command."),
+    // ── Windows and screenshots ─────────────────────────────────────────────
+    def!("windows.float_defaults", Kind::Bool, TAB_WINDOWS, "Float the built-in list: password and portal prompts, pinentry, pavucontrol, calculators, picture-in-picture."),
+    def!("windows.float", Kind::TextList, TAB_WINDOWS, "Extra apps that float, by app id: `name`, `prefix*`, `*suffix` or `title:text`. Comma-separated."),
+    def!("screenshot.shell", Kind::Bool, TAB_SHOTS, "Use Veil's screenshot tool and keys. Off leaves screenshots to another tool."),
+    def!("screenshot.dir", Kind::Text, TAB_SHOTS, "Where files go; empty uses ~/Pictures/Screenshots. `~` is expanded. The first change here also turns on the screenshot keys."),
+    def!("screenshot.notify", Kind::Bool, TAB_SHOTS, "Show a \"Screenshot captured\" notification."),
+    def!("screenshot.full.save", Kind::Bool, TAB_SHOTS, "Whole-screen shot: save a file."),
+    def!("screenshot.full.copy", Kind::Bool, TAB_SHOTS, "Whole-screen shot: copy to the clipboard."),
+    def!("screenshot.area.save", Kind::Bool, TAB_SHOTS, "Region shot: save a file."),
+    def!("screenshot.area.copy", Kind::Bool, TAB_SHOTS, "Region shot: copy to the clipboard."),
+    def!("screenshot.window.save", Kind::Bool, TAB_SHOTS, "Window shot: save a file."),
+    def!("screenshot.window.copy", Kind::Bool, TAB_SHOTS, "Window shot: copy to the clipboard."),
+    // Edited on its own tab (not a row of Keybinds), so TAB_APPS is in no row list.
+    SettingDef {
+        path: "keybinds.apps",
+        kind: Kind::Apps,
+        tab: TAB_APPS,
+        help: "Mod key plus a key runs a command; each one is also a bar tile, in this order.",
+        exec: true,
+    },
     // ── Bar ─────────────────────────────────────────────────────────────────
     def!("bar.enabled", Kind::Bool, TAB_BAR, "Show the bar."),
     def!("bar.position", Kind::Choice(&["top", "bottom"]), TAB_BAR, "Which screen edge the bar sits on."),
     def!("bar.shell", Kind::Bool, TAB_BAR, "Use the Veil shell bar rather than an external one."),
     def!("bar.height", Kind::Int { min: 24, max: 64 }, TAB_BAR, "Bar height in pixels."),
-    def!("bar.left", Kind::TextList, TAB_BAR, "Widgets on the left, in order."),
-    def!("bar.center", Kind::TextList, TAB_BAR, "Widgets in the middle, in order."),
-    def!("bar.right", Kind::TextList, TAB_BAR, "Widgets on the right, in order."),
+    def!("bar.left", Kind::TextList, TAB_BAR_LAYOUT, "Widgets on the left, in order."),
+    def!("bar.center", Kind::TextList, TAB_BAR_LAYOUT, "Widgets in the middle, in order."),
+    def!("bar.right", Kind::TextList, TAB_BAR_LAYOUT, "Widgets on the right, in order."),
     def!("bar.widgets.clock.format", Kind::Text, TAB_BAR, "strftime-style clock format."),
     def!("bar.widgets.disk.mount", Kind::Text, TAB_BAR, "Mount point the disk widget reports."),
     // Weather needs both coordinates; write lat and lon in one batch.
@@ -129,6 +216,7 @@ pub static SETTINGS: &[SettingDef] = &[
     def!("notify.timeout", Kind::Int { min: 0, max: 3_600_000 }, TAB_NOTIFY, "Default on-screen time in milliseconds; 0 never expires."),
     def!("notify.max_visible", Kind::Int { min: 1, max: 10 }, TAB_NOTIFY, "How many notifications show at once."),
     def!("notify.dnd_critical", Kind::Bool, TAB_NOTIFY, "Show critical notifications even in do-not-disturb."),
+    def!("polkit.shell", Kind::Bool, TAB_GENERAL, "Use the Veil password prompt for privilege requests. Turn off if another agent (DankMaterialShell, polkit-gnome) handles them."),
     def!("osd.shell", Kind::Bool, TAB_NOTIFY, "Use the Veil on-screen display for volume and brightness."),
     // ── Power and lock ──────────────────────────────────────────────────────
     def!("idle.enabled", Kind::Bool, TAB_POWER, "Master switch for the idle timers."),
@@ -162,7 +250,34 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
     let list = |v: &[String]| List(v.to_vec());
     let wp = cfg.wallpaper.as_ref();
     let weather = cfg.bar.weather.as_ref();
+    // A key is whatever the live binds hold for its action: empty when it
+    // is unbound, or when an app launcher took its key. A screenshot chord
+    // is empty while the `screenshot` table is absent, because Veil grabs
+    // no screenshot keys then.
+    if path == "keybinds.apps" {
+        // Every Launch bind, as `key command`, in the order the parser kept.
+        return Some(List(
+            cfg.keybinds
+                .binds
+                .iter()
+                .filter_map(|(c, a)| match a {
+                    crate::Action::Launch(cmd) => Some(launcher_item(*c, cmd)),
+                    _ => None,
+                })
+                .collect(),
+        ));
+    }
+    if let Some(field) = path.strip_prefix("keybinds.").filter(|f| *f != "mod_key") {
+        let (_, action) = KEYBIND_FIELDS.iter().find(|(name, _)| *name == field)?;
+        let key = cfg.keybinds.binds.iter().find(|(_, a)| a == action).map(|(c, _)| c.to_string());
+        return Some(Str(key.unwrap_or_default()));
+    }
+    if let Some(kind) = path.strip_prefix("screenshot.").and_then(|p| p.strip_suffix(".keys")).and_then(ScreenshotKind::parse) {
+        let chord = cfg.keybinds.chords.iter().find(|(_, a)| *a == ChordAction::Screenshot(kind));
+        return Some(Str(chord.map(|(c, _)| c.to_string()).unwrap_or_default()));
+    }
     Some(match path {
+        "keybinds.mod_key" => s(&cfg.keybinds.mod_key.label().to_lowercase()),
         "theme" => s(cfg.theme_name.label()),
         "theme_mode" => s(cfg.theme_mode.label()),
         "background" => {
@@ -204,6 +319,18 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
         "notify.max_visible" => Int(i64::from(cfg.notify.max_visible)),
         "notify.dnd_critical" => Bool(cfg.notify.dnd_critical),
         "osd.shell" => Bool(cfg.osd.shell),
+        "polkit.shell" => Bool(cfg.polkit.shell),
+        "windows.float_defaults" => Bool(cfg.windows.float_defaults),
+        "windows.float" => List(cfg.windows.float.clone()),
+        "screenshot.shell" => Bool(cfg.screenshot.shell),
+        "screenshot.dir" => s(cfg.screenshot.dir.as_deref().unwrap_or("")),
+        "screenshot.notify" => Bool(cfg.screenshot.notify),
+        "screenshot.full.save" => Bool(cfg.screenshot.full.save),
+        "screenshot.full.copy" => Bool(cfg.screenshot.full.copy),
+        "screenshot.area.save" => Bool(cfg.screenshot.area.save),
+        "screenshot.area.copy" => Bool(cfg.screenshot.area.copy),
+        "screenshot.window.save" => Bool(cfg.screenshot.window.save),
+        "screenshot.window.copy" => Bool(cfg.screenshot.window.copy),
         "idle.enabled" => Bool(cfg.idle.enabled),
         "idle.lock_timeout" => Int(i64::from(cfg.idle.lock_timeout)),
         "idle.dpms_timeout" => Int(i64::from(cfg.idle.dpms_timeout)),
@@ -220,6 +347,31 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
         "blur.windows" => Bool(cfg.blur.windows),
         _ => return None,
     })
+}
+
+/// One `keybinds.apps` entry as the settings list holds it: `key command`,
+/// with `enter` spelled out for Return.
+pub fn launcher_item(key: char, command: &str) -> String {
+    let key = if key == '\r' { "enter".to_string() } else { key.to_string() };
+    format!("{key} {command}")
+}
+
+/// Split a `keybinds.apps` entry into its key and its command.
+pub fn split_launcher(item: &str) -> Option<(&str, &str)> {
+    let (key, command) = item.trim().split_once(char::is_whitespace)?;
+    Some((key, command.trim()))
+}
+
+/// The character the input path matches for a launcher key (`enter` is Return).
+pub fn launcher_char(key: &str) -> Option<char> {
+    if key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("return") {
+        return Some('\r');
+    }
+    let mut chars = key.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if !c.is_control() && !c.is_whitespace() => Some(c.to_ascii_lowercase()),
+        _ => None,
+    }
 }
 
 fn segment_ok(seg: &str) -> bool {
@@ -295,6 +447,52 @@ impl SettingDef {
             (Kind::Color, EditValue::Str(s)) => parse_hex_color(s)
                 .map(|[r, g, b]| EditValue::Str(format!("#{r:02x}{g:02x}{b:02x}")))
                 .ok_or_else(|| format!("`{path}` must be a colour like #1a2b3c")),
+            (Kind::Key, EditValue::Str(s)) => {
+                let mut chars = s.trim().chars();
+                match (chars.next(), chars.next()) {
+                    (None, _) => Ok(EditValue::Str(String::new())),
+                    (Some(c), None) if !c.is_control() && !c.is_whitespace() => {
+                        Ok(EditValue::Str(c.to_ascii_lowercase().to_string()))
+                    }
+                    _ => Err(format!("`{path}` takes one key, or nothing to unbind it")),
+                }
+            }
+            (Kind::Chord, EditValue::Str(s)) => {
+                if s.trim().is_empty() {
+                    return Ok(EditValue::Str(String::new()));
+                }
+                let chord = Chord::parse(s).map_err(|e| format!("`{path}`: {e}"))?;
+                // Keysym names are ASCII words and digits (`Print`, `F12`,
+                // `XF86AudioMute`); the compositor resolves them, this only
+                // keeps junk out of the file.
+                if chord.key.len() > 32 || !chord.key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    return Err(format!("`{path}` needs a key name like Print or F12, not `{}`", chord.key));
+                }
+                Ok(EditValue::Str(chord.to_string()))
+            }
+            (Kind::Apps, EditValue::List(items)) => {
+                if items.len() > MAX_LIST {
+                    return Err(format!("`{path}` takes at most {MAX_LIST} launchers"));
+                }
+                let mut out: Vec<String> = Vec::with_capacity(items.len());
+                let mut seen: Vec<char> = Vec::new();
+                for item in items {
+                    let (key, command) = split_launcher(item)
+                        .ok_or_else(|| format!("`{path}`: `{item}` needs a key and a command"))?;
+                    let ch = launcher_char(key)
+                        .ok_or_else(|| format!("`{path}`: a key is one character or `enter`, not `{key}`"))?;
+                    if command.is_empty() {
+                        return Err(format!("`{path}`: `{key}` has no command"));
+                    }
+                    text_ok(path, command)?;
+                    if seen.contains(&ch) {
+                        return Err(format!("`{path}`: `{key}` is listed twice"));
+                    }
+                    seen.push(ch);
+                    out.push(launcher_item(ch, command));
+                }
+                Ok(EditValue::List(out))
+            }
             _ => Err(format!("`{path}` was given the wrong kind of value")),
         }
     }
@@ -367,7 +565,125 @@ mod tests {
     fn custom_widget_command_is_flagged_as_exec() {
         assert!(find("bar.widgets.custom.uptime.command").unwrap().exec);
         assert!(!find("bar.widgets.custom.uptime.interval").unwrap().exec);
-        assert_eq!(SETTINGS.iter().filter(|d| d.exec).count(), 1);
+        assert_eq!(SETTINGS.iter().filter(|d| d.exec).count(), 2, "the custom widget command and the launchers");
+        assert!(find("keybinds.apps").unwrap().exec);
+    }
+
+    #[test]
+    fn launchers_are_normalised_and_checked() {
+        let a = |items: &[&str]| check("keybinds.apps", &EditValue::List(items.iter().map(|s| s.to_string()).collect()));
+        assert_eq!(
+            a(&["T foot", "Enter  kitty --single-instance", "=   calc"]),
+            Ok(EditValue::List(vec!["t foot".into(), "enter kitty --single-instance".into(), "= calc".into()]))
+        );
+        assert_eq!(a(&[]), Ok(EditValue::List(vec![])));
+        assert!(a(&["t"]).is_err(), "no command");
+        assert!(a(&["tt foot"]).is_err(), "two characters is not a key");
+        assert!(a(&["t foot", "T kitty"]).unwrap_err().contains("twice"));
+        assert!(a(&["t foo\tbar"]).is_err(), "control characters");
+        assert!(a(&[" "]).is_err());
+        assert!(check("keybinds.apps", &EditValue::Str("t foot".into())).is_err());
+        let many: Vec<String> = (0..=MAX_LIST).map(|i| format!("{} x", char::from(b'a' + (i % 26) as u8))).collect();
+        assert!(check("keybinds.apps", &EditValue::List(many)).is_err());
+    }
+
+    #[test]
+    fn launchers_read_back_in_parser_order_and_round_trip() {
+        let cfg = crate::parse_config("[keybinds]\napps = [[\"enter\", \"kitty\"], { key = \"b\", exec = \"helium-browser\" }]\n").unwrap();
+        let cur = current(&cfg, "keybinds.apps").unwrap();
+        assert_eq!(cur, EditValue::List(vec!["enter kitty".into(), "b helium-browser".into()]));
+        assert_eq!(check("keybinds.apps", &cur), Ok(cur.clone()), "what it shows, it accepts");
+        assert_eq!(current(&VeilConfig::default(), "keybinds.apps"), Some(EditValue::List(vec![])));
+        assert_eq!(launcher_char("Enter"), Some('\r'));
+        assert_eq!(launcher_char("Q"), Some('q'));
+        assert_eq!(launcher_char("qq"), None);
+    }
+
+    #[test]
+    fn every_keybind_field_has_a_row_and_every_row_a_field() {
+        for (field, _) in KEYBIND_FIELDS.iter() {
+            let d = find(&format!("keybinds.{field}")).unwrap_or_else(|| panic!("no row for keybinds.{field}"));
+            assert_eq!(d.kind, Kind::Key);
+        }
+        let rows = SETTINGS.iter().filter(|d| d.kind == Kind::Key).count();
+        assert_eq!(rows, KEYBIND_FIELDS.len(), "a row with no field would never be read back");
+    }
+
+    #[test]
+    fn keys_are_one_character_lowercased_and_empty_unbinds() {
+        let k = |s: &str| check("keybinds.close", &EditValue::Str(s.into()));
+        assert_eq!(k("X"), Ok(EditValue::Str("x".into())));
+        assert_eq!(k(" = "), Ok(EditValue::Str("=".into())));
+        assert_eq!(k("!"), Ok(EditValue::Str("!".into())));
+        assert_eq!(k(""), Ok(EditValue::Str(String::new())));
+        assert!(k("xy").is_err());
+        assert!(k("enter").is_err(), "the action fields read one character, so `enter` would bind `e`");
+        assert!(k("\t").is_ok(), "whitespace trims to nothing, which unbinds");
+        assert!(k("\u{7}").is_err());
+    }
+
+    #[test]
+    fn chords_are_validated_and_written_canonically() {
+        let c = |s: &str| check("screenshot.window.keys", &EditValue::Str(s.into()));
+        assert_eq!(c("ctrl+Print"), Ok(EditValue::Str("Ctrl+Print".into())));
+        assert_eq!(c("Shift + Super+F12"), Ok(EditValue::Str("Super+Shift+F12".into())));
+        assert_eq!(c(""), Ok(EditValue::Str(String::new())));
+        assert!(c("Ctrl+").is_err());
+        assert!(c("Ctrl+Print+F1").is_err());
+        assert!(c("Ctrl+Pr int").is_err());
+        assert!(c("Ctrl+<").is_err());
+        // What it writes, the parser reads back as the same chord.
+        let written = match c("alt+shift+Print").unwrap() {
+            EditValue::Str(s) => s,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(Chord::parse(&written).unwrap().to_string(), written);
+    }
+
+    #[test]
+    fn keybinds_read_back_from_a_parsed_config() {
+        let cfg = crate::parse_config(
+            "[keybinds]\nmod_key = \"alt\"\nclose = \"x\"\nswap = false\nvolume_up = \"u\"\n\
+             [screenshot.area]\nkeys = \"Ctrl+Shift+Print\"\n[screenshot.full]\nkeys = \"\"\n",
+        )
+        .unwrap();
+        let get = |p: &str| current(&cfg, p).unwrap_or_else(|| panic!("{p}"));
+        assert_eq!(get("keybinds.mod_key"), EditValue::Str("alt".into()));
+        assert_eq!(get("keybinds.close"), EditValue::Str("x".into()));
+        assert_eq!(get("keybinds.swap"), EditValue::Str(String::new()), "unbound");
+        assert_eq!(get("keybinds.volume_up"), EditValue::Str("u".into()));
+        assert_eq!(get("keybinds.focus_left"), EditValue::Str("h".into()), "default");
+        assert_eq!(get("screenshot.area.keys"), EditValue::Str("Ctrl+Shift+Print".into()));
+        assert_eq!(get("screenshot.full.keys"), EditValue::Str(String::new()), "unbound by keys = \"\"");
+        assert_eq!(get("screenshot.window.keys"), EditValue::Str("Ctrl+Print".into()), "table exists, so the default is live");
+        // No screenshot table at all: nothing is grabbed, so nothing is shown as bound.
+        let none = crate::parse_config("").unwrap();
+        assert_eq!(current(&none, "screenshot.full.keys"), Some(EditValue::Str(String::new())));
+    }
+
+    #[test]
+    fn window_and_screenshot_rows_read_back_from_a_parsed_config() {
+        let cfg = crate::parse_config(
+            "[windows]\nfloat = [\"pavucontrol\", \"title:Preferences\"]\nfloat_defaults = false\n\
+             [screenshot]\ndir = \"~/Shots\"\nnotify = false\n[screenshot.area]\ncopy = false\n",
+        )
+        .unwrap();
+        let get = |p: &str| current(&cfg, p).unwrap_or_else(|| panic!("{p}"));
+        assert_eq!(get("windows.float_defaults"), EditValue::Bool(false));
+        assert_eq!(get("windows.float"), EditValue::List(vec!["pavucontrol".into(), "title:Preferences".into()]));
+        assert_eq!(get("screenshot.dir"), EditValue::Str("~/Shots".into()));
+        assert_eq!(get("screenshot.notify"), EditValue::Bool(false));
+        assert_eq!(get("screenshot.area.copy"), EditValue::Bool(false));
+        assert_eq!(get("screenshot.area.save"), EditValue::Bool(true), "default");
+        assert_eq!(get("screenshot.full.copy"), EditValue::Bool(true), "default");
+    }
+
+    #[test]
+    fn the_widget_catalogue_has_no_duplicates_or_blank_lines() {
+        for (i, (name, about)) in BAR_WIDGETS.iter().enumerate() {
+            assert!(!about.trim().is_empty(), "{name} has no description");
+            assert!(BAR_WIDGETS[i + 1..].iter().all(|(n, _)| n != name), "{name} listed twice");
+        }
     }
 
     /// Settings with no single current value; see `current`.

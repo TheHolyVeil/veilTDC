@@ -4,7 +4,6 @@
 //! and registers with `org.freedesktop.PolicyKit1.Authority`.
 
 use std::collections::HashMap;
-use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,7 +15,7 @@ use zbus::{OwnedVariant, Variant};
 use zeroize::Zeroizing;
 
 use crate::agent::{helper_available, HelperEvent, HelperSession, HELPER_SOCKET};
-use crate::ui::{AuthOutcome, PolkitApp};
+use crate::ui::{AuthChannels, AuthOutcome, AuthRequest, PolkitApp};
 
 pub const AGENT_OBJECT_PATH: &str = "/org/theholyveil/Veil/PolkitAgent";
 
@@ -103,15 +102,15 @@ impl PolkitAgent {
             let (ui_cancelled, ui_auth) = (cancelled.clone(), authenticated.clone());
             std::thread::spawn(move || {
                 let app = PolkitApp::new(
-                    ui_action,
-                    ui_msg,
-                    ui_user,
+                    AuthRequest { action_id: ui_action, message: ui_msg, user: ui_user },
                     tokens,
                     font_cfg.as_ref(),
-                    tx_pass,
-                    rx_outcome,
-                    ui_cancelled,
-                    ui_auth,
+                    AuthChannels {
+                        tx_password: tx_pass,
+                        rx_outcome,
+                        cancelled: ui_cancelled,
+                        authenticated: ui_auth,
+                    },
                 );
                 if let Err(e) = veil_ui::modal::run(
                     Box::new(app),
@@ -259,49 +258,59 @@ fn resolve_identity(identities: &[(String, HashMap<String, OwnedVariant>)]) -> S
         .unwrap_or_else(|| "root".to_string())
 }
 
-/// Resolve Subject structure for RegisterAuthenticationAgent: `(sa{sv})`.
-pub fn get_subject() -> (String, HashMap<String, Variant<'static>>) {
-    // 1. Try XDG_SESSION_ID
-    if let Ok(sid) = std::env::var("XDG_SESSION_ID") {
-        if !sid.trim().is_empty() {
-            let mut details = HashMap::new();
-            details.insert("session-id".to_string(), Variant::from(sid));
-            return ("unix-session".to_string(), details);
-        }
-    }
+/// The `(sa{sv})` subject PolicyKit wants for a login session.
+pub type Subject = (String, HashMap<String, Variant<'static>>);
 
-    // 2. Try /proc/self/sessionid
-    if let Ok(content) = fs::read_to_string("/proc/self/sessionid") {
-        if let Ok(sid) = content.trim().parse::<u32>() {
-            if sid != u32::MAX {
-                let mut details = HashMap::new();
-                details.insert("session-id".to_string(), Variant::from(sid.to_string()));
-                return ("unix-session".to_string(), details);
-            }
-        }
-    }
-
-    // 3. Fallback to unix-process
-    let pid = std::process::id();
-    let start_time = get_process_start_time().unwrap_or(0);
+pub fn session_subject(id: &str) -> Subject {
     let mut details = HashMap::new();
-    details.insert("pid".to_string(), Variant::from(pid));
-    details.insert("start-time".to_string(), Variant::from(start_time));
-    ("unix-process".to_string(), details)
+    details.insert("session-id".to_string(), Variant::from(id.to_string()));
+    ("unix-session".to_string(), details)
 }
 
-/// Read field 22 (starttime) from /proc/self/stat.
-fn get_process_start_time() -> Option<u64> {
-    let stat = fs::read_to_string("/proc/self/stat").ok()?;
-    let close_paren = stat.rfind(')')?;
-    let rest = &stat[close_paren + 1..].trim();
-    let fields: Vec<&str> = rest.split_whitespace().collect();
-    // After ')', comm is field 2, so field 22 in full stat is index 19 in `fields`.
-    fields.get(19)?.parse::<u64>().ok()
+/// The logind session this process belongs to: `XDG_SESSION_ID` when logind
+/// set it, otherwise logind's own answer for our pid.
+///
+/// `/proc/self/sessionid` is deliberately not used. That is the *audit*
+/// session id, which a process outside any login session (a systemd user
+/// service, a shell started by a desktop-app host) still carries, and
+/// PolicyKit rejects it with "Passed session and the session the caller is in
+/// differs". `None` means this process is not in a login session.
+pub async fn resolve_session(conn: &zbus::Connection) -> Option<String> {
+    if let Ok(sid) = std::env::var("XDG_SESSION_ID") {
+        let sid = sid.trim();
+        if !sid.is_empty() {
+            return Some(sid.to_string());
+        }
+    }
+    let manager = zbus::Proxy::new(
+        conn,
+        "org.freedesktop.login1",
+        "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager",
+    )
+    .await
+    .ok()?;
+    let path: zbus::OwnedObjectPath =
+        manager.call("GetSessionByPID", &(std::process::id(),)).await.ok()?;
+    let session = zbus::Proxy::new(
+        conn,
+        "org.freedesktop.login1",
+        path,
+        "org.freedesktop.login1.Session",
+    )
+    .await
+    .ok()?;
+    session.get_property::<String>("Id").await.ok()
+}
+
+/// PolicyKit refuses a second agent for a session with this message; another
+/// agent (DankMaterialShell's, polkit-gnome, ...) is already doing the job.
+pub fn is_already_registered(err: &zbus::Error) -> bool {
+    err.to_string().to_ascii_lowercase().contains("already exists")
 }
 
 /// Register agent with PolicyKit authority.
-pub async fn register_agent(conn: &zbus::Connection) -> zbus::Result<()> {
+pub async fn register_agent(conn: &zbus::Connection, session: &str) -> zbus::Result<()> {
     let authority = zbus::Proxy::new(
         conn,
         "org.freedesktop.PolicyKit1",
@@ -310,10 +319,10 @@ pub async fn register_agent(conn: &zbus::Connection) -> zbus::Result<()> {
     )
     .await?;
 
-    let subject = get_subject();
+    let subject = session_subject(session);
     let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".to_string());
 
-    tracing::info!("Registering authentication agent with subject: {:?}", subject.0);
+    tracing::info!("Registering authentication agent for session {session}");
     let _: () = authority
         .call(
             "RegisterAuthenticationAgent",
@@ -326,7 +335,7 @@ pub async fn register_agent(conn: &zbus::Connection) -> zbus::Result<()> {
 }
 
 /// Unregister agent from PolicyKit authority.
-pub async fn unregister_agent(conn: &zbus::Connection) -> zbus::Result<()> {
+pub async fn unregister_agent(conn: &zbus::Connection, session: &str) -> zbus::Result<()> {
     let authority = zbus::Proxy::new(
         conn,
         "org.freedesktop.PolicyKit1",
@@ -335,7 +344,7 @@ pub async fn unregister_agent(conn: &zbus::Connection) -> zbus::Result<()> {
     )
     .await?;
 
-    let subject = get_subject();
+    let subject = session_subject(session);
     let _: () = authority
         .call(
             "UnregisterAuthenticationAgent",
@@ -352,10 +361,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_get_subject() {
-        let (kind, details) = get_subject();
-        assert!(kind == "unix-session" || kind == "unix-process");
-        assert!(!details.is_empty());
+    fn the_subject_is_the_named_session() {
+        let (kind, details) = session_subject("c2");
+        assert_eq!(kind, "unix-session");
+        assert_eq!(details.len(), 1);
+        assert_eq!(String::try_from(details["session-id"].clone()).unwrap(), "c2");
+    }
+
+    #[test]
+    fn an_existing_agent_is_recognised_from_the_authority_error() {
+        let e = zbus::Error::Failure(
+            "org.freedesktop.PolicyKit1.Error.Failed: An authentication agent already exists for the given subject".into(),
+        );
+        assert!(is_already_registered(&e));
+        let other = zbus::Error::Failure("Passed session and the session the caller is in differs".into());
+        assert!(!is_already_registered(&other));
     }
 
     #[test]

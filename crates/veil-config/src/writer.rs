@@ -25,6 +25,7 @@ use std::time::SystemTime;
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 use crate::schema::{self, EditValue};
+use crate::KEYBIND_FIELDS;
 
 /// One change to the config file.
 #[derive(Debug, Clone, PartialEq)]
@@ -130,6 +131,8 @@ pub fn apply_edits(src: &str, edits: &[Edit]) -> Result<String, WriteError> {
 
     let mut doc: DocumentMut = src.parse().map_err(|e| WriteError::Syntax(format!("{e}")))?;
     for edit in &checked {
+        let (Edit::Set(path, _) | Edit::Unset(path)) = edit;
+        drop_legacy_spellings(doc.as_table_mut(), path);
         match edit {
             Edit::Set(path, value) => {
                 let segs: Vec<&str> = path.split('.').collect();
@@ -146,6 +149,50 @@ pub fn apply_edits(src: &str, edits: &[Edit]) -> Result<String, WriteError> {
     out.parse::<toml::Table>()
         .map_err(|e| WriteError::Shape(format!("the edit would have produced invalid TOML: {e}")))?;
     Ok(out)
+}
+
+/// `keybinds.apps` is written in the ordered `[["t", "foot"], ...]` form, one
+/// launcher per line, so the order (which is the bar's tile order) is kept.
+fn apps_value(v: &EditValue) -> Value {
+    let EditValue::List(items) = v else { return to_value(v) };
+    let mut outer = Array::new();
+    for item in items {
+        let (key, command) = schema::split_launcher(item).unwrap_or((item.as_str(), ""));
+        let mut pair = Array::new();
+        pair.push(key);
+        pair.push(command);
+        let mut pair = Value::Array(pair);
+        pair.decor_mut().set_prefix("\n    ");
+        outer.push(pair);
+    }
+    if !items.is_empty() {
+        outer.set_trailing("\n");
+        outer.set_trailing_comma(true);
+    }
+    Value::Array(outer)
+}
+
+/// The parser reads a keybind from `[keybinds]` or bare at the top level
+/// (the table wins), and `apps` as an array or as a table. An edit to the
+/// `keybinds.*` spelling removes the other spellings of the same setting, so
+/// a reset really resets and a new value is not shadowed by an old copy.
+fn drop_legacy_spellings(root: &mut dyn TableLike, path: &str) {
+    let Some(field) = path.strip_prefix("keybinds.") else { return };
+    let known = field == "mod_key" || field == "apps" || KEYBIND_FIELDS.iter().any(|(f, _)| *f == field);
+    if !known {
+        return;
+    }
+    if root.get(field).is_some() {
+        root.remove(field);
+    }
+    if field == "apps" {
+        if let Some(kb) = root.get_mut("keybinds").and_then(Item::as_table_like_mut) {
+            // The map form (`[keybinds.apps]`) cannot hold an ordered list.
+            if kb.get("apps").is_some_and(|i| i.as_table_like().is_some()) {
+                kb.remove("apps");
+            }
+        }
+    }
 }
 
 fn to_value(v: &EditValue) -> Value {
@@ -170,7 +217,7 @@ fn set_in(tl: &mut dyn TableLike, path: &[&str], value: &EditValue, full: &str) 
     };
 
     if rest.is_empty() {
-        let mut new = to_value(value);
+        let mut new = if full == "keybinds.apps" { apps_value(value) } else { to_value(value) };
         if let Some(item) = tl.get_mut(head) {
             return match item {
                 // Keep the old value's surrounding whitespace and trailing comment.
@@ -442,6 +489,65 @@ mod tests {
         assert_eq!(cfg.keyboard.layout, "us,de");
         assert_eq!(cfg.keyboard.repeat_rate, 30);
         assert!(!cfg.touchpad.dwt);
+    }
+
+    fn launchers(items: &[&str]) -> EditValue {
+        EditValue::List(items.iter().map(|s| s.to_string()).collect())
+    }
+
+    #[test]
+    fn launchers_are_written_in_order_one_per_line_and_read_back() {
+        let out = apply_edits("# mine\nfps = 90\n", &[set("keybinds.apps", launchers(&["enter kitty", "b helium-browser"]))]).unwrap();
+        assert!(out.starts_with("# mine\nfps = 90\n"), "{out}");
+        assert!(out.contains("[keybinds]"), "{out}");
+        assert!(out.contains("[\"enter\", \"kitty\"],\n"), "one per line: {out}");
+        let cfg = crate::parse_config(&out).unwrap();
+        assert_eq!(
+            crate::schema::current(&cfg, "keybinds.apps"),
+            Some(launchers(&["enter kitty", "b helium-browser"]))
+        );
+        // Writing the shorter list again replaces it, comments around it intact.
+        let out = apply_edits(&out, &[set("keybinds.apps", launchers(&["t foot"]))]).unwrap();
+        assert!(out.contains("# mine"), "{out}");
+        let cfg = crate::parse_config(&out).unwrap();
+        assert_eq!(crate::schema::current(&cfg, "keybinds.apps"), Some(launchers(&["t foot"])));
+        // An empty list is a list of no launchers, not a removal.
+        let out = apply_edits(&out, &[set("keybinds.apps", launchers(&[]))]).unwrap();
+        assert!(crate::parse_config(&out).unwrap().keybinds.binds.iter().all(|(_, a)| !matches!(a, crate::Action::Launch(_))));
+    }
+
+    #[test]
+    fn launchers_replace_the_table_form_and_a_bare_top_level_list() {
+        let table = "[keybinds.apps]\nt = \"foot\"\n";
+        let out = apply_edits(table, &[set("keybinds.apps", launchers(&["b firefox"]))]).unwrap();
+        let cfg = crate::parse_config(&out).unwrap();
+        assert_eq!(crate::schema::current(&cfg, "keybinds.apps"), Some(launchers(&["b firefox"])), "{out}");
+
+        let bare = "apps = [[\"t\", \"foot\"]]\n";
+        let out = apply_edits(bare, &[set("keybinds.apps", launchers(&["b firefox"]))]).unwrap();
+        assert!(!out.contains("foot"), "the bare copy is gone, not left to shadow or duplicate: {out}");
+        let cfg = crate::parse_config(&out).unwrap();
+        assert_eq!(crate::schema::current(&cfg, "keybinds.apps"), Some(launchers(&["b firefox"])));
+
+        let out = apply_edits(bare, &[Edit::Unset("keybinds.apps".into())]).unwrap();
+        assert!(!out.contains("foot"), "reset removes the bare copy too: {out}");
+        let out = apply_edits(table, &[Edit::Unset("keybinds.apps".into())]).unwrap();
+        assert!(!out.contains("foot"), "and the table form: {out}");
+    }
+
+    #[test]
+    fn a_bare_bind_is_dropped_when_its_table_spelling_is_edited() {
+        let src = "close = \"x\"\nswap = \"z\"\n";
+        let out = apply_edits(src, &[set("keybinds.close", text("y"))]).unwrap();
+        assert!(!out.contains("close = \"x\""), "{out}");
+        assert!(out.contains("swap = \"z\""), "other bare binds stay: {out}");
+        let cfg = crate::parse_config(&out).unwrap();
+        assert_eq!(cfg.keybinds.action_for('y'), Some(crate::Action::Close));
+        assert_eq!(cfg.keybinds.action_for('z'), Some(crate::Action::Swap), "still bound, via the bare spelling");
+        // Reset: the bare copy must not come back as the "default".
+        let out = apply_edits(src, &[Edit::Unset("keybinds.close".into())]).unwrap();
+        let cfg = crate::parse_config(&out).unwrap();
+        assert_eq!(cfg.keybinds.action_for('q'), Some(crate::Action::Close), "{out}");
     }
 
     #[test]

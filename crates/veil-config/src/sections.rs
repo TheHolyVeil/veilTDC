@@ -1,0 +1,407 @@
+use crate::*;
+
+/// Where the bar sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarPosition {
+    Top,
+    Bottom,
+}
+
+impl BarPosition {
+    pub(super) fn from_str(s: &str) -> Self {
+        match s.to_ascii_lowercase().as_str() {
+            "top" => Self::Top,
+            _ => Self::Bottom,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+/// the `[bar]` table of config.toml. Only what's configurable about the bar —
+/// tile rendering (workspace widget, clock, app shortcuts) is a fixed
+/// three-column layout in veil-host, not something exposed here. Notably
+/// NOT configured here: which apps show up as shortcuts — those are
+/// derived straight from `keybinds.apps`/top-level `apps` (every
+/// `Action::Launch` bind becomes a tile) instead of a separate list, so an
+/// app never needs declaring twice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarConfig {
+    pub enabled: bool,
+    pub position: BarPosition,
+    /// Run the supervised `veil shell bar` (layer-shell) instead of the
+    /// built-in 12px bar. If it dies the built-in bar comes back by itself.
+    pub shell: bool,
+    /// Shell bar height in logical px at the default font size (it scales
+    /// with `font.size`). Clamped to 24..=64.
+    pub height: u32,
+    /// Widget names for each section of the shell bar.
+    pub left: Vec<String>,
+    pub center: Vec<String>,
+    pub right: Vec<String>,
+    /// `strftime` format of the clock widget.
+    pub clock_format: String,
+    /// Mount point the disk widget reports.
+    pub disk_mount: String,
+    /// Coordinates for the weather widget. There is no auto-location.
+    pub weather: Option<BarWeather>,
+    /// `custom:<name>` widgets, in the order they were written.
+    pub custom: Vec<BarCustom>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarWeather {
+    pub lat: f64,
+    pub lon: f64,
+    /// `"metric"` or `"imperial"`.
+    pub units: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarCustom {
+    pub name: String,
+    pub command: String,
+    /// Seconds between runs.
+    pub interval: u32,
+}
+
+impl Default for BarConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            position: BarPosition::Top,
+            shell: false,
+            height: 36,
+            left: vec!["workspaces".into(), "window_title".into()],
+            center: vec!["clock".into()],
+            right: vec!["cpu".into(), "memory".into(), "battery".into(), "audio".into()],
+            clock_format: "%a %b %d  %H:%M".into(),
+            disk_mount: "/".into(),
+            weather: None,
+            custom: Vec::new(),
+        }
+    }
+}
+
+/// The `[windows]` table: which windows float instead of tiling.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowsConfig {
+    /// Extra float rules, matched case-insensitively against a window's
+    /// app id: `"name"` (exact), `"prefix*"`, `"*suffix"`, or `"title:text"`
+    /// (the title contains text). Added to the built-in list.
+    pub float: Vec<String>,
+    /// Keep the built-in float list (portal and auth prompts, pinentry,
+    /// pavucontrol, calculators, picture-in-picture, ...). Default true.
+    pub float_defaults: bool,
+}
+
+impl Default for WindowsConfig {
+    fn default() -> Self {
+        Self { float: Vec::new(), float_defaults: true }
+    }
+}
+
+/// The `[notify]` table — the supervised notification daemon (`veil shell notify`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotifyConfig {
+    /// Start the supervised `veil shell notify` with the session. Turn it off
+    /// to run a different notification daemon: veil-notify queues behind an
+    /// existing owner of the D-Bus name, so the other daemon wins, but there is
+    /// nothing gained by running both.
+    pub shell: bool,
+    /// How long a toast stays when the app sent no timeout, in milliseconds.
+    /// 0 keeps it until dismissed. Otherwise clamped to 500..=3_600_000.
+    pub timeout_ms: u32,
+    /// Toasts on screen at once; the rest wait their turn. Clamped to 1..=10.
+    pub max_visible: u32,
+    /// Show critical notifications even under do-not-disturb.
+    pub dnd_critical: bool,
+}
+
+impl Default for NotifyConfig {
+    fn default() -> Self {
+        Self { shell: true, timeout_ms: 5000, max_visible: 5, dnd_critical: true }
+    }
+}
+
+/// The `[osd]` table — the supervised on-screen display (`veil shell osd`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OsdConfig {
+    /// Start the supervised `veil shell osd` with the session. Off, or while
+    /// it is down, the compositor draws its built-in OSD instead.
+    pub shell: bool,
+}
+
+impl Default for OsdConfig {
+    fn default() -> Self {
+        Self { shell: true }
+    }
+}
+
+/// The `[polkit]` table — the supervised PolicyKit authentication agent
+/// (`veil shell polkit`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PolkitConfig {
+    /// Start the supervised agent with the session. Turn it off when another
+    /// agent (DankMaterialShell's, polkit-gnome, ...) already handles prompts.
+    pub shell: bool,
+}
+
+impl Default for PolkitConfig {
+    fn default() -> Self {
+        Self { shell: true }
+    }
+}
+
+/// The `[blur]` table — background blur behind surfaces that ask for it
+/// (`ext-background-effect`).
+///
+/// ```toml
+/// [blur]
+/// enabled = true
+/// radius = 8
+/// windows = true
+/// namespaces = { "veil-bar" = false }
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlurConfig {
+    /// Master switch. Off: no surface is blurred whatever it asks.
+    pub enabled: bool,
+    /// Blur reach in pixels (1..=32).
+    pub radius: u32,
+    /// Also blur toplevel windows that ask for it (translucent terminals).
+    pub windows: bool,
+    /// Per layer-shell namespace override; a namespace not listed follows
+    /// `enabled`. `["veil-bar"] = false` turns the bar's blur off.
+    pub namespaces: std::collections::BTreeMap<String, bool>,
+}
+
+impl Default for BlurConfig {
+    fn default() -> Self {
+        Self { enabled: true, radius: 8, windows: true, namespaces: Default::default() }
+    }
+}
+
+impl BlurConfig {
+    /// Whether a layer surface of `namespace` gets its requested blur.
+    pub fn layer_allowed(&self, namespace: &str) -> bool {
+        self.enabled && self.namespaces.get(namespace).copied().unwrap_or(true)
+    }
+}
+
+/// Action to take when laptop lid is closed (`lid_action` in config.toml).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LidAction {
+    #[default]
+    LockSuspend,
+    Nothing,
+    Lock,
+    Suspend,
+}
+
+impl std::str::FromStr for LidAction {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s.trim().to_ascii_lowercase().as_str() {
+            "nothing" | "none" | "ignore" => Self::Nothing,
+            "lock" => Self::Lock,
+            "suspend" | "sleep" => Self::Suspend,
+            "lock+suspend" | "lock_suspend" | "locksuspend" => Self::LockSuspend,
+            _ => Self::default(),
+        })
+    }
+}
+
+impl LidAction {
+    pub fn parse_str(s: &str) -> Self {
+        s.parse().unwrap_or_default()
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Nothing => "nothing",
+            Self::Lock => "lock",
+            Self::Suspend => "suspend",
+            Self::LockSuspend => "lock+suspend",
+        }
+    }
+}
+
+/// The `[idle]` table — idle timers, screen blanking (DPMS), and power management.
+///
+/// ```toml
+/// [idle]
+/// enabled = true
+/// lock_timeout = 300          # seconds to auto-lock (0 = disabled)
+/// dpms_timeout = 600          # seconds to blank display (0 = disabled)
+/// suspend_timeout = 1800      # seconds to auto-suspend (0 = disabled)
+/// lid_action = "lock+suspend" # "nothing" | "lock" | "suspend" | "lock+suspend"
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdleConfig {
+    /// Master switch for idle timers.
+    pub enabled: bool,
+    /// Inactivity timeout in seconds before locking (0 = disabled).
+    pub lock_timeout: u32,
+    /// Inactivity timeout in seconds before powering down displays (0 = disabled).
+    pub dpms_timeout: u32,
+    /// Inactivity timeout in seconds before suspending (0 = disabled).
+    pub suspend_timeout: u32,
+    /// Action taken when the laptop lid is closed.
+    pub lid_action: LidAction,
+}
+
+impl Default for IdleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            lock_timeout: 300,
+            dpms_timeout: 600,
+            suspend_timeout: 1800,
+            lid_action: LidAction::LockSuspend,
+        }
+    }
+}
+
+/// How a wallpaper is fitted to the output (`fit` in config.toml).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallpaperFit {
+    /// Cover the output, cropping the overflow from the centre (default).
+    Fill,
+    /// Whole image visible, letterboxed on the background colour.
+    Fit,
+    /// Stretch to the output, ignoring aspect ratio.
+    Stretch,
+}
+
+impl WallpaperFit {
+    pub(super) fn parse_str(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "fit" | "contain" => Self::Fit,
+            "stretch" => Self::Stretch,
+            _ => Self::Fill,
+        }
+    }
+
+    /// The config.toml spelling.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Fill => "fill",
+            Self::Fit => "fit",
+            Self::Stretch => "stretch",
+        }
+    }
+}
+
+/// Static-image wallpaper (`wallpaper` in config.toml). A path may be a file or a
+/// directory (its images are used, non-recursive).
+///
+/// ```toml
+/// wallpaper = "~/Pictures/a.png"        # or a table:
+///
+/// [wallpaper]
+/// engine = "static"
+/// paths = ["~/a.png", "~/walls"]
+/// interval = 600     # seconds between images; 0 = pick once
+/// shuffle = true
+/// fit = "fill"
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WallpaperConfig {
+    pub paths: Vec<PathBuf>,
+    pub interval_secs: u64,
+    pub shuffle: bool,
+    pub fit: WallpaperFit,
+}
+
+/// The `[font]` table: the one place fonts are chosen. Every Veil surface (the
+/// bar, the launcher, the help overlay, ...) reads this, and editing it takes
+/// effect live. All fields are optional; unset ones fall back to a sensible
+/// installed font. A family can be a name ("Inter") or an absolute path.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FontSettings {
+    pub family: Option<String>,
+    pub mono: Option<String>,
+    pub icons: Option<String>,
+    /// Tried in order for characters the main font does not have.
+    pub fallback: Vec<String>,
+    /// Base size in pixels. Surfaces scale their text from it. `None` = 14.
+    pub size: Option<f32>,
+    pub weight: FontWeight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FontWeight {
+    #[default]
+    Regular,
+    Bold,
+}
+
+impl FontWeight {
+    pub(super) fn from_str(s: &str) -> Self {
+        match s.to_ascii_lowercase().as_str() {
+            "bold" => Self::Bold,
+            _ => Self::Regular,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Regular => "regular",
+            Self::Bold => "bold",
+        }
+    }
+}
+
+/// The `[keyboard]` table: XKB layout and key repeat. Empty strings leave the
+/// choice to xkbcommon (its `XKB_DEFAULT_*` environment variables, else the
+/// built-in US layout), which is what Veil did before this table existed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyboardConfig {
+    /// XKB layout name(s), e.g. `"us"` or `"us,de"`. Empty = xkbcommon default.
+    pub layout: String,
+    /// XKB variant(s), e.g. `"dvorak"`. Empty = the layout's default.
+    pub variant: String,
+    /// XKB options, e.g. `"caps:escape,grp:alt_shift_toggle"`. Empty = none.
+    pub options: String,
+    /// Milliseconds a key is held before it starts repeating.
+    pub repeat_delay_ms: u32,
+    /// Repeats per second once repeating. `0` turns key repeat off.
+    pub repeat_rate: u32,
+}
+
+impl Default for KeyboardConfig {
+    fn default() -> Self {
+        Self {
+            layout: String::new(),
+            variant: String::new(),
+            options: String::new(),
+            repeat_delay_ms: 200,
+            repeat_rate: 16,
+        }
+    }
+}
+
+/// The `[touchpad]` table. Veil reads evdev directly rather than through
+/// libinput, so only what Veil itself implements is configurable here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TouchpadConfig {
+    /// Ignore the pad for a moment after typing, so a resting palm does not
+    /// move the pointer. The `VEIL_DWT` environment variable still overrides.
+    pub dwt: bool,
+    /// How long after the last typed key the pad stays disabled.
+    pub dwt_timeout_ms: u32,
+}
+
+impl Default for TouchpadConfig {
+    fn default() -> Self {
+        Self { dwt: true, dwt_timeout_ms: 500 }
+    }
+}
+

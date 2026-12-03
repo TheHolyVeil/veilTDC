@@ -74,6 +74,9 @@ fn start(shell_bar: bool, trusted: &[&str]) -> Option<Env> {
             shell: false,
             ..Default::default()
         },
+        // The agent registers with the machine's real PolicyKit, which has no
+        // business in a test (and refuses a process outside a login session).
+        polkit: veil_config::PolkitConfig { shell: false },
         // The defaults lock + `systemctl suspend` on lid close and on idle,
         // and the test host really spawns that. Tests must never touch the
         // machine's power state.
@@ -1015,15 +1018,18 @@ const BTN_RIGHT: u32 = 0x111;
 #[test]
 fn toasts_stack_below_each_other_and_expire_by_themselves() {
     let Some(rig) = Rig::start() else { return };
-    rig.send(&["-t", "1500", "first"]);
-    rig.send(&["-t", "1500", "second"]);
+    // Long enough that a slow tick (the CPU software compositor takes 200ms+
+    // under a loaded machine) cannot expire the first toast between the wait
+    // and the read below; the expiry is still waited for at the end.
+    rig.send(&["-t", "4000", "first"]);
+    rig.send(&["-t", "4000", "second"]);
     wait_for("two toasts", Duration::from_secs(8), || rig.toasts().len() == 2);
     let t = rig.toasts();
     assert_eq!(t[0][0], W as i64 - 360 - 12, "right-aligned with the margin");
     assert_eq!(t[0][2], 360);
     assert_eq!(t[0][1], 8, "the first toast sits one margin below the top (no bar in this test)");
     assert_eq!(t[1][1], t[0][1] + t[0][3] + 8, "the second sits exactly one gap below the first");
-    wait_for("both expired", Duration::from_secs(8), || rig.toasts().is_empty());
+    wait_for("both expired", Duration::from_secs(12), || rig.toasts().is_empty());
 }
 
 /// Right click dismisses, and the app is told: `notify-send --wait` only

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dbus::{register_agent, AgentContext, PolkitAgent, AGENT_OBJECT_PATH};
+use dbus::{is_already_registered, register_agent, resolve_session, AgentContext, PolkitAgent, AGENT_OBJECT_PATH};
 use veil_ipc::{encode, ClientMessage};
 
 /// Main entry point for `veil shell polkit`.
@@ -69,12 +69,26 @@ pub fn run_polkit() -> Result<(), Box<dyn std::error::Error>> {
                 e
             })?;
 
-        register_agent(&conn).await.map_err(|e| {
-            tracing::error!("Failed to register with PolicyKit Authority: {e}");
-            e
-        })?;
-
-        tracing::info!("veil-polkit is active and listening for authentication requests");
+        // The supervisor restarts any exit of a persistent component, so an
+        // agent that cannot do its job must idle rather than fail: a failure
+        // here is a crash loop that ends in a "polkit failed" notice.
+        match resolve_session(&conn).await {
+            None => tracing::warn!(
+                "veil-polkit is idle: this process is not in a login session, so PolicyKit \
+                 would refuse it. Start Veil from a login (velogin, greetd, a tty) or set \
+                 polkit.shell = false"
+            ),
+            Some(session) => match register_agent(&conn, &session).await {
+                Ok(()) => tracing::info!("veil-polkit is active and listening for authentication requests"),
+                Err(e) if is_already_registered(&e) => tracing::info!(
+                    "veil-polkit is idle: another authentication agent already serves session {session}"
+                ),
+                Err(e) => {
+                    tracing::error!("Failed to register with PolicyKit Authority: {e}");
+                    return Err(e.into());
+                }
+            },
+        }
 
         // Serve until the supervisor kills us; the bus drops the registration
         // when the connection goes away.

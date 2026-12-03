@@ -244,6 +244,7 @@ pub fn run_cli() -> std::io::Result<()> {
     cfg.bar = vcfg.bar.clone();
     cfg.notify = vcfg.notify.clone();
     cfg.osd = vcfg.osd.clone();
+    cfg.polkit = vcfg.polkit.clone();
     cfg.blur = vcfg.blur.clone();
     cfg.idle = vcfg.idle.clone();
     cfg.default_layout = vcfg.default_layout;

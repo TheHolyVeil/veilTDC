@@ -77,18 +77,30 @@ pub struct PolkitApp {
     pub close_at: Option<Instant>,
 }
 
+/// What the dialog shows: the polkit action, its message, and the target user.
+pub struct AuthRequest {
+    pub action_id: String,
+    pub message: String,
+    pub user: String,
+}
+
+/// Channels and flags shared with the PAM helper worker thread.
+pub struct AuthChannels {
+    pub tx_password: Sender<Zeroizing<String>>,
+    pub rx_outcome: Receiver<AuthOutcome>,
+    pub cancelled: Arc<AtomicBool>,
+    pub authenticated: Arc<AtomicBool>,
+}
+
 impl PolkitApp {
     pub fn new(
-        action_id: String,
-        message: String,
-        user: String,
+        request: AuthRequest,
         tokens: Tokens,
         font_cfg: Option<&FontConfig>,
-        tx_password: Sender<Zeroizing<String>>,
-        rx_outcome: Receiver<AuthOutcome>,
-        cancelled: Arc<AtomicBool>,
-        authenticated: Arc<AtomicBool>,
+        channels: AuthChannels,
     ) -> Self {
+        let AuthRequest { action_id, message, user } = request;
+        let AuthChannels { tx_password, rx_outcome, cancelled, authenticated } = channels;
         let text_system = match font_cfg {
             Some(cfg) => TextSystem::new(cfg),
             None => TextSystem::new(&FontConfig::default()),
@@ -538,15 +550,19 @@ mod tests {
         let authenticated = Arc::new(AtomicBool::new(false));
 
         let mut app = PolkitApp::new(
-            "org.freedesktop.policykit.exec".into(),
-            "Authentication test".into(),
-            "abyss".into(),
+            AuthRequest {
+                action_id: "org.freedesktop.policykit.exec".into(),
+                message: "Authentication test".into(),
+                user: "abyss".into(),
+            },
             Tokens::default(),
             None,
-            tx_pass,
-            rx_out,
-            cancelled.clone(),
-            authenticated.clone(),
+            AuthChannels {
+                tx_password: tx_pass,
+                rx_outcome: rx_out,
+                cancelled: cancelled.clone(),
+                authenticated: authenticated.clone(),
+            },
         );
 
         // Typing text

@@ -42,7 +42,7 @@ drm                   = "0.15"
 libseat               = "0.2"
 wayland-protocols     = { version = "0.32", features = ["server", "staging"] }
 wayland-server        = "0.31"
-wl-clipboard-rs       = "0.9"
+wl-clipboard-rs       = "0.9.5"
 mimalloc              = "0.1.52"
 wgpu                  = { version = "30", default-features = false, features = ["vulkan", "wgsl"] }
 pollster              = "1"

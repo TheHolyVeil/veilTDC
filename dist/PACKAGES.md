@@ -26,6 +26,20 @@ apps = [
 ```
 
 
+## Authentication prompts (polkit)
+
+Veil runs its own PolicyKit agent for password prompts. If you use another
+agent (DankMaterialShell, `polkit-gnome`), turn Veil's off in
+`~/.config/veil/config.toml` (or Settings, General):
+
+```toml
+[polkit]
+shell = false
+```
+
+With it on, Veil's agent stays idle on its own when another agent already
+serves the session or when Veil was not started from a login session.
+
 ## Portals (file chooser, screen sharing)
 
 Browsers and most GTK/Qt apps open "Open/Save" dialogs through

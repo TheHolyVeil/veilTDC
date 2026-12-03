@@ -105,6 +105,12 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_catalogue_names_the_same_widgets_as_the_registry() {
+        let catalogue: Vec<&str> = veil_config::schema::BAR_WIDGETS.iter().map(|(n, _)| *n).collect();
+        assert_eq!(catalogue, BUILTIN, "veil-config's BAR_WIDGETS (the settings picker) and BUILTIN must list the same widgets");
+    }
+
+    #[test]
     fn bad_names_are_errors_not_panics() {
         let s = BarSettings::default();
         assert!(build("nonsense", &s).is_err());
