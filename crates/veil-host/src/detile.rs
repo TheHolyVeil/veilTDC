@@ -65,7 +65,21 @@ impl GpuImporter {
     /// of committing something we'd render blank. The trial texture is dropped
     /// immediately (releases the EGLImage).
     pub fn can_import(&mut self, dmabuf: &Dmabuf) -> bool {
-        self.renderer.import_dmabuf(dmabuf, None).is_ok()
+        match self.renderer.import_dmabuf(dmabuf, None) {
+            Ok(_) => true,
+            Err(e) => {
+                let f = dmabuf.format();
+                eprintln!(
+                    "[veil-host] gpu: rejecting dmabuf {:?} modifier {:?} ({} plane(s), {}x{}): {e}",
+                    f.code,
+                    f.modifier,
+                    dmabuf.num_planes(),
+                    dmabuf.width(),
+                    dmabuf.height()
+                );
+                false
+            }
+        }
     }
 
     /// Import a dmabuf of any supported modifier and read it back as linear RGBA

@@ -683,7 +683,19 @@ impl ClientData for ClientState {
     fn initialized(&self, _id: ClientId) {
         tracing::debug!("client connected");
     }
-    fn disconnected(&self, _id: ClientId, _r: DisconnectReason) {
-        tracing::debug!("client gone");
+    fn disconnected(&self, id: ClientId, reason: DisconnectReason) {
+        // A protocol error means the compositor (us) or the client broke the
+        // rules and the connection was cut: log it loudly, it is the
+        // difference between "client crashed" and "we killed the client".
+        match reason {
+            DisconnectReason::ConnectionClosed => tracing::debug!("client gone"),
+            DisconnectReason::ProtocolError(e) => tracing::warn!(
+                "client {id:?} disconnected on protocol error: {} (object {} #{}, code {})",
+                e.message,
+                e.object_interface,
+                e.object_id,
+                e.code
+            ),
+        }
     }
 }
