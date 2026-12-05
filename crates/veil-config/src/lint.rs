@@ -19,7 +19,7 @@ pub(super) const POLKIT_KEYS: &[&str] = &["shell"];
 pub(super) const BLUR_KEYS: &[&str] = &["enabled", "radius", "windows", "namespaces"];
 pub(super) const IDLE_KEYS: &[&str] = &["enabled", "lock_timeout", "dpms_timeout", "suspend_timeout", "lid_action"];
 pub(super) const KEYBOARD_KEYS: &[&str] = &["layout", "variant", "options", "repeat_delay", "repeat_rate"];
-pub(super) const TOUCHPAD_KEYS: &[&str] = &["dwt", "dwt_timeout"];
+pub(super) const TOUCHPAD_KEYS: &[&str] = &["dwt", "dwt_timeout", "natural_scroll", "tap_to_click", "pointer_speed"];
 pub(super) const SCREENSHOT_KEYS: &[&str] = &["shell", "dir", "notify", "full", "area", "window"];
 pub(super) const SCREENSHOT_MODE_KEYS: &[&str] = &["keys", "save", "copy"];
 

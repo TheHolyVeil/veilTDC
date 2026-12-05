@@ -141,6 +141,9 @@ pub static SETTINGS: &[SettingDef] = &[
     def!("keyboard.repeat_rate", Kind::Int { min: 0, max: 100 }, TAB_INPUT, "Repeats per second; 0 turns repeat off."),
     def!("touchpad.dwt", Kind::Bool, TAB_INPUT, "Ignore the touchpad briefly after typing. `VEIL_DWT` overrides."),
     def!("touchpad.dwt_timeout", Kind::Int { min: 50, max: 5000 }, TAB_INPUT, "Milliseconds the pad stays off after the last typed key."),
+    def!("touchpad.natural_scroll", Kind::Bool, TAB_INPUT, "Two-finger scroll moves the content with your fingers. Off gives traditional scrolling."),
+    def!("touchpad.tap_to_click", Kind::Bool, TAB_INPUT, "A quick tap on the pad is a left click. The physical click always works."),
+    def!("touchpad.pointer_speed", Kind::Int { min: 25, max: 300 }, TAB_INPUT, "Pointer speed in percent; 100 is the built-in curve."),
     // ── Keybinds ────────────────────────────────────────────────────────────
     // One row per `KEYBIND_FIELDS` entry (a test keeps the two in step). The
     // parser takes a single character, so these are single keys, held with
@@ -302,6 +305,9 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
         "keyboard.repeat_rate" => Int(i64::from(cfg.keyboard.repeat_rate)),
         "touchpad.dwt" => Bool(cfg.touchpad.dwt),
         "touchpad.dwt_timeout" => Int(i64::from(cfg.touchpad.dwt_timeout_ms)),
+        "touchpad.natural_scroll" => Bool(cfg.touchpad.natural_scroll),
+        "touchpad.tap_to_click" => Bool(cfg.touchpad.tap_to_click),
+        "touchpad.pointer_speed" => Int(i64::from(cfg.touchpad.pointer_speed)),
         "bar.enabled" => Bool(cfg.bar.enabled),
         "bar.position" => s(cfg.bar.position.label()),
         "bar.shell" => Bool(cfg.bar.shell),

@@ -329,6 +329,7 @@ pub fn run_cli() -> std::io::Result<()> {
     //    Terminal setup is handled by TerminalOutput when in terminal mode.
     {
         input_backend::set_dwt_config(vcfg.touchpad.dwt, vcfg.touchpad.dwt_timeout_ms);
+        input_backend::set_touchpad_config(vcfg.touchpad.natural_scroll, vcfg.touchpad.tap_to_click, vcfg.touchpad.pointer_speed);
         let backend = input_backend::detect();
         let ctx = InputCtx {
             tx: host.input_sender(),

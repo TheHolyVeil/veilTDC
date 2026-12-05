@@ -397,11 +397,19 @@ pub struct TouchpadConfig {
     pub dwt: bool,
     /// How long after the last typed key the pad stays disabled.
     pub dwt_timeout_ms: u32,
+    /// Two-finger scroll moves the content with the fingers (the default,
+    /// and what Veil always did before this was configurable).
+    pub natural_scroll: bool,
+    /// A quick touch is a left click. Physical clicks always work.
+    pub tap_to_click: bool,
+    /// Pointer speed as a percentage of the built-in curve; 100 is unchanged.
+    /// An integer, not a float, so the config type can stay `Eq`.
+    pub pointer_speed: u32,
 }
 
 impl Default for TouchpadConfig {
     fn default() -> Self {
-        Self { dwt: true, dwt_timeout_ms: 500 }
+        Self { dwt: true, dwt_timeout_ms: 500, natural_scroll: true, tap_to_click: true, pointer_speed: 100 }
     }
 }
 

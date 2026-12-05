@@ -9,6 +9,7 @@
 use super::{InputBackend, InputCtx};
 use crate::input::InputCmd;
 use super::dwt::Dwt;
+use super::tablet::{self, Buttons, Tablet};
 use super::touchpad::{self, Touchpad};
 use super::sysrq::SysRqBridge;
 use super::touchscreen::{self, Touchscreen};
@@ -23,6 +24,45 @@ pub struct EvdevInput {
     touchpads: Vec<Option<Touchpad>>,
     /// Parallel to `devices`: `Some` for a (finger) touchscreen.
     touchscreens: Vec<Option<Touchscreen>>,
+    /// Parallel to `devices`: `Some` for a pen digitizer or an absolute
+    /// "mouse" node (direct pointer: the pen is where the pointer is).
+    tablets: Vec<Option<Tablet>>,
+}
+
+/// What `tablet_range` learned about a pen or absolute-pointer node.
+struct TabletInfo {
+    x: (i32, i32),
+    y: (i32, i32),
+    /// A pen digitizer (reports tools) rather than a plain absolute pointer.
+    pen: bool,
+}
+
+/// A pen digitizer (direct input, reports pen tools) or an absolute "mouse"
+/// node (ABS_X/ABS_Y plus BTN_LEFT, no relative axes, and not a touchpad or a
+/// finger touchscreen). Returns each axis' `(min, max)` and whether it is a pen.
+fn tablet_range(dev: &Device) -> Option<TabletInfo> {
+    let abs = dev.supported_absolute_axes()?;
+    if !(abs.contains(AbsoluteAxisCode::ABS_X) && abs.contains(AbsoluteAxisCode::ABS_Y)) {
+        return None;
+    }
+    let keys = dev.supported_keys()?;
+    let pen = keys.contains(KeyCode::BTN_TOOL_PEN) || keys.contains(KeyCode::BTN_STYLUS);
+    let abs_mouse = keys.contains(KeyCode::BTN_LEFT)
+        && dev.supported_relative_axes().is_none()
+        && !keys.contains(KeyCode::BTN_TOOL_FINGER)
+        && !keys.contains(KeyCode::BTN_TOUCH);
+    if !(pen || abs_mouse) {
+        return None;
+    }
+    let (mut xr, mut yr) = ((0, 0), (0, 0));
+    for (axis, info) in dev.get_absinfo().ok()? {
+        if axis == AbsoluteAxisCode::ABS_X {
+            xr = (info.minimum(), info.maximum());
+        } else if axis == AbsoluteAxisCode::ABS_Y {
+            yr = (info.minimum(), info.maximum());
+        }
+    }
+    (xr.1 > xr.0 && yr.1 > yr.0).then_some(TabletInfo { x: xr, y: yr, pen })
 }
 
 /// A finger touchscreen: direct-input (`INPUT_PROP_DIRECT`), absolute X/Y and
@@ -98,6 +138,7 @@ impl EvdevInput {
         let mut devices = Vec::new();
         let mut touchpads = Vec::new();
         let mut touchscreens = Vec::new();
+        let mut tablets = Vec::new();
         for (path, mut dev) in evdev::enumerate() {
             // Keep keyboards, pointing devices, and lid switches; skip everything else.
             let has_keys = dev.supported_keys().is_some();
@@ -127,6 +168,20 @@ impl EvdevInput {
                             eprintln!("[veil-host] evdev: {path:?} is a touchscreen");
                         }
                         touchscreens.push(ts.map(|(xr, yr)| Touchscreen::new(xr, yr)));
+                        // Pens and absolute "mouse" nodes: only what is neither
+                        // a touchpad nor a finger touchscreen.
+                        let tb = if tp.is_none() && ts.is_none() {
+                            tablet_range(&dev)
+                        } else {
+                            None
+                        };
+                        if let Some(info) = &tb {
+                            eprintln!(
+                                "[veil-host] evdev: {path:?} is a {}",
+                                if info.pen { "pen digitizer" } else { "absolute pointer" }
+                            );
+                        }
+                        tablets.push(tb.map(|i| Tablet::new(i.x, i.y, i.pen)));
                         devices.push(dev);
                     }
                     Err(e) => eprintln!("[veil-host] evdev: {path:?} nonblocking failed: {e}"),
@@ -144,6 +199,7 @@ impl EvdevInput {
             devices,
             touchpads,
             touchscreens,
+            tablets,
         })
     }
 }
@@ -163,6 +219,10 @@ impl InputBackend for EvdevInput {
         let mut devices = self.devices;
         let mut touchpads = self.touchpads;
         let mut touchscreens = self.touchscreens;
+        let mut tablets = self.tablets;
+        // Pointer buttons held by pens/absolute pointers, counted across
+        // nodes so one contact seen twice is still one click.
+        let mut buttons = Buttons::default();
         // K2: keep Alt+SysRq working although we grab every device.
         let mut sysrq = SysRqBridge::new();
         eprintln!(
@@ -238,6 +298,16 @@ impl InputBackend for EvdevInput {
                         });
                     }
                     ts.reset();
+                }
+                // Same for a pen: never leave a button stuck across a VT switch.
+                let mut tb_out: Vec<tablet::Out> = Vec::new();
+                for tb in tablets.iter_mut().flatten() {
+                    tb.release_all(&mut tb_out);
+                }
+                if !tb_out.is_empty() {
+                    let comp_w = geom.comp_w.load(Ordering::Relaxed) as i32;
+                    let comp_h = geom.comp_h.load(Ordering::Relaxed) as i32;
+                    emit_tablet(&tx, tb_out, &mut buttons, &mut cx, &mut cy, comp_w, comp_h);
                 }
                 was_active = false;
             } else if active && !was_active {
@@ -341,6 +411,14 @@ impl InputBackend for EvdevInput {
                 pfds[i].revents = 0;
                 if re & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
                     eprintln!("[veil-host] evdev: device {i} gone, dropping");
+                    // A pen unplugged mid-stroke must not leave a button held.
+                    if let Some(tb) = tablets[i].as_mut() {
+                        let mut gone_out: Vec<tablet::Out> = Vec::new();
+                        tb.release_all(&mut gone_out);
+                        let comp_w = geom.comp_w.load(Ordering::Relaxed) as i32;
+                        let comp_h = geom.comp_h.load(Ordering::Relaxed) as i32;
+                        emit_tablet(&tx, gone_out, &mut buttons, &mut cx, &mut cy, comp_w, comp_h);
+                    }
                     pfds[i].fd = -1; // poll skips negative fds
                     continue;
                 }
@@ -359,6 +437,7 @@ impl InputBackend for EvdevInput {
                 let mut moved = false;
                 let mut tp_out: Vec<touchpad::Out> = Vec::new();
                 let mut ts_out: Vec<touchscreen::Out> = Vec::new();
+                let mut tb_out: Vec<tablet::Out> = Vec::new();
                 // Output size in pixels: the touchscreen measures slop and
                 // scroll distance on screen, not in device units.
                 let touch_size = (
@@ -412,6 +491,31 @@ impl InputBackend for EvdevInput {
                                     // (the glide) needs the real time between them.
                                     let t = event_time(clock, ev.timestamp());
                                     ts.sync(t, touch_size, &mut ts_out);
+                                }
+                                true
+                            }
+                            EventSummary::Misc(..) => true,
+                            _ => false,
+                        };
+                        if ours {
+                            continue;
+                        }
+                    }
+                    // Pen / absolute pointer: direct input, so the position
+                    // and the buttons both come from the one state machine
+                    // (a press must land where the pen is, in that order).
+                    if let Some(tb) = tablets[i].as_mut() {
+                        let ours = match ev.destructure() {
+                            EventSummary::Key(_, key, value) if value != 2 => {
+                                tb.key(key.code(), value == 1)
+                            }
+                            EventSummary::AbsoluteAxis(_, axis, value) => {
+                                tb.abs(axis.0, value);
+                                true
+                            }
+                            EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
+                                if active {
+                                    tb.sync(&mut tb_out);
                                 }
                                 true
                             }
@@ -483,6 +587,7 @@ impl InputBackend for EvdevInput {
                         }
                     }
                     emit_touch(&tx, ts_out, &mut cx, &mut cy, comp_w, comp_h);
+                    emit_tablet(&tx, tb_out, &mut buttons, &mut cx, &mut cy, comp_w, comp_h);
                     if moved {
                         send_motion(&tx, cx, cy, comp_w, comp_h);
                     }
@@ -648,6 +753,39 @@ fn emit_touch(
             }
             touchscreen::Out::Scroll(v120) => {
                 let _ = tx.send(InputCmd::Scroll { v120 });
+            }
+        }
+    }
+}
+
+/// Turn what a tablet decided into compositor input. Buttons go through the
+/// shared holder count, so two nodes of one digitizer reporting the same
+/// contact cannot double-click.
+fn emit_tablet(
+    tx: &std::sync::mpsc::Sender<InputCmd>,
+    outs: Vec<tablet::Out>,
+    buttons: &mut Buttons,
+    cx: &mut i32,
+    cy: &mut i32,
+    comp_w: i32,
+    comp_h: i32,
+) {
+    for o in outs {
+        match o {
+            tablet::Out::MoveTo(fx, fy) => {
+                *cx = (fx * (comp_w.max(1) - 1) as f32).round() as i32;
+                *cy = (fy * (comp_h.max(1) - 1) as f32).round() as i32;
+                send_motion(tx, *cx, *cy, comp_w, comp_h);
+            }
+            tablet::Out::Button { button, pressed } => {
+                let tell = if pressed {
+                    buttons.press(button)
+                } else {
+                    buttons.release(button)
+                };
+                if tell {
+                    let _ = tx.send(InputCmd::PointerButton { button, pressed });
+                }
             }
         }
     }

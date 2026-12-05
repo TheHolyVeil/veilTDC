@@ -665,7 +665,24 @@ mod input_tests {
         assert_eq!(c.keyboard, KeyboardConfig::default());
         assert_eq!((c.keyboard.repeat_delay_ms, c.keyboard.repeat_rate), (200, 16));
         assert!(c.keyboard.layout.is_empty() && c.keyboard.variant.is_empty() && c.keyboard.options.is_empty());
-        assert_eq!(c.touchpad, TouchpadConfig { dwt: true, dwt_timeout_ms: 500 });
+        assert_eq!(c.touchpad, TouchpadConfig::default());
+        assert_eq!(
+            c.touchpad,
+            TouchpadConfig { dwt: true, dwt_timeout_ms: 500, natural_scroll: true, tap_to_click: true, pointer_speed: 100 }
+        );
+    }
+
+    #[test]
+    fn touchpad_scroll_tap_and_speed_parse_and_clamp() {
+        let c = cfg("[touchpad]\nnatural_scroll = false\ntap_to_click = false\npointer_speed = 150\n");
+        assert!(!c.touchpad.natural_scroll && !c.touchpad.tap_to_click);
+        assert_eq!(c.touchpad.pointer_speed, 150);
+        // A typo can neither freeze the pointer nor fling it.
+        assert_eq!(cfg("[touchpad]\npointer_speed = 1\n").touchpad.pointer_speed, 25);
+        assert_eq!(cfg("[touchpad]\npointer_speed = 9999\n").touchpad.pointer_speed, 300);
+        // A wrong type keeps the default.
+        let c = cfg("[touchpad]\nnatural_scroll = \"no\"\n");
+        assert!(c.touchpad.natural_scroll);
     }
 
     #[test]

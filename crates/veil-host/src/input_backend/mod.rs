@@ -18,6 +18,7 @@ use std::sync::Arc;
 mod crossterm_input;
 mod dwt;
 mod evdev_input;
+mod tablet;
 mod touchpad;
 mod touchscreen;
 mod sysrq;
@@ -25,6 +26,7 @@ mod sysrq;
 pub use crossterm_input::CrosstermInput;
 pub use dwt::set_config as set_dwt_config;
 pub use evdev_input::EvdevInput;
+pub use touchpad::set_config as set_touchpad_config;
 
 /// Shared, mutable view geometry used to map pointer coordinates.
 ///

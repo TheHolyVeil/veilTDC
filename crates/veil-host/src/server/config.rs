@@ -109,6 +109,11 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
     state.default_layout = new_cfg.default_layout.into();
     apply_keyboard_config(state, &new_cfg.keyboard);
     crate::input_backend::set_dwt_config(new_cfg.touchpad.dwt, new_cfg.touchpad.dwt_timeout_ms);
+    crate::input_backend::set_touchpad_config(
+        new_cfg.touchpad.natural_scroll,
+        new_cfg.touchpad.tap_to_click,
+        new_cfg.touchpad.pointer_speed,
+    );
     state.osd_cfg = new_cfg.osd;
     state.polkit_cfg = new_cfg.polkit;
     state.notify = new_cfg.notify;

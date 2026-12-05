@@ -15,6 +15,7 @@
 //! It is pure (time is passed in), so it is unit-tested without a device.
 
 use super::dwt::Typing;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 pub const ABS_X: u16 = 0x00;
@@ -42,8 +43,42 @@ const DT_MAX: f32 = 0.05;
 const MM_PER_NOTCH: f32 = 4.0;
 /// Emit scroll once at least this much of a notch has built up (v120 units).
 const SCROLL_MIN_V120: f32 = 15.0;
-/// Content follows the fingers (finger down => view scrolls up).
-const NATURAL_SCROLL: bool = true;
+/// Scroll direction, tap-to-click and pointer speed come from `[touchpad]` in
+/// config.toml. The compositor writes them at startup and on every reload and
+/// the input thread reads them per report (the two run on different threads,
+/// and the input thread has no handle on the compositor's state; same pattern
+/// as `dwt::set_config`). The defaults are what Veil hard-coded before.
+static NATURAL_SCROLL: AtomicBool = AtomicBool::new(true);
+static TAP_TO_CLICK: AtomicBool = AtomicBool::new(true);
+/// Percent of the built-in acceleration curve; 100 leaves it unchanged.
+static POINTER_SPEED_PCT: AtomicU32 = AtomicU32::new(100);
+
+/// Publish the `[touchpad]` scroll, tap and speed settings for the input thread.
+pub fn set_config(natural_scroll: bool, tap_to_click: bool, pointer_speed_pct: u32) {
+    NATURAL_SCROLL.store(natural_scroll, Ordering::Relaxed);
+    TAP_TO_CLICK.store(tap_to_click, Ordering::Relaxed);
+    POINTER_SPEED_PCT.store(pointer_speed_pct.clamp(25, 300), Ordering::Relaxed);
+}
+
+/// One consistent read of the published settings.
+#[derive(Clone, Copy, Debug)]
+struct Settings {
+    natural_scroll: bool,
+    tap_to_click: bool,
+    /// Multiplier on pixels-per-mm (1.0 = unchanged).
+    speed: f32,
+}
+
+impl Settings {
+    fn load() -> Self {
+        Self {
+            natural_scroll: NATURAL_SCROLL.load(Ordering::Relaxed),
+            tap_to_click: TAP_TO_CLICK.load(Ordering::Relaxed),
+            speed: POINTER_SPEED_PCT.load(Ordering::Relaxed) as f32 / 100.0,
+        }
+    }
+}
+
 /// A tap is a touch shorter than this that barely moved.
 const TAP_MAX_TIME: Duration = Duration::from_millis(200);
 const TAP_MAX_TRAVEL_MM: f32 = 1.5;
@@ -94,6 +129,8 @@ pub struct Touchpad {
     palm_touch: bool,
     /// The current touch was a palm at some point: it must never tap.
     no_tap: bool,
+    /// Tests pin the settings here; `None` reads the published config.
+    fixed: Option<Settings>,
 }
 
 impl Touchpad {
@@ -123,7 +160,12 @@ impl Touchpad {
             typing: Typing::default(),
             palm_touch: false,
             no_tap: false,
+            fixed: None,
         }
+    }
+
+    fn settings(&self) -> Settings {
+        self.fixed.unwrap_or_else(Settings::load)
     }
 
     /// Tell the pad what the keyboard is doing. Call once per wakeup, after
@@ -206,6 +248,7 @@ impl Touchpad {
                         .touch_started
                         .is_some_and(|t| now.duration_since(t) < TAP_MAX_TIME);
                     if self.touching
+                        && self.settings().tap_to_click
                         && quick
                         && self.peak_fingers == 1
                         && self.travelled_mm < TAP_MAX_TRAVEL_MM
@@ -311,7 +354,8 @@ impl Touchpad {
                 let t = ((self.speed - SPEED_LO_MM_S) / (SPEED_HI_MM_S - SPEED_LO_MM_S))
                     .clamp(0.0, 1.0);
                 let t = t * t * (3.0 - 2.0 * t);
-                let px_per_mm = PX_PER_MM_SLOW + (PX_PER_MM_FAST - PX_PER_MM_SLOW) * t;
+                let px_per_mm =
+                    (PX_PER_MM_SLOW + (PX_PER_MM_FAST - PX_PER_MM_SLOW) * t) * self.settings().speed;
                 let fx = self.rem_x + dx_mm * px_per_mm;
                 let fy = self.rem_y + dy_mm * px_per_mm;
                 let (ix, iy) = (fx.trunc(), fy.trunc());
@@ -326,7 +370,7 @@ impl Touchpad {
                 let v120 = self.scroll_acc_mm * (120.0 / MM_PER_NOTCH);
                 if v120.abs() >= SCROLL_MIN_V120 {
                     self.scroll_acc_mm -= v120.trunc() / (120.0 / MM_PER_NOTCH);
-                    let signed = if NATURAL_SCROLL { -v120 } else { v120 };
+                    let signed = if self.settings().natural_scroll { -v120 } else { v120 };
                     out.push(Out::Scroll(signed.trunc() as i32));
                 }
             }
@@ -442,6 +486,59 @@ mod tests {
         // And back up: positive.
         let out = frame(&mut tp, 500, 500);
         assert_eq!(out, vec![Out::Scroll(120)]);
+    }
+
+    #[test]
+    fn traditional_scroll_flips_the_direction() {
+        let mut tp = pad();
+        tp.fixed = Some(Settings { natural_scroll: false, tap_to_click: true, speed: 1.0 });
+        let t = Instant::now();
+        touch(&mut tp, t, 2);
+        frame(&mut tp, 500, 500);
+        assert_eq!(frame(&mut tp, 500, 540), vec![Out::Scroll(120)]);
+        assert_eq!(frame(&mut tp, 500, 500), vec![Out::Scroll(-120)]);
+    }
+
+    #[test]
+    fn tap_to_click_off_swallows_taps_but_not_motion() {
+        let mut tp = pad();
+        tp.fixed = Some(Settings { natural_scroll: true, tap_to_click: false, speed: 1.0 });
+        let t = Instant::now();
+        touch(&mut tp, t, 1);
+        frame(&mut tp, 500, 500);
+        frame(&mut tp, 501, 500);
+        tp.key(BTN_TOOL_FINGER, false, t);
+        tp.key(BTN_TOUCH, false, t + Duration::from_millis(90));
+        let mut out = Vec::new();
+        tp.sync(&mut out);
+        assert!(!out.contains(&Out::Tap), "{out:?}");
+        // Moving still works.
+        touch(&mut tp, t + Duration::from_secs(1), 1);
+        frame(&mut tp, 500, 500);
+        assert!(matches!(frame(&mut tp, 520, 500).as_slice(), [Out::Motion(dx, _)] if *dx > 0));
+    }
+
+    #[test]
+    fn pointer_speed_scales_the_motion() {
+        let travel = |speed: f32| {
+            let mut tp = pad();
+            tp.fixed = Some(Settings { natural_scroll: true, tap_to_click: true, speed });
+            touch(&mut tp, Instant::now(), 1);
+            frame(&mut tp, 500, 500);
+            let mut total = 0;
+            for i in 1..=10 {
+                for o in frame(&mut tp, 500 + i * 10, 500) {
+                    if let Out::Motion(dx, _) = o {
+                        total += dx;
+                    }
+                }
+            }
+            total
+        };
+        let (slow, normal, fast) = (travel(0.5), travel(1.0), travel(2.0));
+        assert!(slow < normal && normal < fast, "{slow} {normal} {fast}");
+        // Roughly proportional (pixel rounding aside).
+        assert!((fast as f32 / normal as f32 - 2.0).abs() < 0.2, "{normal} -> {fast}");
     }
 
     #[test]

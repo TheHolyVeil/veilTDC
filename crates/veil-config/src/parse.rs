@@ -173,6 +173,10 @@ pub(super) fn parse_touchpad(root: &Table, default: &TouchpadConfig) -> Touchpad
     TouchpadConfig {
         dwt: get_bool(tt, "dwt", default.dwt),
         dwt_timeout_ms: uint32(tt, "dwt_timeout").map_or(default.dwt_timeout_ms, |n| n.clamp(50, 5000)),
+        natural_scroll: get_bool(tt, "natural_scroll", default.natural_scroll),
+        tap_to_click: get_bool(tt, "tap_to_click", default.tap_to_click),
+        // Clamped so a typo can't freeze the pointer or fling it across the screen.
+        pointer_speed: uint32(tt, "pointer_speed").map_or(default.pointer_speed, |n| n.clamp(25, 300)),
     }
 }
 
