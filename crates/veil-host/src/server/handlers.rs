@@ -23,6 +23,42 @@ impl CompositorHandler for State {
     }
 
     fn new_surface(&mut self, surface: &WlSurface) {
+        // Smithay 0.7.0 workaround. Its layer-shell `destroyed()` resets a
+        // layer surface's pending state to default (size 0x0, no anchors), but
+        // the InvalidSize validator it installed as a pre-commit hook stays on
+        // the wl_surface forever. The next commit, the normal `attach(nil)` +
+        // `commit` a client sends after destroying its layer surface, then
+        // fails that check and Smithay kills the client with a protocol error.
+        // Quickshell does exactly that every time it hides a layer window, which
+        // is what made DankMaterialShell die seconds after start. This hook is
+        // registered at wl_surface creation, so it runs before Smithay's: for a
+        // surface whose layer role is gone it keeps the validator satisfied.
+        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            let ever_had_layer_role = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<std::sync::Mutex<LayerSurfaceAttributes>>()
+                    .is_some()
+            });
+            if !ever_had_layer_role {
+                return;
+            }
+            if state
+                .layer_shell
+                .state
+                .layer_surfaces()
+                .any(|l| l.wl_surface() == surface)
+            {
+                return; // role still alive: the client's own size/anchors stand
+            }
+            with_states(surface, |states| {
+                states
+                    .cached_state
+                    .get::<LayerSurfaceCachedState>()
+                    .pending()
+                    .size = (1, 1).into();
+            });
+        });
         // S4: explicit-sync acquire points become Smithay blockers. The hook
         // runs before the commit is applied: if the client attached an
         // acquire point, the commit is held (not blocking the event loop)

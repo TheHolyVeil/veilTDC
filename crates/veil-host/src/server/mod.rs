@@ -116,7 +116,7 @@ use smithay::wayland::shell::wlr_layer::KeyboardInteractivity as WlrKbd;
 use crate::supervisor::Supervisor;
 use smithay::desktop::{layer_map_for_output, LayerSurface, WindowSurfaceType};
 use smithay::wayland::shell::wlr_layer::{
-    ExclusiveZone, Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceCachedState,
+    ExclusiveZone, Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceAttributes, LayerSurfaceCachedState,
     LayerSurfaceConfigure, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
 };
 use crate::launcher::Launcher;
