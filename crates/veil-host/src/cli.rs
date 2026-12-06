@@ -364,18 +364,32 @@ pub fn run_cli() -> std::io::Result<()> {
     // multi-monitor-aware — it already clamps against `geom.comp_w`/
     // `comp_h` (see evdev_input.rs), so widening what those numbers mean is
     // the whole fix on that side, no changes needed to evdev_input.rs itself.
-    let total_w: u32 = sizes.iter().map(|(w, _)| *w).sum();
-    let total_h: u32 = sizes.iter().map(|(_, h)| *h).max().unwrap_or(0);
+    // Where each monitor sits: `[display."NAME"]` x/y from config, anything
+    // unset automatic (the plain row when nothing is configured).
+    let heads = output.heads();
+    let names: Vec<String> = heads.iter().map(|h| h.name.clone()).collect();
+    let arranged = crate::arrange::arrange(&names, &sizes, &vcfg.displays);
+    if let Some(w) = &arranged.warning {
+        eprintln!("[veil-host] {w}");
+    }
+    let rects: Vec<crate::layout::Rect> = arranged
+        .positions
+        .iter()
+        .zip(&sizes)
+        .map(|(&(x, y), &(w, h))| crate::layout::Rect { x, y, w, h })
+        .collect();
+    let (total_w, total_h) = crate::arrange::extent(&rects);
     geom.comp_w.store(total_w, Ordering::Relaxed);
     geom.comp_h.store(total_h, Ordering::Relaxed);
+    geom.set_monitor_rects(rects);
     let _ = host
         .input_sender()
         .send(crate::InputCmd::SetMonitors {
             sizes,
+            positions: arranged.positions,
             refresh_mhz: output.refresh_mhz(0),
             refresh_per_monitor: (0..n_monitors).map(|i| output.refresh_mhz(i)).collect(),
         });
-    let heads = output.heads();
     if !heads.is_empty() {
         let _ = host
             .input_sender()
@@ -448,6 +462,14 @@ pub fn run_cli() -> std::io::Result<()> {
         let _ = output.service_seat();
         loop_seat += t_iter.elapsed();
         loop_iters += 1;
+
+        // Night-light ramps from wlr-gamma-control. Drained before the DPMS
+        // early-continue below so a queued restore is never starved.
+        for (mon, ramp) in crate::output::take_gamma() {
+            if let Err(e) = output.set_gamma(mon, ramp.as_deref()) {
+                eprintln!("[veil-host] gamma ramp for monitor {mon} failed: {e}");
+            }
+        }
 
         let cur_dpms = host.dpms_active().load(Ordering::Relaxed);
         if cur_dpms != last_dpms {

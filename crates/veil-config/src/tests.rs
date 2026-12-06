@@ -415,6 +415,15 @@ mod bar_tests {
 mod lint_tests {
     use crate::*;
 
+    #[test]
+    fn display_tables_are_linted_per_connector() {
+        assert!(lint("[display.\"DP-1\"]\nx = 0\ny = 0\n").is_empty());
+        let w = lint("[display.\"DP-1\"]\nmode = \"big\"\n");
+        assert!(w.iter().any(|m| m.contains("display.DP-1.mode")), "{w:?}");
+        let w = lint("[display.\"DP-1\"]\nz = 0\n");
+        assert!(w.iter().any(|m| m.contains("display.DP-1") && m.contains('z')), "{w:?}");
+    }
+
     fn lint(src: &str) -> Vec<String> {
         lint_config(&test_root(src))
     }
@@ -670,6 +679,31 @@ mod input_tests {
             c.touchpad,
             TouchpadConfig { dwt: true, dwt_timeout_ms: 500, natural_scroll: true, tap_to_click: true, pointer_speed: 100 }
         );
+    }
+
+    #[test]
+    fn display_positions_parse_by_connector_name() {
+        let c = cfg("[display.\"DP-1\"]\nx = -1920\ny = 120\n[display.\"eDP-1\"]\nx = 0\n");
+        assert_eq!(c.displays["DP-1"], DisplayConfig { x: Some(-1920), y: Some(120), mode: None });
+        assert_eq!(c.displays["eDP-1"], DisplayConfig { x: Some(0), y: None, mode: None });
+        // Wrong types leave the value unset; no tables means no entries.
+        let c = cfg("[display.\"DP-1\"]\nx = \"left\"\ny = 1.5\n");
+        assert_eq!(c.displays["DP-1"], DisplayConfig::default());
+        assert!(cfg("").displays.is_empty());
+    }
+
+    #[test]
+    fn display_modes_parse_with_or_without_a_refresh_rate() {
+        let m = |s: &str| ModeSpec::parse(s);
+        assert_eq!(m("1920x1080"), Some(ModeSpec { width: 1920, height: 1080, hz: None }));
+        assert_eq!(m(" 2560 x 1440 @ 144 "), Some(ModeSpec { width: 2560, height: 1440, hz: Some(144) }));
+        assert_eq!(m("1920X1080@60").map(|s| s.to_string()), Some("1920x1080@60".into()));
+        for bad in ["", "1920", "0x1080", "1920x0", "axb", "1920x1080@", "1920x1080@0", "1920x1080@59.94", "1920x1080@60Hz", "99999x1080"] {
+            assert_eq!(m(bad), None, "{bad}");
+        }
+        let c = cfg("[display.\"DP-1\"]\nmode = \"2560x1440@144\"\n[display.\"DP-2\"]\nmode = \"nope\"\n");
+        assert_eq!(c.displays["DP-1"].mode, Some(ModeSpec { width: 2560, height: 1440, hz: Some(144) }));
+        assert_eq!(c.displays["DP-2"].mode, None);
     }
 
     #[test]

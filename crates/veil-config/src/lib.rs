@@ -82,6 +82,8 @@ pub struct VeilConfig {
     pub keyboard: KeyboardConfig,
     /// The `[touchpad]` table — see `TouchpadConfig`.
     pub touchpad: TouchpadConfig,
+    /// The `[display."NAME"]` tables, by connector name — see `DisplayConfig`.
+    pub displays: std::collections::BTreeMap<String, DisplayConfig>,
     pub screenshot: ScreenshotConfig,
     /// Static wallpaper, if configured.
     pub wallpaper: Option<WallpaperConfig>,
@@ -116,6 +118,7 @@ impl Default for VeilConfig {
             idle: IdleConfig::default(),
             keyboard: KeyboardConfig::default(),
             touchpad: TouchpadConfig::default(),
+            displays: Default::default(),
             screenshot: ScreenshotConfig::default(),
             wallpaper: None,
         }
@@ -267,6 +270,7 @@ pub fn parse_config(src: &str) -> Result<VeilConfig, String> {
         idle: parse_idle(&root, &d.idle),
         keyboard: parse_keyboard(&root, &d.keyboard),
         touchpad: parse_touchpad(&root, &d.touchpad),
+        displays: parse_displays(&root),
         screenshot,
         font: parse_font(&root, &d.font),
         wallpaper: parse_wallpaper(&root),

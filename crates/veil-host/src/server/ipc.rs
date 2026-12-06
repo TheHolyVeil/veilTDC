@@ -160,7 +160,7 @@ pub(super) fn ipc_command(
         // Not in the doc's command list; handy for scripts and debugging.
         "palette.get" => Ok(Some(crate::palette::to_json(&state.palette))),
         // Focused window's rectangle in global pixels (layout rects are
-        // monitor-local, so add the monitor's x origin). Used by
+        // monitor-local, so add the monitor's origin). Used by
         // `veil shell screenshot window`.
         "window.focused" => {
             let surface = state
@@ -169,11 +169,11 @@ pub(super) fn ipc_command(
                 .ok_or_else(|| "no focused window".to_string())?;
             let (mon, r) = toplevel_rect_for(state, &surface)
                 .ok_or_else(|| "the focused window is not on screen".to_string())?;
-            let origin = state.monitors[mon].rect.x;
+            let (origin, origin_y) = (state.monitors[mon].rect.x, state.monitors[mon].rect.y);
             Ok(Some(serde_json::json!({
                 "title": focused_title(state),
                 "x": origin + r.x,
-                "y": r.y,
+                "y": origin_y + r.y,
                 "w": r.w,
                 "h": r.h,
             })))

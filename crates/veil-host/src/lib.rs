@@ -11,6 +11,7 @@ use std::sync::mpsc;
 use std::thread;
 
 pub mod anim;
+pub mod arrange;
 pub mod background_effect;
 pub mod blur;
 pub mod cli;

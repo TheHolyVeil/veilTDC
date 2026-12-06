@@ -287,8 +287,8 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
             let old_idx = active_monitor_idx(state);
             let old_pos = state.monitors[old_idx].pointer_pos;
 
-            let total_w: u32 = state.monitors.iter().map(|m| m.output_w).sum();
-            let total_h: u32 = state.monitors.iter().map(|m| m.output_h).max().unwrap_or(0);
+            let rects: Vec<Rect> = state.monitors.iter().map(|m| m.rect).collect();
+            let (total_w, total_h) = crate::arrange::extent(&rects);
             let gx = if width > 0 {
                 x as f64 * total_w as f64 / width as f64
             } else {
@@ -301,6 +301,11 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
             };
             let gx = gx.clamp(0.0, total_w.saturating_sub(1) as f64);
             let gy = gy.clamp(0.0, total_h.saturating_sub(1) as f64);
+            // Monitors need not tile their bounding box (different heights,
+            // an offset second screen): keep the pointer on a real one.
+            let from = (state.pointer_global.0 as i32, state.pointer_global.1 as i32);
+            let (cx, cy) = crate::arrange::constrain(&rects, from, (gx as i32, gy as i32));
+            let (gx, gy) = if (cx, cy) == (gx as i32, gy as i32) { (gx, gy) } else { (cx as f64, cy as f64) };
             state.pointer_global = (gx, gy);
 
             // Which monitor that puts us on, then translate into ITS local
@@ -561,11 +566,14 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                 }
             }
             let dh = state.display_handle.clone();
+            let gamma_sizes = heads.iter().map(|h| h.gamma_size).collect();
             state.output_mgmt.set_heads(&dh, heads);
+            state.gamma.set_sizes(&dh, gamma_sizes);
         }
 
         InputCmd::SetMonitors {
             sizes,
+            positions,
             refresh_mhz,
             refresh_per_monitor,
         } => {
@@ -573,8 +581,11 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                 tracing::warn!("SetMonitors: empty sizes list, ignoring");
                 return;
             }
-            let mut origin_x = 0i32;
+            let mut row_x = 0i32;
             for (i, &(w, h)) in sizes.iter().enumerate() {
+                // An empty or short list means the plain row, as before.
+                let (origin_x, origin_y) = positions.get(i).copied().unwrap_or((row_x, 0));
+                row_x += w as i32;
                 match state.monitors.get_mut(i) {
                     // Already exists — almost always monitor 0, built from
                     // main.rs's startup guess before real output detection
@@ -585,7 +596,7 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                     Some(m) => {
                         m.rect = Rect {
                             x: origin_x,
-                            y: 0,
+                            y: origin_y,
                             w,
                             h,
                         };
@@ -597,9 +608,12 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                     // Genuinely new monitor — nothing was ever tiled on it
                     // (it didn't exist until this call), so a fresh default
                     // Monitor is exactly correct, not a discard of anything.
-                    None => state.monitors.push(Monitor::new(w, h, origin_x, state.default_layout)),
+                    None => {
+                        let mut m = Monitor::new(w, h, origin_x, state.default_layout);
+                        m.rect.y = origin_y;
+                        state.monitors.push(m);
+                    }
                 }
-                origin_x += w as i32;
             }
             // Only ever grows in practice (one SetMonitors call, once, at
             // startup) — truncate defensively rather than leave stale
@@ -646,7 +660,7 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                     size: (m.output_w as i32, m.output_h as i32).into(),
                     refresh: refresh_per_monitor.get(i).copied().unwrap_or(refresh_mhz) as i32,
                 };
-                let origin = (m.rect.x, 0);
+                let origin = (m.rect.x, m.rect.y);
                 state.layer_outputs[i].change_current_state(
                     Some(mode),
                     Some(Transform::Normal),

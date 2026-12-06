@@ -374,10 +374,14 @@ pub struct State {
     pub shell_started: bool,
     /// wlr-output-management state (heads/modes snapshot + bound clients).
     pub(crate) output_mgmt: crate::output_management::OutputManagement,
+    /// `wlr-gamma-control`: which monitors can take a ramp and who holds each.
+    pub(crate) gamma: gamma_control::GammaControlState,
     /// `wlr-screencopy` requests waiting on a frame (see `screencopy`).
     pub(crate) screencopy: crate::screencopy::Screencopy,
     /// `wlr-foreign-toplevel-management`: what taskbar clients were told about each window.
     pub(crate) foreign_toplevel: foreign_toplevel::ForeignToplevelState,
+    /// `ext-workspace-v1`: what workspace-list clients were told about each monitor.
+    pub(crate) ext_workspace: ext_workspace::ExtWorkspaceState,
     /// ext-idle-notify listeners + idle-inhibit tracking.
     pub(crate) idle_notify: crate::idle_notify::IdleNotify,
     /// ext-background-effect-v1 tracking.

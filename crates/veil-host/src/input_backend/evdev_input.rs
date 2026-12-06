@@ -566,8 +566,7 @@ impl InputBackend for EvdevInput {
                     for o in tp_out {
                         match o {
                             touchpad::Out::Motion(dx, dy) => {
-                                cx = (cx + dx).clamp(0, comp_w.max(1) - 1);
-                                cy = (cy + dy).clamp(0, comp_h.max(1) - 1);
+                                (cx, cy) = geom.step((cx, cy), (cx + dx, cy + dy));
                                 moved = true;
                             }
                             touchpad::Out::Scroll(v120) => {
@@ -677,19 +676,17 @@ fn handle_event(
             }
         }
         EventSummary::RelativeAxis(_, axis, value) => {
-            let comp_w = geom.comp_w.load(Ordering::Relaxed) as i32;
-            let comp_h = geom.comp_h.load(Ordering::Relaxed) as i32;
             match axis {
                 RelativeAxisCode::REL_X => {
                     let old = *cx;
-                    *cx = (*cx + value).clamp(0, comp_w.max(1) - 1);
+                    (*cx, *cy) = geom.step((*cx, *cy), (*cx + value, *cy));
                     if *cx != old {
                         moved = true;
                     }
                 }
                 RelativeAxisCode::REL_Y => {
                     let old = *cy;
-                    *cy = (*cy + value).clamp(0, comp_h.max(1) - 1);
+                    (*cx, *cy) = geom.step((*cx, *cy), (*cx, *cy + value));
                     if *cy != old {
                         moved = true;
                     }

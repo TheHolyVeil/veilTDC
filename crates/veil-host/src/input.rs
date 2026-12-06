@@ -39,6 +39,10 @@ pub enum InputCmd {
     /// old single-output `Resize`-based retarget it replaces.
     SetMonitors {
         sizes: Vec<(u32, u32)>,
+        /// Top-left of every monitor in the shared layout (same order as
+        /// `sizes`, shifted so the layout starts at (0, 0); see
+        /// `arrange::arrange`). Empty = the plain left-to-right row.
+        positions: Vec<(i32, i32)>,
         /// Monitor 0's real refresh rate in millihertz (what the shared
         /// `wl_output` advertises and what `fps = 0` follows).
         refresh_mhz: u32,

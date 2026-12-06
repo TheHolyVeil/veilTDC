@@ -18,6 +18,28 @@ pub use terminal::TerminalOutput;
 ///
 /// Not `Send`: `DrmOutput` owns a libseat handle (a raw pointer) and lives on
 /// the main thread for its whole lifetime. The frame loop never moves it.
+/// Gamma ramps on their way from the compositor thread (wlr-gamma-control) to
+/// the thread that owns the output. `(monitor, Some(ramp))` sets a ramp of
+/// `3 * gamma_size` u16 (red, green, blue); `(monitor, None)` restores the
+/// identity ramp. Same idea as `seat::take_pending_vt`: a process-wide slot
+/// instead of a handle threaded through both sides.
+static GAMMA_QUEUE: std::sync::Mutex<Vec<(usize, Option<Vec<u16>>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Queue a ramp (or `None` = restore identity) for the output thread.
+pub fn queue_gamma(monitor: usize, ramp: Option<Vec<u16>>) {
+    if let Ok(mut q) = GAMMA_QUEUE.lock() {
+        // Only the newest request per monitor matters; clients such as
+        // gammastep send a new ramp every few seconds while fading.
+        q.retain(|(m, _)| *m != monitor);
+        q.push((monitor, ramp));
+    }
+}
+
+/// Drain everything queued by [`queue_gamma`].
+pub fn take_gamma() -> Vec<(usize, Option<Vec<u16>>)> {
+    GAMMA_QUEUE.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+}
+
 pub trait OutputBackend {
     /// How many independent physical displays this backend is driving.
     /// `1` for everything except a multi-connector `DrmOutput` — default
@@ -99,6 +121,13 @@ pub trait OutputBackend {
     /// produces no frames, and a Ctrl+Alt+Fn switch must still go through.
     /// Default: no-op (only DrmOutput owns a seat).
     fn service_seat(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Apply a gamma ramp (`3 * gamma_size` u16: red, green, blue) to
+    /// `monitor`, or restore the identity ramp with `None`. Default: no-op
+    /// (the terminal has no LUT; the global is not advertised there either).
+    fn set_gamma(&mut self, _monitor: usize, _ramp: Option<&[u16]>) -> io::Result<()> {
         Ok(())
     }
 

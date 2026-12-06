@@ -407,6 +407,60 @@ pub struct TouchpadConfig {
     pub pointer_speed: u32,
 }
 
+/// One `[display."NAME"]` table, keyed by connector name (`DP-1`, `eDP-1`).
+///
+/// A display with no table keeps its automatic place. `x`/`y` are the top-left
+/// corner in the shared layout, in pixels, and may be negative: the whole
+/// arrangement is shifted so its top-left is (0, 0). Setting only one of them
+/// keeps the other at its automatic value.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DisplayConfig {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    /// A mode the display itself lists (EDID): `"1920x1080"` or
+    /// `"1920x1080@60"`. Unset keeps the automatic choice (the preferred
+    /// size at the top-level `refresh`). A mode the display does not list is
+    /// ignored with a warning, never forced.
+    pub mode: Option<ModeSpec>,
+}
+
+/// A requested display mode: size, and optionally a whole-Hz refresh rate
+/// (59.94 and 60.00 both count as 60; the higher one wins).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeSpec {
+    pub width: u32,
+    pub height: u32,
+    pub hz: Option<u32>,
+}
+
+impl ModeSpec {
+    /// `WxH` or `WxH@Hz`. Spaces around the parts are ignored; anything else
+    /// (zero sizes, fractions, a trailing `Hz`) is rejected.
+    pub fn parse(s: &str) -> Option<Self> {
+        let s = s.trim();
+        let (size, hz) = match s.split_once('@') {
+            Some((size, hz)) => (size, Some(hz.trim().parse::<u32>().ok().filter(|h| (1..=1000).contains(h))?)),
+            None => (s, None),
+        };
+        let (w, h) = size.split_once(['x', 'X'])?;
+        let (width, height) = (w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?);
+        if !(1..=16384).contains(&width) || !(1..=16384).contains(&height) {
+            return None;
+        }
+        Some(Self { width, height, hz })
+    }
+}
+
+impl std::fmt::Display for ModeSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}x{}", self.width, self.height)?;
+        if let Some(hz) = self.hz {
+            write!(f, "@{hz}")?;
+        }
+        Ok(())
+    }
+}
+
 impl Default for TouchpadConfig {
     fn default() -> Self {
         Self { dwt: true, dwt_timeout_ms: 500, natural_scroll: true, tap_to_click: true, pointer_speed: 100 }

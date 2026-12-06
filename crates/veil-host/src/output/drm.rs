@@ -96,6 +96,12 @@ struct Monitor {
     last_probe: std::time::Instant,
     /// Failed re-modesets, for rate-limited logging.
     modeset_err: u32,
+    /// Length of this CRTC's gamma LUT (0 = none / unreadable).
+    gamma_size: u32,
+    /// The ramp a wlr-gamma-control client asked for (`3 * gamma_size` u16:
+    /// red, green, blue), kept so it can be written again after a re-modeset
+    /// and so the identity ramp is restored on exit. `None` = untouched.
+    gamma: Option<Vec<u16>>,
 }
 
 /// H5: what a connector probe means for a monitor currently `connected`.
@@ -221,6 +227,15 @@ pub struct DrmOutput {
 impl Drop for DrmOutput {
     fn drop(&mut self) {
         // Best-effort teardown — we're going away regardless.
+        // Hand the displays back untinted: the next compositor or the console
+        // would otherwise inherit a night-light ramp nobody is updating.
+        for m in &self.monitors {
+            if m.gamma.is_some() {
+                let size = m.gamma_size as usize;
+                let id = identity_ramp(size);
+                let _ = self.cards[m.card_idx].set_gamma(m.crtc, &id[..size], &id[size..2 * size], &id[2 * size..]);
+            }
+        }
         for m in &self.monitors {
             let card = &self.cards[m.card_idx];
             // Unmap before destroying the buffer the mapping points into —
@@ -448,6 +463,8 @@ impl DrmOutput {
                     connected: true,
                     last_probe: std::time::Instant::now(),
                     modeset_err: 0,
+                    gamma_size: card.get_crtc(crtc).map(|i| i.gamma_length()).unwrap_or(0),
+                    gamma: None,
                 })
             })();
 
@@ -724,6 +741,7 @@ impl OutputBackend for DrmOutput {
                         .collect(),
                     current: m.modes.iter().position(|md| same(md, &m.mode)).unwrap_or(0),
                     position: (0, 0), // filled in by the compositor
+                    gamma_size: m.gamma_size,
                 }
             })
             .collect()
@@ -848,6 +866,22 @@ impl OutputBackend for DrmOutput {
         }
 
         Ok(processed)
+    }
+
+    fn set_gamma(&mut self, monitor: usize, ramp: Option<&[u16]>) -> io::Result<()> {
+        let Some(m) = self.monitors.get_mut(monitor) else {
+            return Ok(());
+        };
+        let size = m.gamma_size as usize;
+        if size == 0 {
+            return Ok(());
+        }
+        match ramp {
+            Some(r) if r.len() == size * 3 => m.gamma = Some(r.to_vec()),
+            Some(_) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "gamma ramp has the wrong length")),
+            None => m.gamma = None,
+        }
+        self.apply_gamma(monitor)
     }
 
     fn set_dpms(&mut self, on: bool) -> io::Result<()> {
@@ -975,8 +1009,44 @@ impl DrmOutput {
         let card = &self.cards[m.card_idx];
         let front = m.back ^ 1;
         card.set_crtc(m.crtc, Some(m.fbs[front]), (0, 0), &[m.conn], Some(m.mode))?;
+        // A re-modeset (VT switch back, DPMS on, hotplug) can reset the LUT.
+        if m.gamma.is_some() {
+            let _ = self.apply_gamma(idx);
+        }
         Ok(())
     }
+
+    /// Write `monitor`'s stored ramp (identity when none) to its CRTC.
+    fn apply_gamma(&self, idx: usize) -> io::Result<()> {
+        let m = &self.monitors[idx];
+        let size = m.gamma_size as usize;
+        if size == 0 {
+            return Ok(());
+        }
+        let identity;
+        let ramp: &[u16] = match &m.gamma {
+            Some(r) => r,
+            None => {
+                identity = identity_ramp(size);
+                &identity
+            }
+        };
+        let (r, rest) = ramp.split_at(size);
+        let (g, b) = rest.split_at(size);
+        self.cards[m.card_idx].set_gamma(m.crtc, r, g, b)
+    }
+}
+
+/// The do-nothing ramp for a LUT of `size` entries, red then green then blue:
+/// entry `i` maps to `i / (size - 1)` of full scale.
+fn identity_ramp(size: usize) -> Vec<u16> {
+    let last = size.saturating_sub(1).max(1) as u64;
+    let channel: Vec<u16> = (0..size as u64).map(|i| (i * 65_535 / last) as u16).collect();
+    let mut ramp = Vec::with_capacity(size * 3);
+    for _ in 0..3 {
+        ramp.extend_from_slice(&channel);
+    }
+    ramp
 }
 
 /// Map a dumb buffer's CPU-visible memory ONCE and keep it mapped for the
@@ -1068,6 +1138,19 @@ fn blit_rgba_to_xrgb(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn identity_ramp_runs_from_zero_to_full_scale_in_each_channel() {
+        let r = super::identity_ramp(256);
+        assert_eq!(r.len(), 768);
+        for c in r.chunks(256) {
+            assert_eq!((c[0], c[255]), (0, 65_535));
+            assert!(c.windows(2).all(|w| w[0] < w[1]));
+        }
+        // Degenerate sizes must not divide by zero.
+        assert_eq!(super::identity_ramp(1).len(), 3);
+        assert!(super::identity_ramp(0).is_empty());
+    }
+
     use super::{blit_rgba_to_xrgb, sort_cards};
 
     #[test]

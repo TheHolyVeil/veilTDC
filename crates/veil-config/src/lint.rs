@@ -4,8 +4,9 @@ pub(super) const TOP_KEYS: &[&str] = &[
     "quality", "fps", "clipboard_sync", "refresh", "cage_timeout_secs", "input",
     "gpu_render", "gpu_power", "default_layout", "screenshot", "output", "background", "theme", "theme_mode",
     "keybinds", "apps", "font", "bar", "notify", "windows", "osd", "polkit", "wallpaper", "blur", "idle",
-    "keyboard", "touchpad",
+    "keyboard", "touchpad", "display",
 ];
+pub(super) const DISPLAY_KEYS: &[&str] = &["x", "y", "mode"];
 pub(super) const WINDOWS_KEYS: &[&str] = &["float", "float_defaults"];
 pub(super) const FONT_KEYS: &[&str] = &["family", "mono", "icons", "fallback", "size", "weight"];
 pub(super) const WALLPAPER_KEYS: &[&str] = &["engine", "paths", "path", "interval", "shuffle", "fit"];
@@ -115,6 +116,21 @@ pub(super) fn lint_config(root: &Table) -> Vec<String> {
     ] {
         if let Some(t) = tbl(root, name) {
             lint_table(name, t, known, &mut out);
+        }
+    }
+    if let Some(dt) = tbl(root, "display") {
+        for (name, v) in dt {
+            match v.as_table() {
+                Some(t) => {
+                    lint_table(&format!("display.{name}"), t, DISPLAY_KEYS, &mut out);
+                    if let Some(m) = t.get("mode") {
+                        if m.as_str().and_then(ModeSpec::parse).is_none() {
+                            out.push(format!("display.{name}.mode: expected \"WIDTHxHEIGHT\" or \"WIDTHxHEIGHT@HZ\", e.g. \"1920x1080@60\""));
+                        }
+                    }
+                }
+                None => out.push(format!("display.{name}: expected a table, e.g. [display.\"{name}\"]")),
+            }
         }
     }
     if let Some(t) = tbl(root, "screenshot") {

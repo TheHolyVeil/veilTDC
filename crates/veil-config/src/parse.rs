@@ -180,6 +180,24 @@ pub(super) fn parse_touchpad(root: &Table, default: &TouchpadConfig) -> Touchpad
     }
 }
 
+/// `[display."DP-1"]` tables. A name whose table is not a table, or whose
+/// values are not integers, is skipped or left unset rather than guessed at.
+pub(super) fn parse_displays(root: &Table) -> std::collections::BTreeMap<String, DisplayConfig> {
+    let Some(dt) = tbl(root, "display") else {
+        return Default::default();
+    };
+    dt.iter()
+        .filter_map(|(name, v)| {
+            let t = v.as_table()?;
+            Some((name.clone(), DisplayConfig {
+                    x: int32(t, "x"),
+                    y: int32(t, "y"),
+                    mode: string(t, "mode").and_then(|s| ModeSpec::parse(&s)),
+                }))
+        })
+        .collect()
+}
+
 pub(super) fn parse_screenshot_mode(parent: &Table, kind: ScreenshotKind, default: &ScreenshotMode) -> ScreenshotMode {
     let Some(t) = tbl(parent, kind.as_str()) else {
         return default.clone();
@@ -326,6 +344,11 @@ pub(super) fn uint(t: &Table, key: &str) -> Option<u64> {
         Value::Float(f) if *f >= 0.0 => Some(*f as u64),
         _ => None,
     }
+}
+
+/// A signed integer that fits an `i32` (display positions can be negative).
+pub(super) fn int32(t: &Table, key: &str) -> Option<i32> {
+    i32::try_from(t.get(key)?.as_integer()?).ok()
 }
 
 pub(super) fn uint32(t: &Table, key: &str) -> Option<u32> {

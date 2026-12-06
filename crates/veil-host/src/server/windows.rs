@@ -8,17 +8,20 @@ use super::*;
 /// cursor.
 ///
 /// Resolved fresh every call from `pointer_global` against each monitor's
-/// `rect` (side-by-side virtual arrangement — see `InputCmd::SetMonitors`).
-/// Falls back to monitor 0 if the point somehow lands outside every rect
-/// (shouldn't happen — `pointer_global` is clamped to the combined
-/// bounding box wherever it's written — but a safe default beats a panic
-/// if some future caller ever writes an out-of-range value).
+/// `rect` (the arrangement from `arrange::arrange`, see `InputCmd::SetMonitors`).
+/// A point in a gap between screens resolves to the nearest one.
 pub(crate) fn active_monitor_idx(state: &State) -> usize {
     let (gx, gy) = state.pointer_global;
     state
         .monitors
         .iter()
         .position(|m| m.rect.contains(gx as i32, gy as i32))
+        // In a gap between screens (a monitor was just moved or unplugged):
+        // the nearest one, not an arbitrary jump to monitor 0.
+        .or_else(|| {
+            let rects: Vec<Rect> = state.monitors.iter().map(|m| m.rect).collect();
+            crate::arrange::nearest_index(&rects, gx as i32, gy as i32)
+        })
         .unwrap_or(0)
 }
 

@@ -11,7 +11,7 @@
 //! then [`InputBackend::run`] it with an [`InputCtx`].
 
 use crate::input::InputCmd;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
@@ -37,6 +37,10 @@ pub struct InputGeometry {
     pub rows: AtomicU16,
     pub comp_w: AtomicU32,
     pub comp_h: AtomicU32,
+    /// Where the monitors are inside the `comp_w` x `comp_h` box. Empty until
+    /// output detection finishes (and for the terminal backend), which means
+    /// "the whole box is usable".
+    rects: std::sync::RwLock<Vec<crate::layout::Rect>>,
 }
 
 impl InputGeometry {
@@ -46,7 +50,28 @@ impl InputGeometry {
             rows: AtomicU16::new(rows),
             comp_w: AtomicU32::new(comp_w),
             comp_h: AtomicU32::new(comp_h),
+            rects: std::sync::RwLock::new(Vec::new()),
         })
+    }
+
+    /// Publish the monitor rectangles for [`Self::step`].
+    pub fn set_monitor_rects(&self, rects: Vec<crate::layout::Rect>) {
+        if let Ok(mut r) = self.rects.write() {
+            *r = rects;
+        }
+    }
+
+    /// One pointer step from `from` to `to`: inside the `comp_w` x `comp_h`
+    /// box, and (once monitors are known) on a real screen, sliding along
+    /// edges instead of sticking. See `arrange::constrain`.
+    pub fn step(&self, from: (i32, i32), to: (i32, i32)) -> (i32, i32) {
+        let w = self.comp_w.load(Ordering::Relaxed) as i32;
+        let h = self.comp_h.load(Ordering::Relaxed) as i32;
+        let to = (to.0.clamp(0, w.max(1) - 1), to.1.clamp(0, h.max(1) - 1));
+        match self.rects.read() {
+            Ok(r) => crate::arrange::constrain(&r, from, to),
+            Err(_) => to,
+        }
     }
 }
 

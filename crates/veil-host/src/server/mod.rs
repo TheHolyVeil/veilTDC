@@ -131,6 +131,8 @@ pub use types::*;
 
 
 mod data_control;
+mod ext_workspace;
+mod gamma_control;
 mod foreign_toplevel;
 mod handlers;
 #[allow(unused_imports)]
@@ -468,8 +470,10 @@ pub fn run(
         pointer,
         layer_outputs: vec![output.clone()],
         output_mgmt: Default::default(),
+        gamma: Default::default(),
         screencopy: crate::screencopy::Screencopy::new(&dh),
         foreign_toplevel: foreign_toplevel::ForeignToplevelState::new(&dh),
+        ext_workspace: ext_workspace::ExtWorkspaceState::new(&dh),
         idle_notify: crate::idle_notify::IdleNotify::new(&dh),
         background_effect: {
             crate::background_effect::BackgroundEffectState::register_global(&dh);
@@ -810,6 +814,8 @@ pub fn run(
             // Taskbar window list (wlr-foreign-toplevel): diff + notify. Cheap,
             // throttled, and a no-op while no client has the manager bound.
             foreign_toplevel::sync(&mut data.state);
+            // Workspace list (ext-workspace-v1): same diff-and-notify idea.
+            ext_workspace::sync(&mut data.state);
 
             // Copy-out: hosted client set clipboard → push to host compositor.
             // Deferred one tick because Smithay updates seat_data after new_selection returns.

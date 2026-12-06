@@ -52,6 +52,8 @@ pub struct HeadInfo {
     pub current: usize,
     /// Filled in by the compositor from `State.monitors[i].rect`.
     pub position: (i32, i32),
+    /// Length of the CRTC's gamma LUT; 0 = no gamma control on this output.
+    pub gamma_size: u32,
 }
 
 struct ClientHead {

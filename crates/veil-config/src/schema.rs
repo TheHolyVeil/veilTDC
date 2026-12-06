@@ -104,6 +104,7 @@ pub const BAR_WIDGETS: &[(&str, &str)] = &[
 const TAB_THEME: &str = "Wallpaper and theme";
 const TAB_FONTS: &str = "Fonts";
 const TAB_INPUT: &str = "Input";
+const TAB_DISPLAYS: &str = "Displays";
 const TAB_KEYS: &str = "Keybinds";
 const TAB_APPS: &str = "App launchers";
 const TAB_WINDOWS: &str = "Windows";
@@ -140,6 +141,10 @@ pub static SETTINGS: &[SettingDef] = &[
     def!("keyboard.repeat_delay", Kind::Int { min: 100, max: 2000 }, TAB_INPUT, "Milliseconds before a held key starts repeating."),
     def!("keyboard.repeat_rate", Kind::Int { min: 0, max: 100 }, TAB_INPUT, "Repeats per second; 0 turns repeat off."),
     def!("touchpad.dwt", Kind::Bool, TAB_INPUT, "Ignore the touchpad briefly after typing. `VEIL_DWT` overrides."),
+    // ── Displays (per connector, `display.<NAME>.*`) ───────────────────────
+    def!("display.*.x", Kind::Int { min: -32768, max: 32768 }, TAB_DISPLAYS, "Left edge of this display in the shared layout, in pixels."),
+    def!("display.*.y", Kind::Int { min: -32768, max: 32768 }, TAB_DISPLAYS, "Top edge of this display in the shared layout, in pixels."),
+    def!("display.*.mode", Kind::Text, TAB_DISPLAYS, "A mode the display lists, `1920x1080` or `1920x1080@60`."),
     def!("touchpad.dwt_timeout", Kind::Int { min: 50, max: 5000 }, TAB_INPUT, "Milliseconds the pad stays off after the last typed key."),
     def!("touchpad.natural_scroll", Kind::Bool, TAB_INPUT, "Two-finger scroll moves the content with your fingers. Off gives traditional scrolling."),
     def!("touchpad.tap_to_click", Kind::Bool, TAB_INPUT, "A quick tap on the pad is a left click. The physical click always works."),

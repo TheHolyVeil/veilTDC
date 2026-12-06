@@ -104,6 +104,7 @@ fn start(shell_bar: bool, trusted: &[&str]) -> Option<Env> {
     env.host
         .send_input(InputCmd::SetMonitors {
             sizes: vec![(W as u32, H as u32)],
+            positions: vec![],
             refresh_mhz: 60_000,
             refresh_per_monitor: vec![60_000],
         })
@@ -829,6 +830,7 @@ fn output_filter_limits_surfaces_to_one_output() {
     env.host
         .send_input(InputCmd::SetMonitors {
             sizes: vec![(W as u32, H as u32), (W as u32, H as u32)],
+            positions: vec![],
             refresh_mhz: 60_000,
             refresh_per_monitor: vec![60_000, 60_000],
         })
