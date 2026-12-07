@@ -18,7 +18,7 @@
 //! that's `State`'s job (Phase 2+), driven by `monitor_count()`/`get_size()`
 //! at startup and a `monitor` index on every call after.
 
-use super::OutputBackend;
+use super::{modes, OutputBackend};
 use crate::layout::Rect;
 use crate::seat::Seat;
 use crate::vt::VtGuard;
@@ -62,6 +62,9 @@ struct Monitor {
     modes: Vec<Mode>,
     /// Kernel-style connector name, e.g. `DP-1`, `HDMI-A-2`.
     name: String,
+    /// Index into `modes` of the automatic choice (`pick_mode`), so a display
+    /// whose `mode` setting is removed can go back to it.
+    auto_mode: usize,
     /// Physical size in mm as reported by EDID; (0, 0) if unknown.
     phys_mm: (u32, u32),
     width: u32,
@@ -125,6 +128,16 @@ fn mode_mhz(m: &drm::control::Mode) -> u32 {
         return m.vrefresh() * 1000;
     }
     (m.clock() as u64 * 1_000_000 / denom) as u32
+}
+
+/// Two kernel modes are the same mode when size, pixel clock and exact rate agree.
+fn same_mode(a: &Mode, b: &Mode) -> bool {
+    a.size() == b.size() && a.clock() == b.clock() && mode_mhz(a) == mode_mhz(b)
+}
+
+/// `(width, height, millihertz)` of a mode, for `modes::find_mode`.
+fn mode_key(m: &Mode) -> modes::ModeKey {
+    (m.size().0 as u32, m.size().1 as u32, mode_mhz(m))
 }
 
 /// Kernel-style connector name (`DP-1`, `HDMI-A-2`, `eDP-1`). Matches on the
@@ -237,20 +250,9 @@ impl Drop for DrmOutput {
             }
         }
         for m in &self.monitors {
-            let card = &self.cards[m.card_idx];
             // Unmap before destroying the buffer the mapping points into —
             // same ordering `DumbMapping`'s own Drop would have enforced.
-            for &ptr in &m.map_ptrs {
-                if !ptr.is_null() {
-                    unsafe { libc::munmap(ptr as *mut libc::c_void, m.map_len) };
-                }
-            }
-            for fb in m.fbs {
-                let _ = card.destroy_framebuffer(fb);
-            }
-            for db in m.bufs {
-                let _ = card.destroy_dumb_buffer(db);
-            }
+            free_scanout(&self.cards[m.card_idx], &m.map_ptrs, m.map_len, m.fbs, m.bufs);
         }
     }
 }
@@ -262,7 +264,10 @@ impl DrmOutput {
     /// on a secondary card aren't silently dropped. Fails (→ caller falls
     /// back to terminal) if not on an active VT or no card has any
     /// connected, usable display.
-    pub fn new(refresh: veil_config::RefreshPref) -> io::Result<Self> {
+    pub fn new(
+        refresh: veil_config::RefreshPref,
+        displays: &std::collections::BTreeMap<String, veil_config::DisplayConfig>,
+    ) -> io::Result<Self> {
         let mut seat = Seat::open()?;
 
         // Suspend fbcon BEFORE touching any CRTC. Mode-setting while the VT is
@@ -284,7 +289,7 @@ impl DrmOutput {
         let mut last_err: Option<io::Error> = None;
 
         for path in &card_paths {
-            match Self::try_card_all(&mut seat, path, refresh) {
+            match Self::try_card_all(&mut seat, path, refresh, displays) {
                 Ok((card, mut card_monitors)) => {
                     let card_idx = cards.len();
                     eprintln!(
@@ -347,6 +352,7 @@ impl DrmOutput {
         seat: &mut Seat,
         path: &str,
         refresh: veil_config::RefreshPref,
+        displays: &std::collections::BTreeMap<String, veil_config::DisplayConfig>,
     ) -> io::Result<(Card, Vec<Monitor>)> {
         let dev = seat.open_device(path)?;
         let card = Card { dev };
@@ -380,13 +386,30 @@ impl DrmOutput {
         let mut errs = Vec::new();
 
         for con in &connected {
-            let mode = match pick_mode(con.modes(), refresh) {
+            let auto = match pick_mode(con.modes(), refresh) {
                 Some(m) => m,
                 None => {
                     errs.push(format!("{:?}: no modes", con.handle()));
                     continue;
                 }
             };
+            let name = connector_name(con.interface(), con.interface_id());
+            // A `[display."NAME"] mode` the display really lists wins over the
+            // automatic choice; one it does not list is ignored loudly.
+            let mode = match displays.get(&name).and_then(|d| d.mode) {
+                Some(spec) => {
+                    let keys: Vec<modes::ModeKey> = con.modes().iter().map(mode_key).collect();
+                    match modes::find_mode(&keys, &spec) {
+                        Some(i) => con.modes()[i],
+                        None => {
+                            eprintln!("[veil-host] DRM: {name} lists no {spec} mode, using the automatic one");
+                            auto
+                        }
+                    }
+                }
+                None => auto,
+            };
+            let auto_mode = con.modes().iter().position(|m| same_mode(m, &auto)).unwrap_or(0);
 
             // Pick a CRTC the connector can actually drive: walk its encoders
             // (preferring the one already in use), take the first CRTC
@@ -443,7 +466,8 @@ impl DrmOutput {
                     conn: con.handle(),
                     mode,
                     modes: con.modes().to_vec(),
-                    name: connector_name(con.interface(), con.interface_id()),
+                    name,
+                    auto_mode,
                     phys_mm: con.size().unwrap_or((0, 0)),
                     width,
                     height,
@@ -717,9 +741,6 @@ impl OutputBackend for DrmOutput {
         self.monitors
             .iter()
             .map(|m| {
-                let same = |a: &Mode, b: &Mode| {
-                    a.size() == b.size() && a.clock() == b.clock() && mode_mhz(a) == mode_mhz(b)
-                };
                 HeadInfo {
                     name: m.name.clone(),
                     description: m.name.clone(),
@@ -739,7 +760,8 @@ impl OutputBackend for DrmOutput {
                             preferred: i == 0,
                         })
                         .collect(),
-                    current: m.modes.iter().position(|md| same(md, &m.mode)).unwrap_or(0),
+                    current: m.modes.iter().position(|md| same_mode(md, &m.mode)).unwrap_or(0),
+                    auto: m.auto_mode,
                     position: (0, 0), // filled in by the compositor
                     gamma_size: m.gamma_size,
                 }
@@ -866,6 +888,65 @@ impl OutputBackend for DrmOutput {
         }
 
         Ok(processed)
+    }
+
+    fn set_mode(&mut self, monitor: usize, mode_idx: usize) -> io::Result<()> {
+        let bad = |what: &'static str| io::Error::new(io::ErrorKind::InvalidInput, what);
+        let m = self.monitors.get(monitor).ok_or_else(|| bad("no such monitor"))?;
+        let new = *m.modes.get(mode_idx).ok_or_else(|| bad("no such mode"))?;
+        if same_mode(&new, &m.mode) {
+            return Ok(());
+        }
+        if !self.seat.is_active() || !m.connected {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "the display is not active right now"));
+        }
+        // Retire a queued flip first, so nothing is in flight on buffers we
+        // may be about to free.
+        let _ = self.drain_flips(monitor);
+
+        let m = &self.monitors[monitor];
+        let card = &self.cards[m.card_idx];
+        let (nw, nh) = (new.size().0 as u32, new.size().1 as u32);
+        if (nw, nh) == (m.width, m.height) {
+            // Same size, new timings (a refresh-rate change): keep the buffers.
+            let front = m.back ^ 1;
+            card.set_crtc(m.crtc, Some(m.fbs[front]), (0, 0), &[m.conn], Some(new))?;
+            let m = &mut self.monitors[monitor];
+            m.mode = new;
+            m.flip_pending = false;
+            m.modeset_err = 0;
+        } else {
+            // New size: build the new buffers first so any failure leaves the
+            // old mode and buffers exactly as they were.
+            let fresh = alloc_scanout(card, nw, nh)?;
+            if let Err(e) = card.set_crtc(m.crtc, Some(fresh.fbs[0]), (0, 0), &[m.conn], Some(new)) {
+                free_scanout(card, &fresh.ptrs, fresh.len, fresh.fbs, fresh.bufs);
+                return Err(e);
+            }
+            let m = &mut self.monitors[monitor];
+            let old = (m.map_ptrs, m.map_len, m.fbs, m.bufs);
+            m.mode = new;
+            m.width = nw;
+            m.height = nh;
+            m.bufs = fresh.bufs;
+            m.fbs = fresh.fbs;
+            m.map_ptrs = fresh.ptrs;
+            m.map_len = fresh.len;
+            // Buffer 0 is on screen (blank); the next frame renders into 1.
+            m.back = 1;
+            // Neither buffer has real content: both need a full redraw.
+            let full = Rect { x: 0, y: 0, w: nw, h: nh };
+            m.pending_damage = [full, full];
+            m.flip_pending = false;
+            m.needs_flip = false;
+            m.modeset_err = 0;
+            free_scanout(&self.cards[self.monitors[monitor].card_idx], &old.0, old.1, old.2, old.3);
+        }
+        // A modeset can reset the LUT.
+        if self.monitors[monitor].gamma.is_some() {
+            let _ = self.apply_gamma(monitor);
+        }
+        Ok(())
     }
 
     fn set_gamma(&mut self, monitor: usize, ramp: Option<&[u16]>) -> io::Result<()> {
@@ -1072,6 +1153,79 @@ fn map_persistent(card: &Card, db: &mut DumbBuffer) -> io::Result<(*mut u8, usiz
     let len = bytes.len();
     std::mem::forget(mapping);
     Ok((ptr, len))
+}
+
+/// A freshly allocated pair of scan-out buffers.
+struct Scanout {
+    bufs: [DumbBuffer; 2],
+    fbs: [framebuffer::Handle; 2],
+    ptrs: [*mut u8; 2],
+    len: usize,
+}
+
+/// Allocate, register and persistently map two XRGB8888 buffers. Frees
+/// whatever it already built if a later step fails.
+fn alloc_scanout(card: &Card, width: u32, height: u32) -> io::Result<Scanout> {
+    let make = || -> io::Result<(DumbBuffer, framebuffer::Handle)> {
+        let db = card.create_dumb_buffer((width, height), DrmFourcc::Xrgb8888, 32)?;
+        match card.add_framebuffer(&db, 24, 32) {
+            Ok(fb) => Ok((db, fb)),
+            Err(e) => {
+                let _ = card.destroy_dumb_buffer(db);
+                Err(e)
+            }
+        }
+    };
+    let (mut b0, f0) = make()?;
+    let (mut b1, f1) = match make() {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = card.destroy_framebuffer(f0);
+            let _ = card.destroy_dumb_buffer(b0);
+            return Err(e);
+        }
+    };
+    let unwind = |ptrs: &[*mut u8], len: usize, b0, b1| {
+        for &p in ptrs {
+            unsafe { libc::munmap(p as *mut libc::c_void, len) };
+        }
+        let _ = card.destroy_framebuffer(f0);
+        let _ = card.destroy_framebuffer(f1);
+        let _ = card.destroy_dumb_buffer(b0);
+        let _ = card.destroy_dumb_buffer(b1);
+    };
+    let (p0, len0) = match map_persistent(card, &mut b0) {
+        Ok(v) => v,
+        Err(e) => {
+            unwind(&[], 0, b0, b1);
+            return Err(e);
+        }
+    };
+    let (p1, len1) = match map_persistent(card, &mut b1) {
+        Ok(v) => v,
+        Err(e) => {
+            unwind(&[p0], len0, b0, b1);
+            return Err(e);
+        }
+    };
+    debug_assert_eq!(len0, len1, "same-format double buffers must map to the same length");
+    Ok(Scanout { bufs: [b0, b1], fbs: [f0, f1], ptrs: [p0, p1], len: len0 })
+}
+
+/// Unmap, unregister and free a pair of scan-out buffers (the reverse of
+/// [`alloc_scanout`]; the unmap must come before the buffers go).
+fn free_scanout(card: &Card, ptrs: &[*mut u8; 2], len: usize, fbs: [framebuffer::Handle; 2], bufs: [DumbBuffer; 2]) {
+    for &p in ptrs {
+        if !p.is_null() {
+            unsafe { libc::munmap(p as *mut libc::c_void, len) };
+        }
+    }
+    for fb in fbs {
+        let _ = card.destroy_framebuffer(fb);
+    }
+    for db in bufs {
+        let _ = card.destroy_dumb_buffer(db);
+    }
 }
 
 /// Set O_NONBLOCK on the DRM fd so `receive_events` returns immediately.

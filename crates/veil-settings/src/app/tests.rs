@@ -653,3 +653,152 @@
             }
         }
     }
+
+    // ── Displays tab ───────────────────────────────────────────────────────
+
+    fn two_displays() -> Value {
+        json!({ "displays": [
+            { "name": "eDP-1", "current": 0, "auto": 0, "x": 0, "y": 0, "width": 1920, "height": 1080,
+              "modes": [ { "width": 1920, "height": 1080, "refresh_mhz": 60_000, "preferred": true } ] },
+            { "name": "DP-1", "current": 0, "auto": 0, "x": 1920, "y": 0, "width": 2560, "height": 1440,
+              "modes": [
+                { "width": 2560, "height": 1440, "refresh_mhz": 144_000, "preferred": true },
+                { "width": 2560, "height": 1440, "refresh_mhz": 60_000, "preferred": false },
+                { "width": 1920, "height": 1080, "refresh_mhz": 60_000, "preferred": false } ] },
+        ] })
+    }
+
+    fn go_to_displays(h: &mut Harness) {
+        h.app.set_display_source(Box::new(|| Ok(two_displays())));
+        let tab = h.app.tabs.iter().position(|t| matches!(t.kind, TabKind::Displays)).expect("a Displays tab");
+        h.app.set_tab(tab);
+    }
+
+    /// Select DP-1's refresh-rate row.
+    fn pick_dp1_refresh(h: &mut Harness) {
+        h.key(Keysym::Up); // the Display row
+        h.key(Keysym::Right); // DP-1
+        h.key(Keysym::Down);
+        h.key(Keysym::Down); // Refresh rate
+    }
+
+    #[test]
+    fn the_displays_tab_loads_from_the_compositor_and_draws() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        assert_eq!(h.app.displays.outputs.len(), 2);
+        assert_eq!(h.app.render(1280, 800).len(), 1280 * 800 * 4);
+        assert_eq!(h.app.render(400, 300).len(), 400 * 300 * 4, "and in a small window");
+    }
+
+    #[test]
+    fn without_a_compositor_the_tab_says_so_instead_of_failing() {
+        let mut h = harness("");
+        let tab = h.app.tabs.iter().position(|t| matches!(t.kind, TabKind::Displays)).unwrap();
+        h.app.set_tab(tab);
+        assert!(h.app.displays.outputs.is_empty());
+        assert_eq!(h.app.render(1280, 800).len(), 1280 * 800 * 4);
+        // Keys on an empty tab are harmless.
+        for sym in [Keysym::Left, Keysym::Right, Keysym::Down, Keysym::Return] {
+            h.key(sym);
+        }
+        assert!(h.sent().is_empty());
+    }
+
+    #[test]
+    fn a_new_mode_is_written_and_undoing_it_restores_the_file() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        pick_dp1_refresh(&mut h);
+        h.key(Keysym::Right); // 144 -> 60
+        h.key(Keysym::Return);
+        let cfg = veil_config::parse_config(&h.file()).unwrap();
+        assert_eq!(cfg.displays["DP-1"].mode.map(|m| m.to_string()), Some("2560x1440@60".into()), "{}", h.file());
+        assert!(h.app.displays.confirm.is_some(), "a changed mode waits to be kept");
+        assert_eq!(h.app.render(1280, 800).len(), 1280 * 800 * 4, "the confirmation draws");
+
+        h.key(Keysym::Escape);
+        assert!(h.app.displays.confirm.is_none());
+        assert!(!h.file().contains("mode"), "{}", h.file());
+        assert!(veil_config::parse_config(&h.file()).unwrap().displays.values().all(|d| d.mode.is_none()));
+    }
+
+    #[test]
+    fn an_unconfirmed_mode_is_undone_when_the_timer_runs_out() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        pick_dp1_refresh(&mut h);
+        h.key(Keysym::Right);
+        h.key(Keysym::Return);
+        assert!(h.file().contains("mode"));
+        h.app.tick(Instant::now() + CONFIRM_FOR + Duration::from_secs(1));
+        assert!(h.app.displays.confirm.is_none());
+        assert!(!h.file().contains("mode"), "{}", h.file());
+    }
+
+    #[test]
+    fn leaving_the_tab_with_an_unconfirmed_mode_undoes_it() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        pick_dp1_refresh(&mut h);
+        h.key(Keysym::Right);
+        h.key(Keysym::Return);
+        assert!(h.file().contains("mode"));
+        h.app.set_tab(0);
+        assert!(!h.file().contains("mode"), "{}", h.file());
+    }
+
+    #[test]
+    fn keeping_a_mode_leaves_it_in_the_file() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        pick_dp1_refresh(&mut h);
+        h.key(Keysym::Right);
+        h.key(Keysym::Return);
+        h.key(Keysym::Return); // keep
+        assert!(h.app.displays.confirm.is_none());
+        h.app.tick(Instant::now() + CONFIRM_FOR + Duration::from_secs(1));
+        assert!(h.file().contains("2560x1440@60"), "{}", h.file());
+    }
+
+    #[test]
+    fn moving_a_display_is_applied_at_once_with_nothing_to_confirm() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        press(&mut h, Keysym::Down, true); // eDP-1: snap down
+        assert_eq!(h.app.displays.outputs[0].pos, (0, 360));
+        h.key(Keysym::Return);
+        assert!(h.app.displays.confirm.is_none(), "a position is not dangerous");
+        let cfg = veil_config::parse_config(&h.file()).unwrap();
+        assert_eq!((cfg.displays["eDP-1"].x, cfg.displays["eDP-1"].y), (Some(0), Some(360)));
+        assert_eq!((cfg.displays["DP-1"].x, cfg.displays["DP-1"].y), (Some(1920), Some(0)));
+    }
+
+    #[test]
+    fn overlapping_displays_are_refused_and_nothing_is_sent() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        h.app.displays.outputs[1].pos = (100, 0);
+        h.key(Keysym::Return);
+        assert!(matches!(h.app.status(), Status::Err(m) if m.contains("overlap")), "{:?}", h.app.status());
+        assert!(h.sent().is_empty());
+    }
+
+    #[test]
+    fn applying_with_nothing_changed_sends_nothing() {
+        let mut h = harness("");
+        go_to_displays(&mut h);
+        h.key(Keysym::Return);
+        assert!(matches!(h.app.status(), Status::Warn(_)));
+        assert!(h.sent().is_empty());
+    }
+
+    #[test]
+    fn every_tab_fits_above_the_footer_however_many_there_are() {
+        let h = harness("");
+        for (w, hh) in [(1280u32, 800u32), (1920, 1080), (800, 600)] {
+            let l = h.app.layout(w, hh);
+            let last = l.tabs.last().expect("tabs").1;
+            assert!(last.1 + last.3 <= l.footer.1 + 0.5, "the last tab ends at {} but the footer starts at {} ({w}x{hh})", last.1 + last.3, l.footer.1);
+        }
+    }

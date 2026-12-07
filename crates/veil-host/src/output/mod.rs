@@ -6,6 +6,7 @@
 //!   pipeline per connected display, see `monitor_count()`
 
 pub mod drm;
+pub mod modes;
 pub mod terminal;
 
 use crate::layout::Rect;
@@ -24,6 +25,25 @@ pub use terminal::TerminalOutput;
 /// identity ramp. Same idea as `seat::take_pending_vt`: a process-wide slot
 /// instead of a handle threaded through both sides.
 static GAMMA_QUEUE: std::sync::Mutex<Vec<(usize, Option<Vec<u16>>)>> = std::sync::Mutex::new(Vec::new());
+
+/// The newest `[display.*]` plan on its way from the compositor thread (config
+/// reload, and later wlr-output-management) to the output thread, which owns
+/// the displays. A single slot, newest wins: a plan always describes the
+/// whole wanted state, so an older one that was never applied is obsolete.
+static DISPLAY_PLAN: std::sync::Mutex<Option<std::collections::BTreeMap<String, veil_config::DisplayConfig>>> =
+    std::sync::Mutex::new(None);
+
+/// Ask the output thread to converge on `plan` (modes and layout).
+pub fn queue_display_plan(plan: std::collections::BTreeMap<String, veil_config::DisplayConfig>) {
+    if let Ok(mut slot) = DISPLAY_PLAN.lock() {
+        *slot = Some(plan);
+    }
+}
+
+/// Take the pending plan, if any.
+pub fn take_display_plan() -> Option<std::collections::BTreeMap<String, veil_config::DisplayConfig>> {
+    DISPLAY_PLAN.lock().ok().and_then(|mut s| s.take())
+}
 
 /// Queue a ramp (or `None` = restore identity) for the output thread.
 pub fn queue_gamma(monitor: usize, ramp: Option<Vec<u16>>) {
@@ -122,6 +142,13 @@ pub trait OutputBackend {
     /// Default: no-op (only DrmOutput owns a seat).
     fn service_seat(&mut self) -> io::Result<()> {
         Ok(())
+    }
+
+    /// Switch `monitor` to its `mode`th listed mode (an index into the head's
+    /// `modes`), reallocating the scan-out buffers when the size changes. On
+    /// failure the old mode is still in effect. Default: unsupported.
+    fn set_mode(&mut self, _monitor: usize, _mode: usize) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "this output cannot change modes"))
     }
 
     /// Apply a gamma ramp (`3 * gamma_size` u16: red, green, blue) to
@@ -228,6 +255,8 @@ pub struct TerminalOpts {
     pub quality: veil_config::Quality,
     /// DRM display-mode refresh selection; ignored by the terminal backend.
     pub refresh: veil_config::RefreshPref,
+    /// `[display."NAME"]` tables: per-connector mode at startup.
+    pub displays: std::collections::BTreeMap<String, veil_config::DisplayConfig>,
 }
 
 /// Auto-detect best output backend for current environment.
@@ -251,6 +280,7 @@ pub fn detect(
     opts: TerminalOpts,
 ) -> io::Result<Box<dyn OutputBackend>> {
     let refresh = opts.refresh;
+    let displays = opts.displays.clone();
     let force = match std::env::var("VEIL_OUTPUT").ok().as_deref() {
         Some("drm") | Some("kms") => Some(Force::Drm),
         Some("terminal") | Some("term") => Some(Force::Terminal),
@@ -264,7 +294,7 @@ pub fn detect(
 
     if force == Some(Force::Drm) {
         eprintln!("[veil-host] VEIL_OUTPUT=drm → forcing DRM/KMS");
-        return Ok(Box::new(DrmOutput::new(refresh)?));
+        return Ok(Box::new(DrmOutput::new(refresh, &displays)?));
     }
 
     let bare_tty = is_bare_tty();
@@ -274,7 +304,7 @@ pub fn detect(
     // even if stale WAYLAND_DISPLAY / DISPLAY / SSH_TTY env vars exist from a prior session.
     if bare_tty && has_dri && pref != veil_config::OutputPref::Terminal {
         eprintln!("[veil-host] bare TTY + GPU detected → attempting DRM/KMS");
-        match DrmOutput::new(refresh) {
+        match DrmOutput::new(refresh, &displays) {
             Ok(drm) => {
                 eprintln!("[veil-host] DRM/KMS initialized on bare metal framebuffer");
                 return Ok(Box::new(drm));
@@ -298,7 +328,7 @@ pub fn detect(
 
     if pref == veil_config::OutputPref::Drm {
         eprintln!("[veil-host] config.toml output=drm → forcing DRM/KMS (bare TTY assumed)");
-        return Ok(Box::new(DrmOutput::new(refresh)?));
+        return Ok(Box::new(DrmOutput::new(refresh, &displays)?));
     }
 
     // If SSH session (and not on a bare TTY console), use terminal output
@@ -308,7 +338,7 @@ pub fn detect(
     }
 
     // Fallback: try DRM/KMS
-    match DrmOutput::new(refresh) {
+    match DrmOutput::new(refresh, &displays) {
         Ok(drm) => {
             eprintln!("[veil-host] DRM/KMS available, using bare-metal framebuffer output");
             Ok(Box::new(drm))

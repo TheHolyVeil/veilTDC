@@ -12,6 +12,7 @@
 //! same edit directly, with the same validation.
 
 pub mod app;
+pub mod displays;
 pub mod model;
 pub mod system;
 
@@ -29,14 +30,20 @@ pub fn run_settings() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).try_init().ok();
 
     let link = veil_ui::link::connect("settings");
-    let mut session = link.stream.map(Session::new);
-    let sender: Sender = Box::new(move |args| match session.as_mut() {
+    // One connection serves both saving and the Displays tab's `display.list`.
+    let session = std::rc::Rc::new(std::cell::RefCell::new(link.stream.map(Session::new)));
+    let save_session = session.clone();
+    let sender: Sender = Box::new(move |args| match save_session.borrow_mut().as_mut() {
         Some(s) => s.request("config.set", args.clone(), SAVE_TIMEOUT),
         None => save_directly(args),
     });
     let loader: Loader = Box::new(veil_config::load_user_config);
 
     let mut app = SettingsApp::new(veil_config::load_user_config(), link.tokens, link.font.as_ref(), sender, loader);
+    app.set_display_source(Box::new(move || match session.borrow_mut().as_mut() {
+        Some(s) => s.request("display.list", json!({}), SAVE_TIMEOUT).and_then(|v| v.ok_or_else(|| "the compositor sent no display list".to_string())),
+        None => Err("Displays need a running Veil session".to_string()),
+    }));
     app.prewarm();
     veil_ui::modal::run(Box::new(app), veil_ui::modal::Options { namespace: "veil-settings" })
 }

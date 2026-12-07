@@ -782,6 +782,7 @@ mod input_tests {
                 "idle" => IDLE_KEYS,
                 "keyboard" => KEYBOARD_KEYS,
                 "touchpad" => TOUCHPAD_KEYS,
+                "display.name" => DISPLAY_KEYS,
                 // Per-widget and per-namespace tables are checked by their own lint branches.
                 t if t.starts_with("bar.widgets") || t.starts_with("blur.namespaces") => continue,
                 t => panic!("schema path `{}` is under a table the linter does not know: `{t}`", def.path),

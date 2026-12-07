@@ -345,6 +345,7 @@ pub fn run_cli() -> std::io::Result<()> {
         gpu: vcfg.gpu_render.then_some(vcfg.gpu_power),
         quality: vcfg.resolved_quality(),
         refresh: vcfg.refresh,
+        displays: vcfg.displays.clone(),
     };
     let mut output = crate::output::detect(vcfg.output, opts)?;
     let n_monitors = output.monitor_count();
@@ -355,46 +356,10 @@ pub fn run_cli() -> std::io::Result<()> {
     );
 
     // Compositor started against a startup guess (terminal cell size, or
-    // nothing DRM-specific yet — see `comp_w`/`comp_h` above); now that
-    // real output detection is done, sync `state.monitors` to match. Side
-    // by side left-to-right (the dumb arrangement) — see
-    // MULTI_MONITOR_SCOPE.md Phase 2b. Also updates `geom`'s tracked
-    // dimensions to the COMBINED virtual bounding box (sum of widths, max
-    // height): this is the one thing that makes evdev's cursor accumulator
-    // multi-monitor-aware — it already clamps against `geom.comp_w`/
-    // `comp_h` (see evdev_input.rs), so widening what those numbers mean is
-    // the whole fix on that side, no changes needed to evdev_input.rs itself.
-    // Where each monitor sits: `[display."NAME"]` x/y from config, anything
-    // unset automatic (the plain row when nothing is configured).
-    let heads = output.heads();
-    let names: Vec<String> = heads.iter().map(|h| h.name.clone()).collect();
-    let arranged = crate::arrange::arrange(&names, &sizes, &vcfg.displays);
-    if let Some(w) = &arranged.warning {
-        eprintln!("[veil-host] {w}");
-    }
-    let rects: Vec<crate::layout::Rect> = arranged
-        .positions
-        .iter()
-        .zip(&sizes)
-        .map(|(&(x, y), &(w, h))| crate::layout::Rect { x, y, w, h })
-        .collect();
-    let (total_w, total_h) = crate::arrange::extent(&rects);
-    geom.comp_w.store(total_w, Ordering::Relaxed);
-    geom.comp_h.store(total_h, Ordering::Relaxed);
-    geom.set_monitor_rects(rects);
-    let _ = host
-        .input_sender()
-        .send(crate::InputCmd::SetMonitors {
-            sizes,
-            positions: arranged.positions,
-            refresh_mhz: output.refresh_mhz(0),
-            refresh_per_monitor: (0..n_monitors).map(|i| output.refresh_mhz(i)).collect(),
-        });
-    if !heads.is_empty() {
-        let _ = host
-            .input_sender()
-            .send(crate::InputCmd::SetHeads { heads });
-    }
+    // nothing DRM-specific yet — see `comp_w`/`comp_h` above); now that real
+    // output detection is done, tell it where every monitor is. Runs again
+    // whenever the display plan changes (a mode switch, moved monitors).
+    let (total_w, total_h) = publish_layout(&*output, &host, &geom, &vcfg.displays);
     eprintln!("[veil-host] retargeting compositor: {n_monitors} monitor(s), virtual space {total_w}x{total_h}");
 
     // ── frame loop ────────────────────────────────────────────────────────────
@@ -469,6 +434,13 @@ pub fn run_cli() -> std::io::Result<()> {
             if let Err(e) = output.set_gamma(mon, ramp.as_deref()) {
                 eprintln!("[veil-host] gamma ramp for monitor {mon} failed: {e}");
             }
+        }
+
+        // A new `[display.*]` plan (config reload): switch modes, then say
+        // where everything is now.
+        if let Some(plan) = crate::output::take_display_plan() {
+            apply_mode_plan(&mut *output, &plan);
+            publish_layout(&*output, &host, &geom, &plan);
         }
 
         let cur_dpms = host.dpms_active().load(Ordering::Relaxed);
@@ -634,6 +606,69 @@ fn attach(socket: &str, argv: &[String]) -> std::io::Result<()> {
         child.id()
     );
     Ok(())
+}
+
+/// Work out where every monitor sits and tell everyone: the compositor
+/// (`SetMonitors`, `SetHeads`) and the input thread's cursor limits (`geom`).
+/// `displays` is the `[display."NAME"]` config (positions; modes are applied
+/// to the hardware before this runs). Returns the layout's bounding box.
+fn publish_layout(
+    output: &dyn crate::output::OutputBackend,
+    host: &Host,
+    geom: &InputGeometry,
+    displays: &std::collections::BTreeMap<String, veil_config::DisplayConfig>,
+) -> (u32, u32) {
+    let n = output.monitor_count();
+    let sizes: Vec<(u32, u32)> = (0..n).map(|i| output.get_size(i)).collect();
+    // Positions: `x`/`y` from config, anything unset automatic (the plain
+    // left-to-right row when nothing is configured).
+    let heads = output.heads();
+    let names: Vec<String> = heads.iter().map(|h| h.name.clone()).collect();
+    let arranged = crate::arrange::arrange(&names, &sizes, displays);
+    if let Some(w) = &arranged.warning {
+        eprintln!("[veil-host] {w}");
+    }
+    let rects: Vec<crate::layout::Rect> = arranged
+        .positions
+        .iter()
+        .zip(&sizes)
+        .map(|(&(x, y), &(w, h))| crate::layout::Rect { x, y, w, h })
+        .collect();
+    let (total_w, total_h) = crate::arrange::extent(&rects);
+    geom.comp_w.store(total_w, Ordering::Relaxed);
+    geom.comp_h.store(total_h, Ordering::Relaxed);
+    geom.set_monitor_rects(rects);
+    let _ = host.input_sender().send(crate::InputCmd::SetMonitors {
+        sizes,
+        positions: arranged.positions,
+        refresh_mhz: output.refresh_mhz(0),
+        refresh_per_monitor: (0..n).map(|i| output.refresh_mhz(i)).collect(),
+    });
+    if !heads.is_empty() {
+        let _ = host.input_sender().send(crate::InputCmd::SetHeads { heads });
+    }
+    (total_w, total_h)
+}
+
+/// Switch every head whose mode differs from `plan`. A failed switch leaves
+/// that head on the mode it had.
+fn apply_mode_plan(
+    output: &mut dyn crate::output::OutputBackend,
+    plan: &std::collections::BTreeMap<String, veil_config::DisplayConfig>,
+) {
+    let heads = output.heads();
+    let (changes, warnings) = crate::output::modes::mode_changes(&heads, plan);
+    for w in warnings {
+        eprintln!("[veil-host] {w}");
+    }
+    for (monitor, mode) in changes {
+        let m = &heads[monitor].modes[mode];
+        let what = format!("{} -> {}x{}@{:.2}Hz", heads[monitor].name, m.width, m.height, m.refresh_mhz as f64 / 1000.0);
+        match output.set_mode(monitor, mode) {
+            Ok(()) => eprintln!("[veil-host] display mode: {what}"),
+            Err(e) => eprintln!("[veil-host] display mode {what} failed: {e}"),
+        }
+    }
 }
 
 fn term_pixel_size() -> Option<(u32, u32)> {

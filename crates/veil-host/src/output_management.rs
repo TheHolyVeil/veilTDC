@@ -26,6 +26,33 @@ use wayland_server::{
 
 use crate::server::State;
 
+/// The `display.list` IPC reply: every output with its listed modes, the
+/// current and automatic ones (indices into `modes`), and its place in the layout.
+pub fn displays_json(heads: &[HeadInfo]) -> serde_json::Value {
+    let displays: Vec<_> = heads
+        .iter()
+        .map(|h| {
+            let (w, hh) = h.modes.get(h.current).map_or((0, 0), |m| (m.width, m.height));
+            serde_json::json!({
+                "name": h.name,
+                "width": w,
+                "height": hh,
+                "x": h.position.0,
+                "y": h.position.1,
+                "current": h.current,
+                "auto": h.auto,
+                "modes": h.modes.iter().map(|m| serde_json::json!({
+                    "width": m.width,
+                    "height": m.height,
+                    "refresh_mhz": m.refresh_mhz,
+                    "preferred": m.preferred,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    serde_json::json!({ "displays": displays })
+}
+
 /// Highest protocol version we implement (4 adds adaptive_sync, which we
 /// report as disabled).
 const VERSION: u32 = 4;
@@ -50,6 +77,9 @@ pub struct HeadInfo {
     pub modes: Vec<ModeInfo>,
     /// Index into `modes` of the mode currently scanned out.
     pub current: usize,
+    /// Index into `modes` of the automatic choice (preferred size at the
+    /// configured `refresh`): what a display with no `mode` setting runs.
+    pub auto: usize,
     /// Filled in by the compositor from `State.monitors[i].rect`.
     pub position: (i32, i32),
     /// Length of the CRTC's gamma LUT; 0 = no gamma control on this output.
@@ -144,6 +174,11 @@ impl OutputManagement {
     /// Replace the advertised head list. Creates the global on first
     /// non-empty call, removes it if the list goes empty, and re-announces
     /// to every bound client with a fresh serial.
+    /// What the backend last reported (positions filled in by the compositor).
+    pub fn heads(&self) -> &[HeadInfo] {
+        &self.heads
+    }
+
     pub fn set_heads(&mut self, dh: &DisplayHandle, heads: Vec<HeadInfo>) {
         if self.global.is_some() && heads == self.heads {
             return;
@@ -294,5 +329,40 @@ impl Dispatch<ZwlrOutputModeV1, (), State> for State {
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_list_reports_modes_current_auto_and_position() {
+        let head = HeadInfo {
+            name: "DP-1".into(),
+            description: "DP-1".into(),
+            make: String::new(),
+            model: String::new(),
+            phys_mm: (0, 0),
+            modes: vec![
+                ModeInfo { width: 2560, height: 1440, refresh_mhz: 144_000, preferred: true },
+                ModeInfo { width: 1920, height: 1080, refresh_mhz: 60_000, preferred: false },
+            ],
+            current: 1,
+            auto: 0,
+            position: (2560, 0),
+            gamma_size: 0,
+        };
+        let v = displays_json(&[head]);
+        let d = &v["displays"][0];
+        assert_eq!(d["name"], "DP-1");
+        // Size and place are the *current* mode's, not the preferred one's.
+        assert_eq!((d["width"].as_i64(), d["height"].as_i64()), (Some(1920), Some(1080)));
+        assert_eq!((d["x"].as_i64(), d["y"].as_i64()), (Some(2560), Some(0)));
+        assert_eq!((d["current"].as_u64(), d["auto"].as_u64()), (Some(1), Some(0)));
+        assert_eq!(d["modes"].as_array().map(Vec::len), Some(2));
+        assert_eq!(d["modes"][0]["refresh_mhz"], 144_000);
+        assert_eq!(d["modes"][0]["preferred"], true);
+        assert_eq!(displays_json(&[])["displays"].as_array().map(Vec::len), Some(0));
     }
 }

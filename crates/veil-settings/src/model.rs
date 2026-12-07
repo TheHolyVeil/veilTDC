@@ -38,6 +38,9 @@ pub enum TabKind {
     Wifi,
     /// Live audio control (wpctl / pactl).
     Audio,
+    /// Monitors: resolution, refresh rate and arrangement (`[display.*]`),
+    /// read from the compositor's `display.list`.
+    Displays,
 }
 
 pub struct TabDef {
@@ -79,6 +82,10 @@ pub fn tabs() -> Vec<TabDef> {
     // Launchers follow the Keybinds rows, since they are binds too.
     let at = result.iter().position(|t| t.name == "Keybinds").map_or(result.len(), |i| i + 1);
     result.insert(at, TabDef { name: "App launchers", kind: TabKind::Apps });
+
+    // Displays sit with the other hardware input settings.
+    let at = result.iter().position(|t| t.name == "Input").map_or(result.len(), |i| i + 1);
+    result.insert(at, TabDef { name: "Displays", kind: TabKind::Displays });
 
     // Append system tabs.
     result.push(TabDef { name: "WiFi", kind: TabKind::Wifi });

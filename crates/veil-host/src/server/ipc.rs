@@ -159,6 +159,9 @@ pub(super) fn ipc_command(
         }
         // Not in the doc's command list; handy for scripts and debugging.
         "palette.get" => Ok(Some(crate::palette::to_json(&state.palette))),
+        // Outputs, their listed modes and where they sit: what the settings
+        // app's Displays tab shows. Empty on the terminal backend.
+        "display.list" => Ok(Some(crate::output_management::displays_json(state.output_mgmt.heads()))),
         // Focused window's rectangle in global pixels (layout rects are
         // monitor-local, so add the monitor's origin). Used by
         // `veil shell screenshot window`.

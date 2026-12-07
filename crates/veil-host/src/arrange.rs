@@ -136,7 +136,7 @@ mod tests {
         n.iter().map(|s| s.to_string()).collect()
     }
     fn cfg(entries: &[(&str, Option<i32>, Option<i32>)]) -> BTreeMap<String, DisplayConfig> {
-        entries.iter().map(|&(n, x, y)| (n.to_string(), DisplayConfig { x, y })).collect()
+        entries.iter().map(|&(n, x, y)| (n.to_string(), DisplayConfig { x, y, mode: None })).collect()
     }
     fn r(x: i32, y: i32, w: u32, h: u32) -> Rect {
         Rect { x, y, w, h }

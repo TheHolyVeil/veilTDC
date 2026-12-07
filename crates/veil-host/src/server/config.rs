@@ -114,6 +114,14 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
         new_cfg.touchpad.tap_to_click,
         new_cfg.touchpad.pointer_speed,
     );
+    // Modes and positions are the output thread's business: hand it the plan
+    // only when it actually changed. Before the first reload we cannot tell
+    // what startup used, so an empty table then is taken to mean "unchanged".
+    let first_and_empty = state.display_cfg.is_none() && new_cfg.displays.is_empty();
+    if !first_and_empty && state.display_cfg.as_ref() != Some(&new_cfg.displays) {
+        crate::output::queue_display_plan(new_cfg.displays.clone());
+    }
+    state.display_cfg = Some(new_cfg.displays.clone());
     state.osd_cfg = new_cfg.osd;
     state.polkit_cfg = new_cfg.polkit;
     state.notify = new_cfg.notify;

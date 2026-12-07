@@ -20,9 +20,10 @@ use crate::system;
 mod apps_tab;
 mod audio;
 mod bar_tab;
+mod displays;
 mod wifi;
 #[allow(unused_imports)]
-use {apps_tab::*, audio::*, bar_tab::*, wifi::*};
+use {apps_tab::*, audio::*, bar_tab::*, displays::*, wifi::*};
 #[cfg(test)]
 mod tests;
 
@@ -233,6 +234,8 @@ pub struct SettingsApp {
     bar: BarState,
     /// App launchers tab state.
     apps: AppsState,
+    /// Displays tab state (lazy-loaded from the compositor).
+    displays: DisplaysState,
     /// Finished background work (Wi-Fi / audio commands), applied in `tick`.
     results: Receiver<system::Done>,
 }
@@ -273,6 +276,7 @@ impl SettingsApp {
             audio: AudioState::new(jobs),
             bar: BarState::new(),
             apps: AppsState { sel: 0, mode: AppsMode::List },
+            displays: DisplaysState::new(),
             results,
         }
     }
@@ -367,6 +371,10 @@ impl SettingsApp {
 
     /// Save anything still waiting (switching rows or tabs, closing).
     pub fn flush(&mut self) {
+        // Leaving (another tab, closing) with a mode nobody confirmed undoes it.
+        if self.displays.confirm.is_some() {
+            self.displays_revert();
+        }
         if let Some(p) = self.pending.take() {
             self.commit(p.def, Some(p.value));
         }
@@ -480,6 +488,7 @@ impl SettingsApp {
             TabKind::Audio if self.audio.needs_refresh() => {
                 self.audio.refresh();
             }
+            TabKind::Displays if !self.displays.loaded => self.displays_load(),
             _ => {}
         }
 
@@ -550,7 +559,9 @@ impl SettingsApp {
         let side_w = (200.0 * s).min(pw * 0.3);
         let pad = 8.0 * s;
 
-        let tab_h = 40.0 * s;
+        // Shrink the tabs rather than let the last ones run into the footer
+        // when there are more of them than the panel is tall.
+        let tab_h = (40.0 * s).min((ph - title_h - footer_h) / self.tabs.len().max(1) as f32).max(1.0);
         let tabs = (0..self.tabs.len())
             .map(|i| (i, (px + pad, py + title_h + i as f32 * tab_h, side_w - pad * 2.0, tab_h - 4.0 * s)))
             .collect();
@@ -642,6 +653,9 @@ impl SettingsApp {
             TabKind::Audio => {
                 self.draw_audio_tab(&mut pm, w, h);
             }
+            TabKind::Displays => {
+                self.draw_displays_tab(&mut pm, w, h);
+            }
         }
 
         // Footer.
@@ -657,6 +671,8 @@ impl SettingsApp {
                     _ => ("Enter/Space connect  R rescan  Esc close".to_string(), t.text_dim),
                 },
                 TabKind::Audio => ("Up/Down select  Left/Right volume  M mute  Tab section".to_string(), t.text_dim),
+                TabKind::Displays if self.displays.confirm.is_some() => ("Enter keep these settings   Esc undo them".to_string(), t.text_dim),
+                TabKind::Displays => ("Up/Down row  Left/Right change  Shift+arrows move  Enter apply  R reload".to_string(), t.text_dim),
                 TabKind::Apps => {
                     let hint = match self.apps.mode {
                         AppsMode::List => "Up/Down select  Enter edit command  K rekey  A add  Shift+Up/Down reorder  Del remove",
@@ -714,6 +730,7 @@ impl ModalApp for SettingsApp {
             TabKind::Audio => return self.audio_key(key),
             TabKind::BarLayout => return self.bar_key(key),
             TabKind::Apps => return self.apps_key(key),
+            TabKind::Displays => return self.displays_key(key),
             _ => {}
         }
 
@@ -769,6 +786,7 @@ impl ModalApp for SettingsApp {
             TabKind::Audio => return self.audio_pointer(ev, w, h),
             TabKind::BarLayout => return self.bar_pointer(ev, w, h),
             TabKind::Apps => return self.apps_pointer(ev, w, h),
+            TabKind::Displays => return self.displays_pointer(ev, w, h),
             _ => {}
         }
 
@@ -825,12 +843,16 @@ impl ModalApp for SettingsApp {
         });
         // Poll the worker while a system tab is open (10 Hz, nothing is redrawn unless it answered).
         let poll = matches!(self.tabs[self.tab].kind, TabKind::Wifi | TabKind::Audio).then_some(Duration::from_millis(100));
-        [pending, blink, poll].into_iter().flatten().min()
+        let displays = self.displays_next_tick(now);
+        [pending, blink, poll, displays].into_iter().flatten().min()
     }
 
     fn tick(&mut self, now: Instant) -> Flow {
         let mut redraw = Flow::Idle;
         if self.poll_system() {
+            redraw = Flow::Redraw;
+        }
+        if self.displays_tick(now) {
             redraw = Flow::Redraw;
         }
         if self.pending.as_ref().is_some_and(|p| now >= p.due) {

@@ -471,6 +471,7 @@ pub fn run(
         layer_outputs: vec![output.clone()],
         output_mgmt: Default::default(),
         gamma: Default::default(),
+        display_cfg: None,
         screencopy: crate::screencopy::Screencopy::new(&dh),
         foreign_toplevel: foreign_toplevel::ForeignToplevelState::new(&dh),
         ext_workspace: ext_workspace::ExtWorkspaceState::new(&dh),

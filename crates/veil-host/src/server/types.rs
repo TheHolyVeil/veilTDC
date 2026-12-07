@@ -374,6 +374,9 @@ pub struct State {
     pub shell_started: bool,
     /// wlr-output-management state (heads/modes snapshot + bound clients).
     pub(crate) output_mgmt: crate::output_management::OutputManagement,
+    /// The `[display.*]` plan last handed to the output thread (`None` until
+    /// the first config reload, which cannot tell what startup used).
+    pub(crate) display_cfg: Option<std::collections::BTreeMap<String, veil_config::DisplayConfig>>,
     /// `wlr-gamma-control`: which monitors can take a ramp and who holds each.
     pub(crate) gamma: gamma_control::GammaControlState,
     /// `wlr-screencopy` requests waiting on a frame (see `screencopy`).
