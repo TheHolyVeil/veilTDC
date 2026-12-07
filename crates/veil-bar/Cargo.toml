@@ -22,6 +22,7 @@ serde_json             = { workspace = true }
 libc                   = { workspace = true }
 zbus                   = { workspace = true }
 ureq                   = { workspace = true }
+rustls                 = { workspace = true }
 png                    = { workspace = true }
 futures-lite           = { workspace = true }
 

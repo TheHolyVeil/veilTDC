@@ -410,7 +410,12 @@ fn fit(src_w: f32, src_h: f32, px: u32) -> Option<Transform> {
 }
 
 fn draw_svg(data: &[u8], out: &mut Pixmap) -> Option<()> {
-    let tree = resvg::usvg::Tree::from_data(data, &resvg::usvg::Options::default()).ok()?;
+    let tree = resvg::usvg::Tree::from_data(
+        data,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .ok()?;
     let size = tree.size();
     let ts = fit(size.width(), size.height(), out.width())?;
     resvg::render(&tree, ts, &mut out.as_mut());

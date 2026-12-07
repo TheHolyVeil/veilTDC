@@ -64,8 +64,18 @@ pub fn request_url(s: &WeatherSettings) -> String {
 }
 
 fn fetch(url: &str) -> Option<Reading> {
+    // ureq is built without a default TLS provider (see the workspace
+    // Cargo.toml); hand it `ring` explicitly. rustls 0.23.48 deprecated this
+    // constructor (ring has no post-quantum key exchange); that is fine for an
+    // anonymous weather GET and avoids the aws-lc C/cmake build.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let tls = ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(provider))
+        .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
+        .tls_config(tls)
         .build()
         .into();
     let body = agent

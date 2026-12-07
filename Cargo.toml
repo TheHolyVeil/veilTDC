@@ -44,22 +44,25 @@ wayland-protocols     = { version = "0.32", features = ["server", "staging"] }
 wayland-server        = "0.31"
 wl-clipboard-rs       = "0.9.5"
 mimalloc              = "0.1.52"
-wgpu                  = { version = "30", default-features = false, features = ["vulkan", "wgsl"] }
+wgpu                  = { version = "31", default-features = false, features = ["vulkan", "wgsl"] }
 pollster              = "1"
 bytemuck              = { version = "1.25", features = ["derive"] }
 pam-client2           = "0.5"
 uzers                 = "0.12"
 thiserror             = "2"
-slint                 = { version = "1.18", default-features = false }
-slint-build           = "1.18"
+slint                 = { version = "1.19", default-features = false }
+slint-build           = "1.19"
 tempfile              = "3"
-zbus                  = "6.2"
-ureq                  = "3.5"
+zbus                  = "6.6"
+# ureq 3.6 made aws-lc-rs (C + cmake build) its default TLS provider. Stay on
+# `ring`; veil-bar hands ureq the provider explicitly.
+ureq                  = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls                = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 png                   = "0.18"
-futures-lite          = "2.6"
+futures-lite          = "2.7"
 tiny-skia             = "0.12"
 # SVG icons only: no text shaping, system fonts or embedded raster images.
-resvg                 = { version = "0.49", default-features = false }
+resvg                 = { version = "0.51", default-features = false }
 fontdue               = "0.9"
 smithay-client-toolkit = "0.21"
 wayland-client        = "0.31"

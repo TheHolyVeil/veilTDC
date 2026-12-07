@@ -5,7 +5,7 @@ edition     = "2021"
 description = "Native Polkit authentication agent for the Veil desktop shell"
 
 [dependencies]
-blocking = "1.6"
+blocking = "1.7"
 veil-ui            = { path = "../veil-ui" }
 veil-text          = { path = "../veil-text" }
 veil-palette       = { path = "../veil-palette" }

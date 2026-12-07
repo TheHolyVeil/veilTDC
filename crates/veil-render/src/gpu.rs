@@ -114,6 +114,7 @@ impl GpuEncoder {
                 label: None,
                 required_features: wgpu::Features::empty(),
                 required_limits: adapter.limits(),
+                default_queue: wgpu::QueueDescriptor::default(),
                 memory_hints: wgpu::MemoryHints::default(),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 trace: wgpu::Trace::Off,
@@ -468,6 +469,7 @@ fn ensure_res<'a>(
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let params = params_buf(device, src_w, src_h, cols as u32, rows as u32);
