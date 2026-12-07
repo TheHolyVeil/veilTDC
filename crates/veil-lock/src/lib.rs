@@ -14,7 +14,10 @@ use screen::LockScreen;
 
 /// Entry point for `veil shell lock`.
 pub fn run_lock() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).try_init().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .try_init()
+        .ok();
 
     // The hello is what tells the supervisor this component is up, so it comes
     // first, and the stream stays open for as long as we run.

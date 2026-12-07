@@ -56,7 +56,9 @@ impl LayerPolicy {
     ) -> (Layer, KeyboardInteractivity) {
         let layer = match requested_layer {
             Layer::Overlay if !trusted => {
-                tracing::warn!("Untrusted namespace '{namespace}' requested Overlay layer; downgrading to Top");
+                tracing::warn!(
+                    "Untrusted namespace '{namespace}' requested Overlay layer; downgrading to Top"
+                );
                 Layer::Top
             }
             other => other,
@@ -67,7 +69,9 @@ impl LayerPolicy {
                 tracing::warn!("Untrusted namespace '{namespace}' requested Exclusive keyboard; downgrading to OnDemand");
                 KeyboardInteractivity::OnDemand
             }
-            KeyboardInteractivity::Exclusive if matches!(layer, Layer::Background | Layer::Bottom) => {
+            KeyboardInteractivity::Exclusive
+                if matches!(layer, Layer::Background | Layer::Bottom) =>
+            {
                 KeyboardInteractivity::OnDemand
             }
             other => other,
@@ -172,13 +176,20 @@ impl LayerShellManager {
     }
 
     /// Compute usable non-exclusive work area for an output.
-    pub fn work_area_for_output(output: &Output, fallback_w: u32, fallback_h: u32) -> Rectangle<i32, Logical> {
+    pub fn work_area_for_output(
+        output: &Output,
+        fallback_w: u32,
+        fallback_h: u32,
+    ) -> Rectangle<i32, Logical> {
         let map = layer_map_for_output(output);
         let zone = map.non_exclusive_zone();
         if zone.size.w > 0 && zone.size.h > 0 {
             zone
         } else {
-            Rectangle::new(Point::from((0, 0)), Size::from((fallback_w as i32, fallback_h as i32)))
+            Rectangle::new(
+                Point::from((0, 0)),
+                Size::from((fallback_w as i32, fallback_h as i32)),
+            )
         }
     }
 
@@ -216,15 +227,25 @@ mod tests {
     use super::*;
 
     fn policy_with(ns: &[&str]) -> LayerPolicy {
-        LayerPolicy { trusted_namespaces: ns.iter().map(std::string::ToString::to_string).collect() }
+        LayerPolicy {
+            trusted_namespaces: ns.iter().map(std::string::ToString::to_string).collect(),
+        }
     }
 
     #[test]
     fn supervised_client_keeps_overlay_and_exclusive() {
         let p = LayerPolicy::default();
         let trusted = p.is_trusted("veil-launch", true);
-        let (layer, kbd) = p.sanitize(trusted, "veil-launch", Layer::Overlay, KeyboardInteractivity::Exclusive);
-        assert_eq!((layer, kbd), (Layer::Overlay, KeyboardInteractivity::Exclusive));
+        let (layer, kbd) = p.sanitize(
+            trusted,
+            "veil-launch",
+            Layer::Overlay,
+            KeyboardInteractivity::Exclusive,
+        );
+        assert_eq!(
+            (layer, kbd),
+            (Layer::Overlay, KeyboardInteractivity::Exclusive)
+        );
     }
 
     #[test]
@@ -234,7 +255,12 @@ mod tests {
         let p = LayerPolicy::default();
         let trusted = p.is_trusted("veil-launch", false);
         assert!(!trusted);
-        let (layer, kbd) = p.sanitize(trusted, "veil-launch", Layer::Overlay, KeyboardInteractivity::Exclusive);
+        let (layer, kbd) = p.sanitize(
+            trusted,
+            "veil-launch",
+            Layer::Overlay,
+            KeyboardInteractivity::Exclusive,
+        );
         assert_eq!((layer, kbd), (Layer::Top, KeyboardInteractivity::OnDemand));
     }
 
@@ -269,12 +295,26 @@ mod tests {
     #[test]
     fn fullscreen_layer_visibility_rules() {
         for layer in [Layer::Background, Layer::Bottom, Layer::Top, Layer::Overlay] {
-            assert!(LayerShellManager::is_layer_visible_with_fullscreen(layer, false));
+            assert!(LayerShellManager::is_layer_visible_with_fullscreen(
+                layer, false
+            ));
         }
-        assert!(!LayerShellManager::is_layer_visible_with_fullscreen(Layer::Background, true));
-        assert!(!LayerShellManager::is_layer_visible_with_fullscreen(Layer::Bottom, true));
-        assert!(!LayerShellManager::is_layer_visible_with_fullscreen(Layer::Top, true));
-        assert!(LayerShellManager::is_layer_visible_with_fullscreen(Layer::Overlay, true));
+        assert!(!LayerShellManager::is_layer_visible_with_fullscreen(
+            Layer::Background,
+            true
+        ));
+        assert!(!LayerShellManager::is_layer_visible_with_fullscreen(
+            Layer::Bottom,
+            true
+        ));
+        assert!(!LayerShellManager::is_layer_visible_with_fullscreen(
+            Layer::Top,
+            true
+        ));
+        assert!(LayerShellManager::is_layer_visible_with_fullscreen(
+            Layer::Overlay,
+            true
+        ));
     }
 
     #[test]
@@ -303,7 +343,10 @@ mod tests {
         let probe_at = t0 + GRAB_IDLE_PROBE;
         assert_eq!(w.tick(probe_at), GrabAction::Probe);
         w.probe_sent(7, probe_at);
-        assert_eq!(w.tick(probe_at + GRAB_PROBE_TIMEOUT - Duration::from_millis(1)), GrabAction::Idle);
+        assert_eq!(
+            w.tick(probe_at + GRAB_PROBE_TIMEOUT - Duration::from_millis(1)),
+            GrabAction::Idle
+        );
         let revoke_at = probe_at + GRAB_PROBE_TIMEOUT;
         assert_eq!(w.tick(revoke_at), GrabAction::Revoke);
         assert!(revoke_at.duration_since(t0) <= EXCLUSIVE_KEYBOARD_WATCHDOG);

@@ -47,7 +47,10 @@ impl GammaControlState {
     /// Creates the global on the first non-zero entry and removes it when
     /// none is left. A monitor whose size changed loses its controller.
     pub fn set_sizes(&mut self, dh: &DisplayHandle, sizes: Vec<u32>) {
-        let sizes: Vec<u32> = sizes.into_iter().map(|s| if s <= MAX_SIZE { s } else { 0 }).collect();
+        let sizes: Vec<u32> = sizes
+            .into_iter()
+            .map(|s| if s <= MAX_SIZE { s } else { 0 })
+            .collect();
         self.controllers.resize(sizes.len(), None);
         for (i, c) in self.controllers.iter_mut().enumerate() {
             if self.sizes.get(i) != Some(&sizes[i]) {
@@ -60,7 +63,8 @@ impl GammaControlState {
         let any = self.sizes.iter().any(|&s| s > 0);
         match (any, self.global.is_some()) {
             (true, false) => {
-                self.global = Some(dh.create_global::<State, ZwlrGammaControlManagerV1, ()>(VERSION, ()));
+                self.global =
+                    Some(dh.create_global::<State, ZwlrGammaControlManagerV1, ()>(VERSION, ()));
             }
             (false, true) => {
                 if let Some(g) = self.global.take() {
@@ -117,7 +121,11 @@ impl Dispatch<ZwlrGammaControlManagerV1, (), State> for State {
                 .and_then(|o| state.layer_outputs.iter().position(|x| *x == o));
             let gc = &mut state.gamma;
             let size = mon.and_then(|m| gc.sizes.get(m).copied()).unwrap_or(0);
-            let busy = mon.is_some_and(|m| gc.controllers.get(m).is_some_and(|c| c.as_ref().is_some_and(wayland_server::Resource::is_alive)));
+            let busy = mon.is_some_and(|m| {
+                gc.controllers
+                    .get(m)
+                    .is_some_and(|c| c.as_ref().is_some_and(wayland_server::Resource::is_alive))
+            });
             let ctl = data_init.init(id, mon.unwrap_or(usize::MAX));
             match mon {
                 Some(m) if size > 0 && !busy => {
@@ -146,7 +154,9 @@ impl Dispatch<ZwlrGammaControlV1, usize, State> for State {
             return;
         }
         if let zwlr_gamma_control_v1::Request::SetGamma { fd } = request {
-            if let Some(ramp) = read_ramp(fd, gc.sizes[mon]) { crate::output::queue_gamma(mon, Some(ramp)) } else {
+            if let Some(ramp) = read_ramp(fd, gc.sizes[mon]) {
+                crate::output::queue_gamma(mon, Some(ramp));
+            } else {
                 // The protocol's answer to a bad table: the controller is dead.
                 gc.controllers[mon] = None;
                 ctl.failed();
@@ -155,7 +165,12 @@ impl Dispatch<ZwlrGammaControlV1, usize, State> for State {
         }
     }
 
-    fn destroyed(state: &mut State, _client: wayland_server::backend::ClientId, ctl: &ZwlrGammaControlV1, &mon: &usize) {
+    fn destroyed(
+        state: &mut State,
+        _client: wayland_server::backend::ClientId,
+        ctl: &ZwlrGammaControlV1,
+        &mon: &usize,
+    ) {
         let gc = &mut state.gamma;
         if gc.controllers.get(mon).and_then(|c| c.as_ref()) == Some(ctl) {
             gc.controllers[mon] = None;
@@ -177,8 +192,18 @@ mod tests {
     }
 
     fn tempfile_in_tmp() -> std::fs::File {
-        let p = std::env::temp_dir().join(format!("veil-gamma-test-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&p).unwrap();
+        let p = std::env::temp_dir().join(format!(
+            "veil-gamma-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&p)
+            .unwrap();
         let _ = std::fs::remove_file(&p);
         f
     }

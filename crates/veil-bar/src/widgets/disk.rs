@@ -20,7 +20,10 @@ impl DiskWidget {
         // `statvfs` on a mount that went away (a dead NFS share) can block
         // for a long time, so it never runs on the render thread.
         let poll = Poller::every("disk", Duration::from_secs(60), move || statvfs_gb(&mount));
-        Self { poll, seen: Seen::default() }
+        Self {
+            poll,
+            seen: Seen::default(),
+        }
     }
 }
 
@@ -99,6 +102,9 @@ mod tests {
     fn formatting_and_percentage() {
         assert_eq!(format_usage(120.4, 500.0), "󰋊 120/500G");
         assert_eq!(usage_pct(250.0, 500.0), 50.0);
-        assert!(usage_pct(1.0, 0.0).is_finite(), "an empty total does not divide by zero");
+        assert!(
+            usage_pct(1.0, 0.0).is_finite(),
+            "an empty total does not divide by zero"
+        );
     }
 }

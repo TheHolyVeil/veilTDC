@@ -28,7 +28,11 @@ impl LineEdit {
     /// become spaces, and the total length is capped.
     pub fn insert(&mut self, s: &str) {
         for c in s.chars() {
-            let c = if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c };
+            let c = if matches!(c, '\n' | '\r' | '\t') {
+                ' '
+            } else {
+                c
+            };
             if c.is_control() || self.text.len() + c.len_utf8() > MAX_BYTES {
                 continue;
             }
@@ -38,24 +42,32 @@ impl LineEdit {
     }
 
     pub fn backspace(&mut self) -> bool {
-        let Some(prev) = self.prev_boundary(self.cursor) else { return false };
+        let Some(prev) = self.prev_boundary(self.cursor) else {
+            return false;
+        };
         self.text.drain(prev..self.cursor);
         self.cursor = prev;
         true
     }
 
     pub fn delete(&mut self) -> bool {
-        let Some(next) = self.next_boundary(self.cursor) else { return false };
+        let Some(next) = self.next_boundary(self.cursor) else {
+            return false;
+        };
         self.text.drain(self.cursor..next);
         true
     }
 
     pub fn left(&mut self) -> bool {
-        self.prev_boundary(self.cursor).map(|p| self.cursor = p).is_some()
+        self.prev_boundary(self.cursor)
+            .map(|p| self.cursor = p)
+            .is_some()
     }
 
     pub fn right(&mut self) -> bool {
-        self.next_boundary(self.cursor).map(|p| self.cursor = p).is_some()
+        self.next_boundary(self.cursor)
+            .map(|p| self.cursor = p)
+            .is_some()
     }
 
     pub fn home(&mut self) -> bool {
@@ -75,7 +87,10 @@ impl LineEdit {
     /// End of the word after the cursor (Ctrl+Right).
     pub fn word_right(&mut self) -> bool {
         let rest = &self.text[self.cursor..];
-        let skipped = rest.len() - rest.trim_start_matches(|c: char| !c.is_alphanumeric()).len();
+        let skipped = rest.len()
+            - rest
+                .trim_start_matches(|c: char| !c.is_alphanumeric())
+                .len();
         let rest = &rest[skipped..];
         let word = rest.len() - rest.trim_start_matches(char::is_alphanumeric).len();
         let to = self.cursor + skipped + word;
@@ -114,7 +129,10 @@ impl LineEdit {
     }
 
     fn next_boundary(&self, from: usize) -> Option<usize> {
-        self.text[from..].chars().next().map(|c| from + c.len_utf8())
+        self.text[from..]
+            .chars()
+            .next()
+            .map(|c| from + c.len_utf8())
     }
 
     fn word_start_before(&self, from: usize) -> usize {
@@ -250,7 +268,11 @@ mod set_tests {
         assert_eq!(e.text(), "héllo");
         assert_eq!(e.cursor(), e.text().len());
         e.set("a\nb");
-        assert_eq!(e.text(), "a b", "typed rules apply: a newline becomes a space");
+        assert_eq!(
+            e.text(),
+            "a b",
+            "typed rules apply: a newline becomes a space"
+        );
         e.set("");
         assert!(e.is_empty() && e.cursor() == 0);
     }

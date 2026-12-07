@@ -20,7 +20,9 @@ impl Waker {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: `fd` is valid, open and not owned by anything else.
-        Ok(Waker { fd: unsafe { OwnedFd::from_raw_fd(fd) } })
+        Ok(Waker {
+            fd: unsafe { OwnedFd::from_raw_fd(fd) },
+        })
     }
 
     /// Make the fd readable. Never blocks and never fails the caller: if the
@@ -46,7 +48,14 @@ impl Waker {
 /// `poll(2)` the given fds for readability. Returns, per fd, whether it is
 /// readable. `timeout` of `None` waits forever. Interrupted calls report nothing readable.
 pub fn poll_readable(fds: &[RawFd], timeout: Option<std::time::Duration>) -> Vec<bool> {
-    let mut set: Vec<libc::pollfd> = fds.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+    let mut set: Vec<libc::pollfd> = fds
+        .iter()
+        .map(|&fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
     let ms = match timeout {
         None => -1,
         // round up so a 100 µs deadline does not become a busy-spinning 0
@@ -83,7 +92,11 @@ mod tests {
             w.wake();
         }
         w.drain();
-        assert_eq!(poll_readable(&[w.fd()], Some(Duration::ZERO)), vec![false], "one drain clears them all");
+        assert_eq!(
+            poll_readable(&[w.fd()], Some(Duration::ZERO)),
+            vec![false],
+            "one drain clears them all"
+        );
     }
 
     #[test]
@@ -95,8 +108,15 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
             w2.wake();
         });
-        assert_eq!(poll_readable(&[w.fd()], Some(Duration::from_secs(5))), vec![true]);
-        assert!(t.elapsed() < Duration::from_secs(1), "took {:?}", t.elapsed());
+        assert_eq!(
+            poll_readable(&[w.fd()], Some(Duration::from_secs(5))),
+            vec![true]
+        );
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "took {:?}",
+            t.elapsed()
+        );
         h.join().unwrap();
     }
 
@@ -104,10 +124,16 @@ mod tests {
     fn timeout_elapses_without_a_wake_and_reports_which_fd_is_ready() {
         let (a, b) = (Waker::new().unwrap(), Waker::new().unwrap());
         let t = Instant::now();
-        assert_eq!(poll_readable(&[a.fd(), b.fd()], Some(Duration::from_millis(40))), vec![false, false]);
+        assert_eq!(
+            poll_readable(&[a.fd(), b.fd()], Some(Duration::from_millis(40))),
+            vec![false, false]
+        );
         assert!(t.elapsed() >= Duration::from_millis(35));
         b.wake();
-        assert_eq!(poll_readable(&[a.fd(), b.fd()], Some(Duration::ZERO)), vec![false, true]);
+        assert_eq!(
+            poll_readable(&[a.fd(), b.fd()], Some(Duration::ZERO)),
+            vec![false, true]
+        );
     }
 
     #[test]
@@ -115,6 +141,10 @@ mod tests {
         let w = Waker::new().unwrap();
         let t = Instant::now();
         poll_readable(&[w.fd()], Some(Duration::from_micros(300)));
-        assert!(t.elapsed() >= Duration::from_micros(500), "returned after {:?}", t.elapsed());
+        assert!(
+            t.elapsed() >= Duration::from_micros(500),
+            "returned after {:?}",
+            t.elapsed()
+        );
     }
 }

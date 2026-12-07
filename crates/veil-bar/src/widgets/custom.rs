@@ -31,7 +31,11 @@ impl CustomWidget {
         let poll = Poller::every(&format!("custom-{name}"), interval, move || {
             run_shell(&command, timeout).and_then(|out| first_line(&out))
         });
-        Self { name: format!("custom:{name}"), poll, seen: Seen::default() }
+        Self {
+            name: format!("custom:{name}"),
+            poll,
+            seen: Seen::default(),
+        }
     }
 }
 
@@ -79,7 +83,10 @@ mod tests {
 
     #[test]
     fn takes_the_first_non_empty_line() {
-        assert_eq!(first_line("\n\n  up 3 hours \nsecond\n").as_deref(), Some("up 3 hours"));
+        assert_eq!(
+            first_line("\n\n  up 3 hours \nsecond\n").as_deref(),
+            Some("up 3 hours")
+        );
         assert_eq!(first_line("   \n\n"), None);
         assert_eq!(first_line(""), None);
     }

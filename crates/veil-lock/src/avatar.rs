@@ -36,12 +36,23 @@ async fn accounts_icon_async(user: &str) -> Option<PathBuf> {
     use zbus::{Connection, OwnedObjectPath, Proxy};
 
     let bus = Connection::system().await.ok()?;
-    let accounts =
-        Proxy::new(&bus, "org.freedesktop.Accounts", "/org/freedesktop/Accounts", "org.freedesktop.Accounts")
-            .await
-            .ok()?;
+    let accounts = Proxy::new(
+        &bus,
+        "org.freedesktop.Accounts",
+        "/org/freedesktop/Accounts",
+        "org.freedesktop.Accounts",
+    )
+    .await
+    .ok()?;
     let path: OwnedObjectPath = accounts.call("FindUserByName", &(user,)).await.ok()?;
-    let account = Proxy::new(&bus, "org.freedesktop.Accounts", path, "org.freedesktop.Accounts.User").await.ok()?;
+    let account = Proxy::new(
+        &bus,
+        "org.freedesktop.Accounts",
+        path,
+        "org.freedesktop.Accounts.User",
+    )
+    .await
+    .ok()?;
     let file: String = account.get_property("IconFile").await.ok()?;
     // An unset icon is the empty string.
     (!file.is_empty()).then(|| PathBuf::from(file))
@@ -79,11 +90,16 @@ pub fn decode(path: &Path) -> Option<Pixmap> {
         return None;
     }
     // A malformed picture must not take the lock screen down with it.
-    std::panic::catch_unwind(|| decode_inner(path)).ok().flatten()
+    std::panic::catch_unwind(|| decode_inner(path))
+        .ok()
+        .flatten()
 }
 
 fn decode_inner(path: &Path) -> Option<Pixmap> {
-    let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let mut reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
     limits.max_image_height = Some(16_384);
@@ -116,7 +132,8 @@ mod tests {
     use image::{Rgba, RgbaImage};
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("veil-lock-avatar-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("veil-lock-avatar-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -140,7 +157,13 @@ mod tests {
     #[test]
     fn the_fallbacks_are_the_traditional_home_files_in_order() {
         let f = fallbacks(Path::new("/home/u"));
-        assert_eq!(f, vec![PathBuf::from("/home/u/.face"), PathBuf::from("/home/u/.face.icon")]);
+        assert_eq!(
+            f,
+            vec![
+                PathBuf::from("/home/u/.face"),
+                PathBuf::from("/home/u/.face.icon")
+            ]
+        );
     }
 
     #[test]
@@ -177,7 +200,10 @@ mod tests {
         let pm = decode(&p).expect("decodes");
         let px = pm.pixel(10, 10).unwrap();
         assert!(px.alpha() >= 127 && px.alpha() <= 129);
-        assert!(px.red() <= px.alpha(), "premultiplied colour can never exceed alpha");
+        assert!(
+            px.red() <= px.alpha(),
+            "premultiplied colour can never exceed alpha"
+        );
     }
 
     #[test]
@@ -199,7 +225,9 @@ mod tests {
         // `~/.face` has no extension.
         let dir = scratch("noext");
         let p = dir.join(".face");
-        RgbaImage::from_pixel(32, 32, Rgba([1, 2, 3, 255])).save_with_format(&p, image::ImageFormat::Png).unwrap();
+        RgbaImage::from_pixel(32, 32, Rgba([1, 2, 3, 255]))
+            .save_with_format(&p, image::ImageFormat::Png)
+            .unwrap();
         assert!(decode(&p).is_some());
     }
 }

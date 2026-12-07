@@ -77,7 +77,8 @@ pub(super) fn matching_chord(
 ) -> Option<veil_config::ChordAction> {
     use smithay::input::keyboard::xkb;
     binds.chords.iter().find_map(|(c, action)| {
-        if c.ctrl != mods.ctrl || c.alt != mods.alt || c.shift != mods.shift || c.logo != mods.logo {
+        if c.ctrl != mods.ctrl || c.alt != mods.alt || c.shift != mods.shift || c.logo != mods.logo
+        {
             return None;
         }
         let want = xkb::keysym_from_name(&c.key, xkb::KEYSYM_CASE_INSENSITIVE).raw();
@@ -90,7 +91,8 @@ pub(super) fn run_chord(state: &mut State, action: veil_config::ChordAction) {
         veil_config::ChordAction::Screenshot(kind) => {
             // The component is this same binary; use its own path so the key
             // works without `veil` being on PATH.
-            let exe = std::env::current_exe().map_or_else(|_| "veil".into(), |p| p.display().to_string());
+            let exe =
+                std::env::current_exe().map_or_else(|_| "veil".into(), |p| p.display().to_string());
             let exec = format!("{} shell screenshot {}", sh_quote(&exe), kind.as_str());
             spawn_command(&state.socket_name, &exec);
         }
@@ -205,8 +207,9 @@ pub(super) fn dispatch_action(state: &mut State, action: veil_config::Action) {
                 // the chooser shows "NO WALLPAPERS FOUND".
                 let files = state.wallpaper.files().to_vec();
                 let current = state.wallpaper.current_idx();
-                state.wallpaper_chooser =
-                    Some(crate::wallpaper_chooser::WallpaperChooser::new(files, current));
+                state.wallpaper_chooser = Some(crate::wallpaper_chooser::WallpaperChooser::new(
+                    files, current,
+                ));
             }
             mark_dirty_full(state);
             // Skip the relayout/refocus at the end — this doesn't touch windows.
@@ -226,10 +229,7 @@ pub(super) fn dispatch_action(state: &mut State, action: veil_config::Action) {
                 // can slide out (the layout is recomputed for the new one
                 // below). A fullscreen window is not slid: it switches at once.
                 let slide_from = if state.monitors[idx].fullscreen.is_none() {
-                    Some((
-                        state.monitors[idx].layout_rects.clone(),
-                        cur_layout.focused,
-                    ))
+                    Some((state.monitors[idx].layout_rects.clone(), cur_layout.focused))
                 } else {
                     None
                 };
@@ -337,7 +337,11 @@ pub(super) fn dispatch_action(state: &mut State, action: veil_config::Action) {
 /// decodes to a printable Unicode codepoint is appended to the query as
 /// typed (shift-aware, NOT lowercased — unlike `keysym_char`, since command
 /// text is case-sensitive).
-pub(super) fn handle_launcher_key(state: &mut State, mods: &ModifiersState, keysym: KeysymHandle<'_>) {
+pub(super) fn handle_launcher_key(
+    state: &mut State,
+    mods: &ModifiersState,
+    keysym: KeysymHandle<'_>,
+) {
     let sym = keysym.modified_sym().raw();
 
     // <mod_key>+D closes the launcher too — same chord opens and closes it.
@@ -462,7 +466,11 @@ pub(super) fn launch_selected(state: &mut State) {
 /// Per-keystroke handling while the power menu modal is open. Up/Down move
 /// the selection, Enter executes it, Escape cancels — same shape as
 /// `handle_launcher_key` minus the query text (nothing to type here).
-pub(super) fn handle_power_menu_key(state: &mut State, mods: &ModifiersState, keysym: KeysymHandle<'_>) {
+pub(super) fn handle_power_menu_key(
+    state: &mut State,
+    mods: &ModifiersState,
+    keysym: KeysymHandle<'_>,
+) {
     let sym = keysym.modified_sym().raw();
 
     // <mod_key>+P closes the menu too — same chord opens and closes it.
@@ -618,4 +626,3 @@ pub(super) fn handle_wallpaper_chooser_key(
     }
     mark_dirty_full(state);
 }
-

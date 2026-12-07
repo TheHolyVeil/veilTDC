@@ -212,6 +212,9 @@ pub(super) fn parse_keybinds(root: &Table) -> Keybinds {
         }
     }
 
-    Keybinds { mod_key, binds, chords: Vec::new() }
+    Keybinds {
+        mod_key,
+        binds,
+        chords: Vec::new(),
+    }
 }
-

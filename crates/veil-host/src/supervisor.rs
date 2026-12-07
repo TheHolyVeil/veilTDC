@@ -23,10 +23,20 @@ pub enum ComponentKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SupervisorState {
     Disabled,
-    Starting { spawned_at: Instant },
-    Running { started_at: Instant, last_pong: Instant },
-    Backoff { attempt: u32, until: Instant },
-    Failed { reason: String },
+    Starting {
+        spawned_at: Instant,
+    },
+    Running {
+        started_at: Instant,
+        last_pong: Instant,
+    },
+    Backoff {
+        attempt: u32,
+        until: Instant,
+    },
+    Failed {
+        reason: String,
+    },
     Stopped,
 }
 
@@ -177,10 +187,8 @@ impl Supervisor {
     }
 
     pub fn register(&mut self, name: &str, kind: ComponentKind, enabled: bool) {
-        self.components.insert(
-            name.to_string(),
-            ComponentRecord::new(name, kind, enabled),
-        );
+        self.components
+            .insert(name.to_string(), ComponentRecord::new(name, kind, enabled));
     }
 
     pub fn get(&self, name: &str) -> Option<&ComponentRecord> {
@@ -216,7 +224,10 @@ impl Supervisor {
 
         if record.crash_history.len() >= Self::MAX_CRASHES {
             record.state = SupervisorState::Failed {
-                reason: format!("Crash loop: {} crashes in under 60 seconds", record.crash_history.len()),
+                reason: format!(
+                    "Crash loop: {} crashes in under 60 seconds",
+                    record.crash_history.len()
+                ),
             };
         } else {
             let attempt = (record.crash_history.len() as u32).saturating_sub(1);
@@ -240,7 +251,10 @@ impl Supervisor {
     /// Component replied with pong or IPC activity.
     pub fn on_pong(&mut self, name: &str, now: Instant) {
         if let Some(record) = self.components.get_mut(name) {
-            if let SupervisorState::Running { ref mut last_pong, .. } = record.state {
+            if let SupervisorState::Running {
+                ref mut last_pong, ..
+            } = record.state
+            {
                 *last_pong = now;
             }
         }
@@ -248,11 +262,17 @@ impl Supervisor {
 
     /// Request to launch an on-demand component, or restart a persistent one.
     pub fn start_component(&mut self, name: &str, now: Instant) -> Result<(), String> {
-        let exe = self.exe_path.clone().ok_or("No executable path known for veil")?;
+        let exe = self
+            .exe_path
+            .clone()
+            .ok_or("No executable path known for veil")?;
         let wayland_display = self.wayland_display.clone();
         let ipc_socket = self.ipc_socket.clone();
 
-        let record = self.components.get_mut(name).ok_or_else(|| format!("Unknown component: {name}"))?;
+        let record = self
+            .components
+            .get_mut(name)
+            .ok_or_else(|| format!("Unknown component: {name}"))?;
         if record.state == SupervisorState::Disabled {
             return Err(format!("Component {name} is disabled in configuration"));
         }
@@ -314,7 +334,10 @@ impl Supervisor {
     /// Returns `Ok(true)` if started, `Ok(false)` if stopped.
     pub fn toggle_component(&mut self, name: &str, now: Instant) -> Result<bool, String> {
         let is_running = self.components.get(name).is_some_and(|r| {
-            matches!(r.state, SupervisorState::Running { .. } | SupervisorState::Starting { .. })
+            matches!(
+                r.state,
+                SupervisorState::Running { .. } | SupervisorState::Starting { .. }
+            )
         });
         if is_running {
             self.stop_component(name)?;
@@ -389,14 +412,21 @@ impl Supervisor {
                         Self::handle_crash(record, now);
                     }
                 }
-                SupervisorState::Running { started_at, last_pong } => {
+                SupervisorState::Running {
+                    started_at,
+                    last_pong,
+                } => {
                     // Reset crash history after 5 minutes of stability
-                    if now.saturating_duration_since(started_at) > Self::STABILITY_RESET && !record.crash_history.is_empty() {
+                    if now.saturating_duration_since(started_at) > Self::STABILITY_RESET
+                        && !record.crash_history.is_empty()
+                    {
                         record.crash_history.clear();
                     }
 
                     // Watchdog: check pong for persistent components
-                    if record.kind == ComponentKind::Persistent && now.saturating_duration_since(last_pong) > Self::PONG_TIMEOUT {
+                    if record.kind == ComponentKind::Persistent
+                        && now.saturating_duration_since(last_pong) > Self::PONG_TIMEOUT
+                    {
                         if let Some(mut child) = record.child.take() {
                             kill_group(&mut child);
                         }
@@ -441,7 +471,10 @@ mod tests {
         assert_eq!(Supervisor::backoff_duration(1), Duration::from_millis(1000));
         assert_eq!(Supervisor::backoff_duration(2), Duration::from_millis(2000));
         assert_eq!(Supervisor::backoff_duration(3), Duration::from_millis(4000));
-        assert_eq!(Supervisor::backoff_duration(6), Duration::from_millis(30000)); // Capped at 30s
+        assert_eq!(
+            Supervisor::backoff_duration(6),
+            Duration::from_millis(30000)
+        ); // Capped at 30s
     }
 
     #[test]
@@ -494,7 +527,10 @@ mod tests {
         rec.state = SupervisorState::Starting { spawned_at: t0 };
 
         sup.on_hello("bar", t0 + Duration::from_secs(1));
-        assert!(matches!(sup.get("bar").unwrap().state, SupervisorState::Running { .. }));
+        assert!(matches!(
+            sup.get("bar").unwrap().state,
+            SupervisorState::Running { .. }
+        ));
     }
 
     #[test]
@@ -507,7 +543,10 @@ mod tests {
         // 6 seconds later (> 5s limit)
         let t_timeout = t0 + Duration::from_secs(6);
         sup.tick(t_timeout);
-        assert!(matches!(sup.get("bar").unwrap().state, SupervisorState::Backoff { .. }));
+        assert!(matches!(
+            sup.get("bar").unwrap().state,
+            SupervisorState::Backoff { .. }
+        ));
     }
 
     /// A fake `veil` that ignores its args, forks a grandchild and sleeps.
@@ -523,7 +562,10 @@ mod tests {
         let script = dir.join("fake-veil");
         std::fs::write(
             &script,
-            format!("#!/bin/sh\nsleep 300 &\necho $! > {}\nwait\n", grandchild.display()),
+            format!(
+                "#!/bin/sh\nsleep 300 &\necho $! > {}\nwait\n",
+                grandchild.display()
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -536,8 +578,13 @@ mod tests {
         if unsafe { libc::kill(pid, 0) } != 0 {
             return false;
         }
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+            !s.rsplit(')')
+                .next()
+                .unwrap_or("")
+                .trim_start()
+                .starts_with('Z')
+        })
     }
 
     #[test]
@@ -550,20 +597,30 @@ mod tests {
         let pid = sup.get("bar").unwrap().pid.unwrap();
         assert!(sup.is_supervised_pid(pid));
         sup.on_hello("bar", t0);
-        assert!(matches!(sup.get("bar").unwrap().state, SupervisorState::Running { .. }));
+        assert!(matches!(
+            sup.get("bar").unwrap().state,
+            SupervisorState::Running { .. }
+        ));
 
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
         // Let the kernel deliver it, then tick: exit is noticed, backoff starts.
         std::thread::sleep(Duration::from_millis(150));
         assert!(sup.tick(t0).is_empty());
-        assert!(matches!(sup.get("bar").unwrap().state, SupervisorState::Backoff { .. }));
-        assert!(!sup.is_supervised_pid(pid), "a dead child is no longer trusted");
+        assert!(matches!(
+            sup.get("bar").unwrap().state,
+            SupervisorState::Backoff { .. }
+        ));
+        assert!(
+            !sup.is_supervised_pid(pid),
+            "a dead child is no longer trusted"
+        );
 
         // Before the 0.5 s backoff ends: nothing. After: the supervisor asks for a start.
         assert!(sup.tick(t0 + Duration::from_millis(400)).is_empty());
         let to_start = sup.tick(t0 + Duration::from_millis(600));
         assert_eq!(to_start, vec!["bar".to_string()]);
-        sup.start_component("bar", t0 + Duration::from_millis(600)).unwrap();
+        sup.start_component("bar", t0 + Duration::from_millis(600))
+            .unwrap();
         let new_pid = sup.get("bar").unwrap().pid.unwrap();
         assert_ne!(pid, new_pid);
     }
@@ -630,7 +687,10 @@ mod tests {
         // Toggle on
         let started = sup.toggle_component("power", t0).unwrap();
         assert!(started);
-        assert!(matches!(sup.get("power").unwrap().state, SupervisorState::Starting { .. }));
+        assert!(matches!(
+            sup.get("power").unwrap().state,
+            SupervisorState::Starting { .. }
+        ));
         let pid = sup.get("power").unwrap().pid.unwrap() as i32;
         assert!(alive(pid));
 

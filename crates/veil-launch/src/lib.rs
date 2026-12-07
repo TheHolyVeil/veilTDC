@@ -26,17 +26,31 @@ use history::History;
 
 /// Entry point for `veil shell launch`.
 pub fn run_launch() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).try_init().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .try_init()
+        .ok();
 
     let link = veil_ui::link::connect("launch");
     let apps = desktop::scan(&desktop::ScanEnv::from_env());
     let history = History::default_path().map_or_else(History::in_memory, |p| History::load(&p));
 
     let mut stream = link.stream;
-    let mut app = LauncherApp::new(apps, history, link.tokens, link.font.as_ref(), Box::new(move |run| execute(&mut stream, run)));
+    let mut app = LauncherApp::new(
+        apps,
+        history,
+        link.tokens,
+        link.font.as_ref(),
+        Box::new(move |run| execute(&mut stream, run)),
+    );
     app.set_icons(icons::IconCache::new(icons::IconEnv::from_env()));
     app.prewarm();
-    veil_ui::modal::run(Box::new(app), veil_ui::modal::Options { namespace: "veil-launch" })
+    veil_ui::modal::run(
+        Box::new(app),
+        veil_ui::modal::Options {
+            namespace: "veil-launch",
+        },
+    )
 }
 
 /// Carry out a chosen row. Commands go through the compositor, which sets the
@@ -50,11 +64,24 @@ fn execute(stream: &mut Option<UnixStream>, run: Run) {
                     return;
                 }
             }
-            let _ = Command::new("sh").arg("-c").arg(exec).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
+            let _ = Command::new("sh")
+                .arg("-c")
+                .arg(exec)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn();
         }
         Run::Copy(text) => {
             // wl-copy keeps serving the selection from its own background process.
-            let _ = Command::new("wl-copy").arg("--").arg(text).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            let _ = Command::new("wl-copy")
+                .arg("--")
+                .arg(text)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
         }
     }
 }

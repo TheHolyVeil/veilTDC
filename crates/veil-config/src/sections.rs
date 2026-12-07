@@ -79,7 +79,12 @@ impl Default for BarConfig {
             height: 36,
             left: vec!["workspaces".into(), "window_title".into()],
             center: vec!["clock".into()],
-            right: vec!["cpu".into(), "memory".into(), "battery".into(), "audio".into()],
+            right: vec![
+                "cpu".into(),
+                "memory".into(),
+                "battery".into(),
+                "audio".into(),
+            ],
             clock_format: "%a %b %d  %H:%M".into(),
             disk_mount: "/".into(),
             weather: None,
@@ -102,7 +107,10 @@ pub struct WindowsConfig {
 
 impl Default for WindowsConfig {
     fn default() -> Self {
-        Self { float: Vec::new(), float_defaults: true }
+        Self {
+            float: Vec::new(),
+            float_defaults: true,
+        }
     }
 }
 
@@ -125,7 +133,12 @@ pub struct NotifyConfig {
 
 impl Default for NotifyConfig {
     fn default() -> Self {
-        Self { shell: true, timeout_ms: 5000, max_visible: 5, dnd_critical: true }
+        Self {
+            shell: true,
+            timeout_ms: 5000,
+            max_visible: 5,
+            dnd_critical: true,
+        }
     }
 }
 
@@ -183,7 +196,12 @@ pub struct BlurConfig {
 
 impl Default for BlurConfig {
     fn default() -> Self {
-        Self { enabled: true, radius: 8, windows: true, namespaces: Default::default() }
+        Self {
+            enabled: true,
+            radius: 8,
+            windows: true,
+            namespaces: Default::default(),
+        }
     }
 }
 
@@ -439,7 +457,15 @@ impl ModeSpec {
     pub fn parse(s: &str) -> Option<Self> {
         let s = s.trim();
         let (size, hz) = match s.split_once('@') {
-            Some((size, hz)) => (size, Some(hz.trim().parse::<u32>().ok().filter(|h| (1..=1000).contains(h))?)),
+            Some((size, hz)) => (
+                size,
+                Some(
+                    hz.trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|h| (1..=1000).contains(h))?,
+                ),
+            ),
             None => (s, None),
         };
         let (w, h) = size.split_once(['x', 'X'])?;
@@ -463,7 +489,12 @@ impl std::fmt::Display for ModeSpec {
 
 impl Default for TouchpadConfig {
     fn default() -> Self {
-        Self { dwt: true, dwt_timeout_ms: 500, natural_scroll: true, tap_to_click: true, pointer_speed: 100 }
+        Self {
+            dwt: true,
+            dwt_timeout_ms: 500,
+            natural_scroll: true,
+            tap_to_click: true,
+            pointer_speed: 100,
+        }
     }
 }
-

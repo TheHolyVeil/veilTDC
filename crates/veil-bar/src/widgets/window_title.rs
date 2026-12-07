@@ -51,7 +51,15 @@ impl Widget for WindowTitleWidget {
 
         let ellipsized = text.ellipsize(&self.title, Role::UI, m.font, m.px(self.max_width));
         let ty = y + (h - m.font) / 2.0;
-        let drawn = text.draw(pixmap, &ellipsized, x + m.pad, ty, Role::UI, m.font, theme.text);
+        let drawn = text.draw(
+            pixmap,
+            &ellipsized,
+            x + m.pad,
+            ty,
+            Role::UI,
+            m.font,
+            theme.text,
+        );
         drawn + m.pad * 2.0
     }
 

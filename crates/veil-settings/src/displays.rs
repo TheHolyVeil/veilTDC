@@ -27,7 +27,11 @@ impl Mode {
     }
 
     pub fn spec(&self) -> ModeSpec {
-        ModeSpec { width: self.width, height: self.height, hz: Some(self.hz()) }
+        ModeSpec {
+            width: self.width,
+            height: self.height,
+            hz: Some(self.hz()),
+        }
     }
 }
 
@@ -47,11 +51,16 @@ pub struct Output {
 
 /// Read a `display.list` reply. Outputs that list no modes are left out.
 pub fn parse(reply: &Value) -> Result<Vec<Output>, String> {
-    let list = reply.get("displays").and_then(Value::as_array).ok_or("the compositor sent no display list")?;
+    let list = reply
+        .get("displays")
+        .and_then(Value::as_array)
+        .ok_or("the compositor sent no display list")?;
     let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_i64);
     let mut out = Vec::new();
     for d in list {
-        let Some(name) = d.get("name").and_then(Value::as_str) else { continue };
+        let Some(name) = d.get("name").and_then(Value::as_str) else {
+            continue;
+        };
         let modes: Vec<Mode> = d
             .get("modes")
             .and_then(Value::as_array)
@@ -70,10 +79,26 @@ pub fn parse(reply: &Value) -> Result<Vec<Output>, String> {
         if modes.is_empty() {
             continue;
         }
-        let pick = |k: &str| usize::try_from(num(d, k).unwrap_or(0)).ok().filter(|i| *i < modes.len()).unwrap_or(0);
+        let pick = |k: &str| {
+            usize::try_from(num(d, k).unwrap_or(0))
+                .ok()
+                .filter(|i| *i < modes.len())
+                .unwrap_or(0)
+        };
         let (live, auto) = (pick("current"), pick("auto"));
-        let pos = (num(d, "x").unwrap_or(0) as i32, num(d, "y").unwrap_or(0) as i32);
-        out.push(Output { name: name.to_string(), modes, live_mode: live, auto_mode: auto, live_pos: pos, mode: live, pos });
+        let pos = (
+            num(d, "x").unwrap_or(0) as i32,
+            num(d, "y").unwrap_or(0) as i32,
+        );
+        out.push(Output {
+            name: name.to_string(),
+            modes,
+            live_mode: live,
+            auto_mode: auto,
+            live_pos: pos,
+            mode: live,
+            pos,
+        });
     }
     Ok(out)
 }
@@ -98,7 +123,9 @@ impl Output {
     /// The modes of one resolution as indices, highest rate first, with rates
     /// that round to the same whole Hz offered once (the higher one).
     pub fn rates(&self, size: (u32, u32)) -> Vec<usize> {
-        let mut idx: Vec<usize> = (0..self.modes.len()).filter(|&i| (self.modes[i].width, self.modes[i].height) == size).collect();
+        let mut idx: Vec<usize> = (0..self.modes.len())
+            .filter(|&i| (self.modes[i].width, self.modes[i].height) == size)
+            .collect();
         idx.sort_by_key(|&i| std::cmp::Reverse(self.modes[i].refresh_mhz));
         idx.dedup_by_key(|i| self.modes[*i].hz());
         idx
@@ -108,21 +135,30 @@ impl Output {
     /// new size offers it, else the new size's highest.
     pub fn step_size(&mut self, dir: i32) {
         let sizes = self.sizes();
-        let Some(at) = sizes.iter().position(|&s| s == self.size()) else { return };
+        let Some(at) = sizes.iter().position(|&s| s == self.size()) else {
+            return;
+        };
         let to = (at as i32 + dir).clamp(0, sizes.len() as i32 - 1) as usize;
         if to == at {
             return;
         }
         let want_hz = self.current().hz();
         let rates = self.rates(sizes[to]);
-        self.mode = rates.iter().copied().find(|&i| self.modes[i].hz() == want_hz).or_else(|| rates.first().copied()).unwrap_or(self.mode);
+        self.mode = rates
+            .iter()
+            .copied()
+            .find(|&i| self.modes[i].hz() == want_hz)
+            .or_else(|| rates.first().copied())
+            .unwrap_or(self.mode);
     }
 
     /// Next / previous refresh rate at the current resolution.
     pub fn step_rate(&mut self, dir: i32) {
         let rates = self.rates(self.size());
         let hz = self.current().hz();
-        let Some(at) = rates.iter().position(|&i| self.modes[i].hz() == hz) else { return };
+        let Some(at) = rates.iter().position(|&i| self.modes[i].hz() == hz) else {
+            return;
+        };
         let to = (at as i32 + dir).clamp(0, rates.len() as i32 - 1) as usize;
         self.mode = rates[to];
     }
@@ -152,12 +188,18 @@ fn overlap(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
 
 /// Two displays cover the same pixels (the host rejects such a layout).
 pub fn overlapping(outputs: &[Output]) -> bool {
-    outputs.iter().enumerate().any(|(i, a)| outputs[i + 1..].iter().any(|b| overlap(a.rect(), b.rect())))
+    outputs
+        .iter()
+        .enumerate()
+        .any(|(i, a)| outputs[i + 1..].iter().any(|b| overlap(a.rect(), b.rect())))
 }
 
 /// Shift the whole layout so its top-left is (0, 0), as the host does.
 pub fn normalize(outputs: &mut [Output]) {
-    let (mx, my) = (outputs.iter().map(|o| o.pos.0).min().unwrap_or(0), outputs.iter().map(|o| o.pos.1).min().unwrap_or(0));
+    let (mx, my) = (
+        outputs.iter().map(|o| o.pos.0).min().unwrap_or(0),
+        outputs.iter().map(|o| o.pos.1).min().unwrap_or(0),
+    );
     for o in outputs {
         o.pos = (o.pos.0 - mx, o.pos.1 - my);
     }
@@ -175,10 +217,19 @@ pub fn move_snap(outputs: &mut [Output], sel: usize, dx: i32, dy: i32) -> bool {
     let horizontal = dx != 0;
     let dir = if horizontal { dx.signum() } else { dy.signum() };
     let me = outputs[sel].rect();
-    let (cur, size) = if horizontal { (me.0, me.2) } else { (me.1, me.3) };
+    let (cur, size) = if horizontal {
+        (me.0, me.2)
+    } else {
+        (me.1, me.3)
+    };
 
     let mut candidates: Vec<i32> = Vec::new();
-    for o in outputs.iter().enumerate().filter(|(i, _)| *i != sel).map(|(_, o)| o) {
+    for o in outputs
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != sel)
+        .map(|(_, o)| o)
+    {
         let r = o.rect();
         let (start, len) = if horizontal { (r.0, r.2) } else { (r.1, r.3) };
         candidates.extend([start - size, start, start + len - size, start + len]);
@@ -188,8 +239,15 @@ pub fn move_snap(outputs: &mut [Output], sel: usize, dx: i32, dy: i32) -> bool {
     candidates.dedup();
 
     for c in candidates {
-        let moved = if horizontal { (c, me.1, me.2, me.3) } else { (me.0, c, me.2, me.3) };
-        let free = outputs.iter().enumerate().all(|(i, o)| i == sel || !overlap(moved, o.rect()));
+        let moved = if horizontal {
+            (c, me.1, me.2, me.3)
+        } else {
+            (me.0, c, me.2, me.3)
+        };
+        let free = outputs
+            .iter()
+            .enumerate()
+            .all(|(i, o)| i == sel || !overlap(moved, o.rect()));
         if free {
             outputs[sel].pos = (moved.0, moved.1);
             normalize(outputs);
@@ -205,9 +263,16 @@ pub fn move_snap(outputs: &mut [Output], sel: usize, dx: i32, dy: i32) -> bool {
 pub fn resolve_overlaps(outputs: &mut [Output], changed: usize) {
     for _ in 0..=outputs.len() {
         let c = outputs[changed].rect();
-        let Some(j) = (0..outputs.len()).find(|&j| j != changed && overlap(c, outputs[j].rect())) else { break };
+        let Some(j) = (0..outputs.len()).find(|&j| j != changed && overlap(c, outputs[j].rect()))
+        else {
+            break;
+        };
         let other = outputs[j].rect();
-        outputs[j].pos.0 = if other.0 >= c.0 { c.0 + c.2 } else { c.0 - other.2 };
+        outputs[j].pos.0 = if other.0 >= c.0 {
+            c.0 + c.2
+        } else {
+            c.0 - other.2
+        };
     }
     normalize(outputs);
 }
@@ -257,7 +322,10 @@ pub fn revert_args(outputs: &[Output], before: &BTreeMap<String, DisplayConfig>)
         restore(path(&o.name, "x"), old.and_then(|d| d.x).map(|x| json!(x)));
         restore(path(&o.name, "y"), old.and_then(|d| d.y).map(|y| json!(y)));
         if o.mode_changed() {
-            restore(path(&o.name, "mode"), old.and_then(|d| d.mode).map(|m| json!(m.to_string())));
+            restore(
+                path(&o.name, "mode"),
+                old.and_then(|d| d.mode).map(|m| json!(m.to_string())),
+            );
         }
     }
     let mut args = json!({});
@@ -311,7 +379,11 @@ mod tests {
         let o = two();
         assert_eq!(o[1].sizes(), vec![(2560, 1440), (1920, 1080)]);
         // 59.951 and 60.000 are both "60": only 60.000 is offered.
-        let hz: Vec<u32> = o[1].rates((2560, 1440)).iter().map(|&i| o[1].modes[i].hz()).collect();
+        let hz: Vec<u32> = o[1]
+            .rates((2560, 1440))
+            .iter()
+            .map(|&i| o[1].modes[i].hz())
+            .collect();
         assert_eq!(hz, vec![144, 60]);
         assert_eq!(o[1].modes[o[1].rates((2560, 1440))[1]].refresh_mhz, 60_000);
     }
@@ -383,7 +455,11 @@ mod tests {
     fn growing_a_display_pushes_its_neighbour_aside() {
         let mut o = two();
         // Pretend the left display switched to a bigger mode and now covers x 0..2200.
-        o[0].modes.push(Mode { width: 2200, height: 1080, refresh_mhz: 60_000 });
+        o[0].modes.push(Mode {
+            width: 2200,
+            height: 1080,
+            refresh_mhz: 60_000,
+        });
         o[0].mode = o[0].modes.len() - 1;
         assert!(overlapping(&o));
         resolve_overlaps(&mut o, 0);
@@ -399,7 +475,10 @@ mod tests {
         assert_eq!(a["set"]["display.DP-1.mode"], "2560x1440@60");
         assert_eq!(a["set"]["display.DP-1.x"], 1920);
         assert_eq!(a["set"]["display.eDP-1.y"], 0);
-        assert!(a["set"].get("display.eDP-1.mode").is_none(), "an unchanged mode is left alone");
+        assert!(
+            a["set"].get("display.eDP-1.mode").is_none(),
+            "an unchanged mode is left alone"
+        );
         assert!(a.get("unset").is_none());
     }
 
@@ -418,14 +497,32 @@ mod tests {
     fn the_undo_restores_what_the_file_had_or_removes_it() {
         let mut o = two();
         o[1].step_rate(1);
-        let before: BTreeMap<String, DisplayConfig> =
-            [("DP-1".to_string(), DisplayConfig { x: Some(1920), y: None, mode: ModeSpec::parse("2560x1440@144") })].into();
+        let before: BTreeMap<String, DisplayConfig> = [(
+            "DP-1".to_string(),
+            DisplayConfig {
+                x: Some(1920),
+                y: None,
+                mode: ModeSpec::parse("2560x1440@144"),
+            },
+        )]
+        .into();
         let u = revert_args(&o, &before);
         assert_eq!(u["set"]["display.DP-1.x"], 1920);
         assert_eq!(u["set"]["display.DP-1.mode"], "2560x1440@144");
-        let unset: Vec<&str> = u["unset"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-        assert!(unset.contains(&"display.DP-1.y") && unset.contains(&"display.eDP-1.x"), "{unset:?}");
-        assert!(!unset.contains(&"display.eDP-1.mode"), "a mode that was never touched is not reverted");
+        let unset: Vec<&str> = u["unset"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            unset.contains(&"display.DP-1.y") && unset.contains(&"display.eDP-1.x"),
+            "{unset:?}"
+        );
+        assert!(
+            !unset.contains(&"display.eDP-1.mode"),
+            "a mode that was never touched is not reverted"
+        );
     }
 
     #[test]

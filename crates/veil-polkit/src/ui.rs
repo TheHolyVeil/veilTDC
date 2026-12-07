@@ -17,7 +17,9 @@ use crossbeam_channel::{Receiver, Sender};
 use tiny_skia::{Color, Pixmap};
 use veil_palette::Tokens;
 use veil_text::{FontConfig, Role, TextSystem};
-use veil_ui::draw::{fill_circle, fill_rect, fill_rounded_rect, stroke_circle, stroke_rounded_rect};
+use veil_ui::draw::{
+    fill_circle, fill_rect, fill_rounded_rect, stroke_circle, stroke_rounded_rect,
+};
 use veil_ui::modal::{Flow, Key, ModalApp, Pointer};
 use veil_ui::Keysym;
 use zeroize::Zeroizing;
@@ -99,8 +101,17 @@ impl PolkitApp {
         font_cfg: Option<&FontConfig>,
         channels: AuthChannels,
     ) -> Self {
-        let AuthRequest { action_id, message, user } = request;
-        let AuthChannels { tx_password, rx_outcome, cancelled, authenticated } = channels;
+        let AuthRequest {
+            action_id,
+            message,
+            user,
+        } = request;
+        let AuthChannels {
+            tx_password,
+            rx_outcome,
+            cancelled,
+            authenticated,
+        } = channels;
         let text_system = match font_cfg {
             Some(cfg) => TextSystem::new(cfg),
             None => TextSystem::new(&FontConfig::default()),
@@ -185,7 +196,13 @@ impl PolkitApp {
     }
 
     /// Word wrap helper for dialog message body.
-    fn wrap_text(text_system: &mut TextSystem, text: &str, max_width: f32, role: Role, size: f32) -> Vec<String> {
+    fn wrap_text(
+        text_system: &mut TextSystem,
+        text: &str,
+        max_width: f32,
+        role: Role,
+        size: f32,
+    ) -> Vec<String> {
         let mut lines = Vec::new();
         let mut current_line = String::new();
 
@@ -224,7 +241,14 @@ impl ModalApp for PolkitApp {
         };
 
         // 1. Dim the full screen backdrop
-        fill_rect(&mut pm, 0.0, 0.0, w as f32, h as f32, Color::from_rgba8(0, 0, 0, 160));
+        fill_rect(
+            &mut pm,
+            0.0,
+            0.0,
+            w as f32,
+            h as f32,
+            Color::from_rgba8(0, 0, 0, 160),
+        );
 
         // 2. Center card coordinates
         let card_x = ((w as f32 - CARD_W) / 2.0).max(0.0);
@@ -232,7 +256,8 @@ impl ModalApp for PolkitApp {
 
         let t = self.tokens;
         let col_surface = Color::from_rgba8(t.surface[0], t.surface[1], t.surface[2], 245);
-        let col_surface_hi = Color::from_rgba8(t.surface_hi[0], t.surface_hi[1], t.surface_hi[2], 255);
+        let col_surface_hi =
+            Color::from_rgba8(t.surface_hi[0], t.surface_hi[1], t.surface_hi[2], 255);
         let col_border = Color::from_rgba8(t.border[0], t.border[1], t.border[2], 255);
         let col_accent = Color::from_rgba8(t.accent[0], t.accent[1], t.accent[2], 255);
         let col_text = Color::from_rgba8(t.text[0], t.text[1], t.text[2], 255);
@@ -240,11 +265,21 @@ impl ModalApp for PolkitApp {
         let col_err = Color::from_rgba8(t.err[0], t.err[1], t.err[2], 255);
 
         // Subtle outer drop shadow
-        fill_rounded_rect(&mut pm, card_x - 3.0, card_y - 1.0, CARD_W + 6.0, CARD_H + 8.0, 16.0, Color::from_rgba8(0, 0, 0, 70));
+        fill_rounded_rect(
+            &mut pm,
+            card_x - 3.0,
+            card_y - 1.0,
+            CARD_W + 6.0,
+            CARD_H + 8.0,
+            16.0,
+            Color::from_rgba8(0, 0, 0, 70),
+        );
 
         // Main card body
         fill_rounded_rect(&mut pm, card_x, card_y, CARD_W, CARD_H, 14.0, col_surface);
-        stroke_rounded_rect(&mut pm, card_x, card_y, CARD_W, CARD_H, 14.0, col_border, 1.2);
+        stroke_rounded_rect(
+            &mut pm, card_x, card_y, CARD_W, CARD_H, 14.0, col_border, 1.2,
+        );
 
         // Security shield badge
         let badge_cx = card_x + 48.0;
@@ -256,11 +291,27 @@ impl ModalApp for PolkitApp {
         // Lock icon in badge
         let lock_icon = "\u{f023}"; // nf-fa-lock
         let (iw, _) = self.text_system.measure(lock_icon, Role::Icons, 18.0);
-        self.text_system.draw(&mut pm, lock_icon, badge_cx - iw / 2.0, badge_cy - 9.0, Role::Icons, 18.0, col_accent);
+        self.text_system.draw(
+            &mut pm,
+            lock_icon,
+            badge_cx - iw / 2.0,
+            badge_cy - 9.0,
+            Role::Icons,
+            18.0,
+            col_accent,
+        );
 
         // Title: "Authentication Required"
         let title = "Authentication Required";
-        self.text_system.draw(&mut pm, title, card_x + 82.0, card_y + 32.0, Role::UI, 16.0, col_text);
+        self.text_system.draw(
+            &mut pm,
+            title,
+            card_x + 82.0,
+            card_y + 32.0,
+            Role::UI,
+            16.0,
+            col_text,
+        );
 
         // Action Tag Pill (e.g. [org.freedesktop.policykit.exec])
         let action_str = if self.action_id.len() > 38 {
@@ -273,22 +324,60 @@ impl ModalApp for PolkitApp {
         let pill_x = card_x + 82.0;
         let pill_y = card_y + 44.0;
         fill_rounded_rect(&mut pm, pill_x, pill_y, pill_w, 20.0, 6.0, col_surface_hi);
-        self.text_system.draw(&mut pm, &action_str, pill_x + 8.0, pill_y + 4.0, Role::Mono, 11.0, col_dim);
+        self.text_system.draw(
+            &mut pm,
+            &action_str,
+            pill_x + 8.0,
+            pill_y + 4.0,
+            Role::Mono,
+            11.0,
+            col_dim,
+        );
 
         // Message text (word wrapped)
         let body_y = card_y + 86.0;
         let max_body_w = CARD_W - 56.0;
-        let lines = Self::wrap_text(&mut self.text_system, &self.message, max_body_w, Role::UI, 13.0);
+        let lines = Self::wrap_text(
+            &mut self.text_system,
+            &self.message,
+            max_body_w,
+            Role::UI,
+            13.0,
+        );
         for (i, line) in lines.iter().take(3).enumerate() {
-            self.text_system.draw(&mut pm, line, card_x + 28.0, body_y + i as f32 * 18.0, Role::UI, 13.0, col_text);
+            self.text_system.draw(
+                &mut pm,
+                line,
+                card_x + 28.0,
+                body_y + i as f32 * 18.0,
+                Role::UI,
+                13.0,
+                col_text,
+            );
         }
 
         // Authenticating as user banner
         let user_y = card_y + 154.0;
         let user_icon = "\u{f007}"; // nf-fa-user
-        self.text_system.draw(&mut pm, user_icon, card_x + 28.0, user_y, Role::Icons, 13.0, col_accent);
+        self.text_system.draw(
+            &mut pm,
+            user_icon,
+            card_x + 28.0,
+            user_y,
+            Role::Icons,
+            13.0,
+            col_accent,
+        );
         let user_prompt = format!("Authenticating as: {}", self.user);
-        self.text_system.draw(&mut pm, &user_prompt, card_x + 48.0, user_y, Role::UI, 13.0, col_dim);
+        self.text_system.draw(
+            &mut pm,
+            &user_prompt,
+            card_x + 48.0,
+            user_y,
+            Role::UI,
+            13.0,
+            col_dim,
+        );
 
         // Password input box
         let input_x = card_x + 28.0;
@@ -296,7 +385,15 @@ impl ModalApp for PolkitApp {
         let input_w = CARD_W - 56.0;
         let input_h = 42.0;
 
-        fill_rounded_rect(&mut pm, input_x, input_y, input_w, input_h, 8.0, col_surface_hi);
+        fill_rounded_rect(
+            &mut pm,
+            input_x,
+            input_y,
+            input_w,
+            input_h,
+            8.0,
+            col_surface_hi,
+        );
         let border_col = if self.error_msg.is_some() {
             col_err
         } else if self.is_verifying {
@@ -304,18 +401,36 @@ impl ModalApp for PolkitApp {
         } else {
             col_accent
         };
-        stroke_rounded_rect(&mut pm, input_x, input_y, input_w, input_h, 8.0, border_col, 1.8);
+        stroke_rounded_rect(
+            &mut pm, input_x, input_y, input_w, input_h, 8.0, border_col, 1.8,
+        );
 
         // Password content / bullets
         let text_pad_x = input_x + 16.0;
         let text_pad_y = input_y + 12.0;
 
         if self.password.is_empty() && !self.is_verifying {
-            self.text_system.draw(&mut pm, "Password…", text_pad_x, text_pad_y, Role::UI, 14.0, col_dim);
+            self.text_system.draw(
+                &mut pm,
+                "Password…",
+                text_pad_x,
+                text_pad_y,
+                Role::UI,
+                14.0,
+                col_dim,
+            );
         } else {
             // Masked bullets
             let bullet_str: String = "● ".repeat(self.password.chars().count());
-            self.text_system.draw(&mut pm, &bullet_str, text_pad_x, text_pad_y, Role::UI, 13.0, col_text);
+            self.text_system.draw(
+                &mut pm,
+                &bullet_str,
+                text_pad_x,
+                text_pad_y,
+                Role::UI,
+                13.0,
+                col_text,
+            );
         }
 
         // Blinking cursor
@@ -330,10 +445,26 @@ impl ModalApp for PolkitApp {
         let status_y = card_y + 234.0;
         if self.is_verifying {
             let v_str = "Verifying credentials…";
-            self.text_system.draw(&mut pm, v_str, card_x + 28.0, status_y, Role::UI, 12.0, col_accent);
+            self.text_system.draw(
+                &mut pm,
+                v_str,
+                card_x + 28.0,
+                status_y,
+                Role::UI,
+                12.0,
+                col_accent,
+            );
         } else if let Some(ref err) = self.error_msg {
             let err_display = format!("⚠ {err}");
-            self.text_system.draw(&mut pm, &err_display, card_x + 28.0, status_y, Role::UI, 12.0, col_err);
+            self.text_system.draw(
+                &mut pm,
+                &err_display,
+                card_x + 28.0,
+                status_y,
+                Role::UI,
+                12.0,
+                col_err,
+            );
         }
 
         // Bottom action buttons
@@ -345,10 +476,35 @@ impl ModalApp for PolkitApp {
         let btn_cancel_x = card_x + CARD_W - 28.0 - 130.0 - 12.0 - btn_cancel_w;
         let btn_y = card_y + CARD_H - 24.0 - btn_cancel_h;
 
-        fill_rounded_rect(&mut pm, btn_cancel_x, btn_y, btn_cancel_w, btn_cancel_h, 8.0, col_surface_hi);
-        stroke_rounded_rect(&mut pm, btn_cancel_x, btn_y, btn_cancel_w, btn_cancel_h, 8.0, col_border, 1.0);
+        fill_rounded_rect(
+            &mut pm,
+            btn_cancel_x,
+            btn_y,
+            btn_cancel_w,
+            btn_cancel_h,
+            8.0,
+            col_surface_hi,
+        );
+        stroke_rounded_rect(
+            &mut pm,
+            btn_cancel_x,
+            btn_y,
+            btn_cancel_w,
+            btn_cancel_h,
+            8.0,
+            col_border,
+            1.0,
+        );
         let (cw, _) = self.text_system.measure("Cancel", Role::UI, 13.0);
-        self.text_system.draw(&mut pm, "Cancel", btn_cancel_x + (btn_cancel_w - cw) / 2.0, btn_y + 9.0, Role::UI, 13.0, col_text);
+        self.text_system.draw(
+            &mut pm,
+            "Cancel",
+            btn_cancel_x + (btn_cancel_w - cw) / 2.0,
+            btn_y + 9.0,
+            Role::UI,
+            13.0,
+            col_text,
+        );
         zones.push(ClickZone {
             id: "cancel",
             x0: btn_cancel_x,
@@ -367,11 +523,26 @@ impl ModalApp for PolkitApp {
         } else {
             col_accent
         };
-        fill_rounded_rect(&mut pm, btn_auth_x, btn_y, btn_auth_w, btn_auth_h, 8.0, auth_bg);
-        let col_accent_text = Color::from_rgba8(t.accent_text[0], t.accent_text[1], t.accent_text[2], 255);
-        let auth_label = if self.is_verifying { "Verifying…" } else { "Authenticate" };
+        fill_rounded_rect(
+            &mut pm, btn_auth_x, btn_y, btn_auth_w, btn_auth_h, 8.0, auth_bg,
+        );
+        let col_accent_text =
+            Color::from_rgba8(t.accent_text[0], t.accent_text[1], t.accent_text[2], 255);
+        let auth_label = if self.is_verifying {
+            "Verifying…"
+        } else {
+            "Authenticate"
+        };
         let (aw, _) = self.text_system.measure(auth_label, Role::UI, 13.0);
-        self.text_system.draw(&mut pm, auth_label, btn_auth_x + (btn_auth_w - aw) / 2.0, btn_y + 9.0, Role::UI, 13.0, col_accent_text);
+        self.text_system.draw(
+            &mut pm,
+            auth_label,
+            btn_auth_x + (btn_auth_w - aw) / 2.0,
+            btn_y + 9.0,
+            Role::UI,
+            13.0,
+            col_accent_text,
+        );
         zones.push(ClickZone {
             id: "authenticate",
             x0: btn_auth_x,
@@ -463,7 +634,9 @@ impl ModalApp for PolkitApp {
         let base = if self.is_verifying {
             Duration::from_millis(50)
         } else {
-            (self.last_blink + BLINK_INTERVAL).saturating_duration_since(now).max(Duration::from_millis(10))
+            (self.last_blink + BLINK_INTERVAL)
+                .saturating_duration_since(now)
+                .max(Duration::from_millis(10))
         };
         Some(match self.close_at {
             Some(t) => base.min(t.saturating_duration_since(now)),
@@ -513,7 +686,11 @@ impl ModalApp for PolkitApp {
             redraw = true;
         }
 
-        if redraw { Flow::Redraw } else { Flow::Idle }
+        if redraw {
+            Flow::Redraw
+        } else {
+            Flow::Idle
+        }
     }
 
     fn blur(&self, _w: u32, _h: u32) -> Vec<(i32, i32, i32, i32)> {

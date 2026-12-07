@@ -552,11 +552,7 @@ fn main() {
 
     // ── run greeter ─────────────────────────────────────────────────────────
     // Mirror onto the other connected monitors (bare TTY only; best-effort).
-    let mirror = if bare_tty {
-        mirror::start(&ui)
-    } else {
-        None
-    };
+    let mirror = if bare_tty { mirror::start(&ui) } else { None };
     if let Err(e) = ui.run() {
         eprintln!("[velogin] event loop error: {e}");
         std::process::exit(1);
@@ -821,7 +817,8 @@ fn load_avatar(ui: &LoginWindow, username: &str) {
     let name = username.trim();
     let initial = name
         .chars()
-        .next().map_or_else(|| "?".into(), |c| c.to_uppercase().to_string());
+        .next()
+        .map_or_else(|| "?".into(), |c| c.to_uppercase().to_string());
     ui.set_user_initial(initial.into());
 
     let generation = AVATAR_GEN.fetch_add(1, SeqCst) + 1;

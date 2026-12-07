@@ -21,7 +21,10 @@ pub struct RateConfig {
 
 impl Default for RateConfig {
     fn default() -> Self {
-        RateConfig { max: 20, window: Duration::from_secs(10) }
+        RateConfig {
+            max: 20,
+            window: Duration::from_secs(10),
+        }
     }
 }
 
@@ -29,7 +32,9 @@ impl Default for RateConfig {
 pub enum Verdict {
     /// Show it. `suppressed_before` is how many were dropped since the last
     /// allowed one, for the summary entry; usually 0.
-    Allow { suppressed_before: u32 },
+    Allow {
+        suppressed_before: u32,
+    },
     Suppress,
 }
 
@@ -52,11 +57,21 @@ pub fn key(app_name: &str, desktop_entry: Option<&str>) -> String {
 
 impl RateLimiter {
     pub fn new(cfg: RateConfig) -> RateLimiter {
-        RateLimiter { cfg: RateConfig { max: cfg.max.max(1), ..cfg }, apps: HashMap::new() }
+        RateLimiter {
+            cfg: RateConfig {
+                max: cfg.max.max(1),
+                ..cfg
+            },
+            apps: HashMap::new(),
+        }
     }
 
     fn expire(window: Duration, st: &mut AppState, now: Instant) {
-        while st.stamps.front().is_some_and(|&t| now.saturating_duration_since(t) >= window) {
+        while st
+            .stamps
+            .front()
+            .is_some_and(|&t| now.saturating_duration_since(t) >= window)
+        {
             st.stamps.pop_front();
         }
     }
@@ -66,12 +81,18 @@ impl RateLimiter {
         if self.apps.len() >= MAX_APPS && !self.apps.contains_key(key) {
             self.prune(now);
         }
-        let k = if self.apps.len() >= MAX_APPS && !self.apps.contains_key(key) { OVERFLOW_KEY } else { key };
+        let k = if self.apps.len() >= MAX_APPS && !self.apps.contains_key(key) {
+            OVERFLOW_KEY
+        } else {
+            key
+        };
         let st = self.apps.entry(k.to_string()).or_default();
         Self::expire(window, st, now);
         if st.stamps.len() < max {
             st.stamps.push_back(now);
-            Verdict::Allow { suppressed_before: std::mem::take(&mut st.suppressed) }
+            Verdict::Allow {
+                suppressed_before: std::mem::take(&mut st.suppressed),
+            }
         } else {
             st.suppressed = st.suppressed.saturating_add(1);
             Verdict::Suppress
@@ -118,7 +139,10 @@ mod tests {
     use super::*;
 
     fn lim(max: usize, secs: u64) -> RateLimiter {
-        RateLimiter::new(RateConfig { max, window: Duration::from_secs(secs) })
+        RateLimiter::new(RateConfig {
+            max,
+            window: Duration::from_secs(secs),
+        })
     }
 
     fn at(t0: Instant, ms: u64) -> Instant {
@@ -130,7 +154,12 @@ mod tests {
         let t0 = Instant::now();
         let mut r = lim(3, 10);
         for i in 0..3 {
-            assert_eq!(r.check("a", at(t0, i)), Verdict::Allow { suppressed_before: 0 });
+            assert_eq!(
+                r.check("a", at(t0, i)),
+                Verdict::Allow {
+                    suppressed_before: 0
+                }
+            );
         }
         assert_eq!(r.check("a", at(t0, 3)), Verdict::Suppress);
         assert_eq!(r.check("a", at(t0, 4)), Verdict::Suppress);
@@ -146,7 +175,12 @@ mod tests {
         assert_eq!(r.check("a", at(t0, 2000)), Verdict::Suppress);
         assert_eq!(r.check("a", at(t0, 3000)), Verdict::Suppress);
         // the first stamp ages out at 10 s
-        assert_eq!(r.check("a", at(t0, 10_000)), Verdict::Allow { suppressed_before: 2 });
+        assert_eq!(
+            r.check("a", at(t0, 10_000)),
+            Verdict::Allow {
+                suppressed_before: 2
+            }
+        );
         assert!(!r.has_pending());
     }
 
@@ -166,7 +200,10 @@ mod tests {
         r.check("a", at(t0, 0));
         r.check("a", at(t0, 1));
         r.check("a", at(t0, 2));
-        assert!(r.flush_idle(at(t0, 5000)).is_empty(), "still inside the window");
+        assert!(
+            r.flush_idle(at(t0, 5000)).is_empty(),
+            "still inside the window"
+        );
         assert_eq!(r.flush_idle(at(t0, 10_001)), vec![("a".to_string(), 2)]);
         assert!(r.flush_idle(at(t0, 20_000)).is_empty(), "reported once");
         assert!(!r.has_pending());
@@ -181,7 +218,10 @@ mod tests {
         }
         assert!(r.tracked() <= MAX_APPS + 1, "{}", r.tracked());
         // once the window passes, idle entries are pruned and new apps fit again
-        assert!(matches!(r.check("fresh", at(t0, 60_000)), Verdict::Allow { .. }));
+        assert!(matches!(
+            r.check("fresh", at(t0, 60_000)),
+            Verdict::Allow { .. }
+        ));
         assert!(r.tracked() < 10);
     }
 

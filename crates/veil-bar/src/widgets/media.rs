@@ -41,7 +41,12 @@ fn rank(status: &str) -> u8 {
 
 pub fn now_text(artist: &[String], title: &str) -> String {
     let title = title.trim();
-    let artist = artist.iter().map(|a| a.trim()).filter(|a| !a.is_empty()).collect::<Vec<_>>().join(", ");
+    let artist = artist
+        .iter()
+        .map(|a| a.trim())
+        .filter(|a| !a.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
     match (artist.is_empty(), title.is_empty()) {
         (false, false) => format!("{artist} — {title}"),
         (true, false) => title.to_string(),
@@ -68,7 +73,10 @@ impl Default for MediaWidget {
 
 impl MediaWidget {
     pub fn new() -> Self {
-        let shared = Arc::new(Shared { now: Mutex::new(Now::default()), version: AtomicU64::new(0) });
+        let shared = Arc::new(Shared {
+            now: Mutex::new(Now::default()),
+            version: AtomicU64::new(0),
+        });
         let (tx, rx) = mpsc::channel();
         let worker = shared.clone();
         if let Err(e) = std::thread::Builder::new()
@@ -77,11 +85,19 @@ impl MediaWidget {
         {
             tracing::warn!("bar: could not start the media worker: {e}");
         }
-        Self { shared, seen: 0, tx }
+        Self {
+            shared,
+            seen: 0,
+            tx,
+        }
     }
 
     fn now(&self) -> Now {
-        self.shared.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.shared
+            .now
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -111,9 +127,17 @@ impl Widget for MediaWidget {
         if now.text.is_empty() {
             return 0.0;
         }
-        let icon = if now.playing { "\u{f040a}" } else { "\u{f03e4}" };
+        let icon = if now.playing {
+            "\u{f040a}"
+        } else {
+            "\u{f03e4}"
+        };
         let s = format!("{icon} {}", truncate_chars(&now.text, MAX_CHARS));
-        let color = if now.playing { theme.accent } else { theme.text_dim };
+        let color = if now.playing {
+            theme.accent
+        } else {
+            theme.text_dim
+        };
         label(pixmap, text, m, x, y, h, &s, color)
     }
 
@@ -156,7 +180,10 @@ async fn worker_loop(shared: Arc<Shared>, clicks: mpsc::Receiver<()>) {
 }
 
 fn publish(shared: &Shared, now: Now) {
-    let mut g = shared.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut g = shared
+        .now
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if *g != now {
         *g = now;
         shared.version.fetch_add(1, Ordering::Release);
@@ -164,7 +191,13 @@ fn publish(shared: &Shared, now: Now) {
 }
 
 async fn player_proxy<'a>(conn: &zbus::Connection, bus: &'a str) -> zbus::Result<zbus::Proxy<'a>> {
-    zbus::Proxy::new(conn, bus, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player").await
+    zbus::Proxy::new(
+        conn,
+        bus,
+        "/org/mpris/MediaPlayer2",
+        "org.mpris.MediaPlayer2.Player",
+    )
+    .await
 }
 
 /// The best player right now: its bus name and what it is playing.
@@ -172,10 +205,19 @@ async fn poll(conn: &zbus::Connection) -> Option<(String, Now)> {
     let dbus = zbus::fdo::DBusProxy::new(conn).await.ok()?;
     let names = dbus.list_names().await.ok()?;
     let mut best: Option<(u8, String, Now)> = None;
-    for name in names.iter().map(|n| n.as_str()).filter(|n| n.starts_with(MPRIS_PREFIX)) {
-        let Ok(p) = player_proxy(conn, name).await else { continue };
-        let Ok(status) = p.get_property::<String>("PlaybackStatus").await else { continue };
-        let meta: HashMap<String, OwnedVariant> = p.get_property("Metadata").await.unwrap_or_default();
+    for name in names
+        .iter()
+        .map(|n| n.as_str())
+        .filter(|n| n.starts_with(MPRIS_PREFIX))
+    {
+        let Ok(p) = player_proxy(conn, name).await else {
+            continue;
+        };
+        let Ok(status) = p.get_property::<String>("PlaybackStatus").await else {
+            continue;
+        };
+        let meta: HashMap<String, OwnedVariant> =
+            p.get_property("Metadata").await.unwrap_or_default();
         let title = meta
             .get("xesam:title")
             .and_then(|v| v.try_clone().ok())
@@ -186,7 +228,10 @@ async fn poll(conn: &zbus::Connection) -> Option<(String, Now)> {
             .and_then(|v| v.try_clone().ok())
             .and_then(|v| Vec::<String>::try_from(v).ok())
             .unwrap_or_default();
-        let now = Now { text: now_text(&artist, &title), playing: status == "Playing" };
+        let now = Now {
+            text: now_text(&artist, &title),
+            playing: status == "Playing",
+        };
         let r = rank(&status);
         if best.as_ref().is_none_or(|(br, _, _)| r > *br) {
             best = Some((r, name.to_string(), now));
@@ -209,11 +254,18 @@ mod tests {
 
     #[test]
     fn artist_and_title_are_joined() {
-        assert_eq!(now_text(&["Boards of Canada".into()], "Roygbiv"), "Boards of Canada — Roygbiv");
+        assert_eq!(
+            now_text(&["Boards of Canada".into()], "Roygbiv"),
+            "Boards of Canada — Roygbiv"
+        );
         assert_eq!(now_text(&["A".into(), "B".into()], "T"), "A, B — T");
         assert_eq!(now_text(&[], "Only Title"), "Only Title");
         assert_eq!(now_text(&["  ".into()], "  Title "), "Title");
-        assert_eq!(now_text(&["Artist".into()], ""), "", "no title means nothing to show");
+        assert_eq!(
+            now_text(&["Artist".into()], ""),
+            "",
+            "no title means nothing to show"
+        );
     }
 
     #[test]
@@ -225,11 +277,26 @@ mod tests {
 
     #[test]
     fn publishing_only_bumps_the_version_on_change() {
-        let s = Shared { now: Mutex::new(Now::default()), version: AtomicU64::new(0) };
+        let s = Shared {
+            now: Mutex::new(Now::default()),
+            version: AtomicU64::new(0),
+        };
         publish(&s, Now::default());
         assert_eq!(s.version.load(Ordering::Relaxed), 0);
-        publish(&s, Now { text: "x".into(), playing: true });
-        publish(&s, Now { text: "x".into(), playing: true });
+        publish(
+            &s,
+            Now {
+                text: "x".into(),
+                playing: true,
+            },
+        );
+        publish(
+            &s,
+            Now {
+                text: "x".into(),
+                playing: true,
+            },
+        );
         assert_eq!(s.version.load(Ordering::Relaxed), 1);
     }
 

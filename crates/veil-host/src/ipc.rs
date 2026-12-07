@@ -10,8 +10,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
 use veil_ipc::{
-    ClientMessage, FrameBuffer, IpcError, ServerMessage, MAX_SUBSCRIBER_QUEUE,
-    PROTOCOL_VERSION,
+    ClientMessage, FrameBuffer, IpcError, ServerMessage, MAX_SUBSCRIBER_QUEUE, PROTOCOL_VERSION,
 };
 
 #[derive(Debug)]
@@ -74,7 +73,10 @@ impl IpcServer {
             if UnixStream::connect(&self.socket_path).is_ok() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::AddrInUse,
-                    format!("{} is owned by another running veil", self.socket_path.display()),
+                    format!(
+                        "{} is owned by another running veil",
+                        self.socket_path.display()
+                    ),
                 ));
             }
             let _ = fs::remove_file(&self.socket_path);
@@ -117,7 +119,10 @@ impl IpcServer {
         if ucred.uid != my_uid {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
-                format!("Peer UID {} does not match server UID {}", ucred.uid, my_uid),
+                format!(
+                    "Peer UID {} does not match server UID {}",
+                    ucred.uid, my_uid
+                ),
             ));
         }
 
@@ -126,7 +131,9 @@ impl IpcServer {
 
     /// Accept any pending client connections.
     pub fn accept_incoming(&mut self) {
-        let Some(listener) = &self.listener else { return };
+        let Some(listener) = &self.listener else {
+            return;
+        };
 
         while let Ok((stream, _)) = listener.accept() {
             let _ = stream.set_nonblocking(true);
@@ -253,7 +260,9 @@ impl IpcServer {
 
     /// Is anyone subscribed to `topic`?
     pub fn has_subscriber(&self, topic: &str) -> bool {
-        self.clients.values().any(|c| c.subscriptions.contains(topic))
+        self.clients
+            .values()
+            .any(|c| c.subscriptions.contains(topic))
     }
 
     /// Broadcast an event to all subscribers of `topic`.
@@ -323,7 +332,10 @@ impl IpcServer {
             if !self.has_subscriber(topics::NOTIFY_CONTROL) {
                 return Err("notify is not running".into());
             }
-            self.broadcast(topics::NOTIFY_CONTROL, serde_json::to_value(ctl).unwrap_or_default());
+            self.broadcast(
+                topics::NOTIFY_CONTROL,
+                serde_json::to_value(ctl).unwrap_or_default(),
+            );
             Ok(None)
         }))
     }
@@ -356,7 +368,8 @@ impl IpcServer {
                 None
             }
             ClientMessage::Subscribe { topics } => {
-                let wants_notifications = topics.iter().any(|t| t == veil_ipc::topics::NOTIFICATIONS);
+                let wants_notifications =
+                    topics.iter().any(|t| t == veil_ipc::topics::NOTIFICATIONS);
                 if let Some(client) = self.clients.get_mut(&client_id) {
                     for t in topics {
                         client.subscriptions.insert(t);
@@ -364,7 +377,10 @@ impl IpcServer {
                 }
                 if wants_notifications {
                     if let Some(data) = self.notifications.clone() {
-                        let event = ServerMessage::Event { topic: veil_ipc::topics::NOTIFICATIONS.into(), data };
+                        let event = ServerMessage::Event {
+                            topic: veil_ipc::topics::NOTIFICATIONS.into(),
+                            data,
+                        };
                         let _ = self.send_to(client_id, &event);
                     }
                 }
@@ -424,7 +440,9 @@ mod tests {
             version: PROTOCOL_VERSION,
             name: "test-client".into(),
         };
-        client.write_all(&veil_ipc::encode(&hello).unwrap()).unwrap();
+        client
+            .write_all(&veil_ipc::encode(&hello).unwrap())
+            .unwrap();
 
         let msgs = server.poll_incoming();
         assert_eq!(msgs.len(), 1);
@@ -434,12 +452,23 @@ mod tests {
     // ---- notification relay
 
     /// A connected, subscribed test client, plus the server-side bookkeeping.
-    fn connect_subscribed(server: &mut IpcServer, path: &std::path::Path, topics: &[&str]) -> UnixStream {
+    fn connect_subscribed(
+        server: &mut IpcServer,
+        path: &std::path::Path,
+        topics: &[&str],
+    ) -> UnixStream {
         let client = UnixStream::connect(path).unwrap();
-        client.set_read_timeout(Some(std::time::Duration::from_millis(500))).unwrap();
+        client
+            .set_read_timeout(Some(std::time::Duration::from_millis(500)))
+            .unwrap();
         server.poll_incoming();
         let id = *server.clients.keys().max().unwrap();
-        let sub = ClientMessage::Subscribe { topics: topics.iter().map(std::string::ToString::to_string).collect() };
+        let sub = ClientMessage::Subscribe {
+            topics: topics
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
+        };
         server.process_message(id, sub, serde_json::Value::Null, serde_json::Value::Null);
         client
     }
@@ -452,7 +481,8 @@ mod tests {
             fb.push(&buf[..n]).unwrap();
         }
         let mut out = Vec::new();
-        while let Ok(Some(ServerMessage::Event { topic, data })) = fb.next_frame::<ServerMessage>() {
+        while let Ok(Some(ServerMessage::Event { topic, data })) = fb.next_frame::<ServerMessage>()
+        {
             out.push((topic, data));
         }
         out
@@ -471,18 +501,27 @@ mod tests {
         let (mut server, path) = server_at(&dir);
         let mut early = connect_subscribed(&mut server, &path, &["notifications"]);
 
-        let r = server.notify_command("notifications.set", &serde_json::json!({"count": 3, "dnd": false}));
+        let r = server.notify_command(
+            "notifications.set",
+            &serde_json::json!({"count": 3, "dnd": false}),
+        );
         assert!(matches!(r, Some(Ok(None))));
         assert_eq!(
             drain_events(&mut early),
-            vec![("notifications".to_string(), serde_json::json!({"count": 3, "dnd": false}))]
+            vec![(
+                "notifications".to_string(),
+                serde_json::json!({"count": 3, "dnd": false})
+            )]
         );
 
         // A bar that starts (or restarts) afterwards gets the current state at once.
         let mut late = connect_subscribed(&mut server, &path, &["workspaces", "notifications"]);
         assert_eq!(
             drain_events(&mut late),
-            vec![("notifications".to_string(), serde_json::json!({"count": 3, "dnd": false}))]
+            vec![(
+                "notifications".to_string(),
+                serde_json::json!({"count": 3, "dnd": false})
+            )]
         );
         // ...and a client that does not ask for the topic gets nothing.
         let mut other = connect_subscribed(&mut server, &path, &["workspaces"]);
@@ -493,11 +532,24 @@ mod tests {
     fn notifications_set_rejects_bad_arguments_and_caches_nothing() {
         let dir = tempdir().unwrap();
         let (mut server, path) = server_at(&dir);
-        for bad in [serde_json::Value::Null, serde_json::json!({"count": 1}), serde_json::json!({"count": "x", "dnd": true})] {
-            assert!(matches!(server.notify_command("notifications.set", &bad), Some(Err(_))), "{bad}");
+        for bad in [
+            serde_json::Value::Null,
+            serde_json::json!({"count": 1}),
+            serde_json::json!({"count": "x", "dnd": true}),
+        ] {
+            assert!(
+                matches!(
+                    server.notify_command("notifications.set", &bad),
+                    Some(Err(_))
+                ),
+                "{bad}"
+            );
         }
         let mut late = connect_subscribed(&mut server, &path, &["notifications"]);
-        assert!(drain_events(&mut late).is_empty(), "a rejected update must not become the replayed state");
+        assert!(
+            drain_events(&mut late).is_empty(),
+            "a rejected update must not become the replayed state"
+        );
     }
 
     #[test]
@@ -506,15 +558,33 @@ mod tests {
         let (mut server, path) = server_at(&dir);
         let mut notify = connect_subscribed(&mut server, &path, &["notify.control"]);
 
-        assert!(matches!(server.notify_command("notify.dnd", &serde_json::Value::Null), Some(Ok(None))));
-        assert!(matches!(server.notify_command("notify.dnd", &serde_json::json!({"mode": "off"})), Some(Ok(None))));
-        assert!(matches!(server.notify_command("notify.panel", &serde_json::json!({"mode": "open"})), Some(Ok(None))));
+        assert!(matches!(
+            server.notify_command("notify.dnd", &serde_json::Value::Null),
+            Some(Ok(None))
+        ));
+        assert!(matches!(
+            server.notify_command("notify.dnd", &serde_json::json!({"mode": "off"})),
+            Some(Ok(None))
+        ));
+        assert!(matches!(
+            server.notify_command("notify.panel", &serde_json::json!({"mode": "open"})),
+            Some(Ok(None))
+        ));
         assert_eq!(
             drain_events(&mut notify),
             vec![
-                ("notify.control".to_string(), serde_json::json!({"dnd": "toggle"})),
-                ("notify.control".to_string(), serde_json::json!({"dnd": "off"})),
-                ("notify.control".to_string(), serde_json::json!({"panel": "open"})),
+                (
+                    "notify.control".to_string(),
+                    serde_json::json!({"dnd": "toggle"})
+                ),
+                (
+                    "notify.control".to_string(),
+                    serde_json::json!({"dnd": "off"})
+                ),
+                (
+                    "notify.control".to_string(),
+                    serde_json::json!({"panel": "open"})
+                ),
             ]
         );
     }
@@ -523,10 +593,16 @@ mod tests {
     fn control_commands_fail_loudly_when_notify_is_not_listening() {
         let dir = tempdir().unwrap();
         let (mut server, path) = server_at(&dir);
-        assert_eq!(server.notify_command("notify.dnd", &serde_json::Value::Null), Some(Err("notify is not running".into())));
+        assert_eq!(
+            server.notify_command("notify.dnd", &serde_json::Value::Null),
+            Some(Err("notify is not running".into()))
+        );
         // A bar subscribed to `notifications` is not a listener for control events.
         let _bar = connect_subscribed(&mut server, &path, &["notifications"]);
-        assert_eq!(server.notify_command("notify.panel", &serde_json::Value::Null), Some(Err("notify is not running".into())));
+        assert_eq!(
+            server.notify_command("notify.panel", &serde_json::Value::Null),
+            Some(Err("notify is not running".into()))
+        );
     }
 
     #[test]
@@ -536,8 +612,16 @@ mod tests {
         let mut notify = connect_subscribed(&mut server, &path, &["notify.control"]);
         let r = server.notify_command("notify.dnd", &serde_json::json!({"mode": "maybe"}));
         assert_eq!(r, Some(Err("mode must be on, off or toggle".into())));
-        assert!(drain_events(&mut notify).is_empty(), "nothing is sent for a rejected request");
-        assert!(server.notify_command("config.reload", &serde_json::Value::Null).is_none(), "not ours");
+        assert!(
+            drain_events(&mut notify).is_empty(),
+            "nothing is sent for a rejected request"
+        );
+        assert!(
+            server
+                .notify_command("config.reload", &serde_json::Value::Null)
+                .is_none(),
+            "not ours"
+        );
     }
 
     /// The real notify client against the real server: the wire format, the
@@ -564,9 +648,12 @@ mod tests {
             let end = Instant::now() + Duration::from_secs(3);
             while Instant::now() < end {
                 for (cid, msg) in server.poll_incoming() {
-                    if let Some(ClientMessage::Cmd { cmd, args, .. }) =
-                        server.process_message(cid, msg, serde_json::json!({"p": 1}), serde_json::json!({"c": 2}))
-                    {
+                    if let Some(ClientMessage::Cmd { cmd, args, .. }) = server.process_message(
+                        cid,
+                        msg,
+                        serde_json::json!({"p": 1}),
+                        serde_json::json!({"c": 2}),
+                    ) {
                         let _ = server.notify_command(&cmd, &args);
                     }
                 }
@@ -579,23 +666,55 @@ mod tests {
         };
 
         // The client connects, says hello and subscribes to notify.control.
-        assert!(pump(&mut server, Box::new(|s| s.has_subscriber("notify.control"))), "notify never subscribed");
-        assert!(matches!(ipc.incoming.recv_timeout(Duration::from_secs(2)), Ok(Incoming::Connected { .. })));
-        assert_eq!(server.client_name(*server.clients.keys().next().unwrap()).as_deref(), Some("notify"));
+        assert!(
+            pump(
+                &mut server,
+                Box::new(|s| s.has_subscriber("notify.control"))
+            ),
+            "notify never subscribed"
+        );
+        assert!(matches!(
+            ipc.incoming.recv_timeout(Duration::from_secs(2)),
+            Ok(Incoming::Connected { .. })
+        ));
+        assert_eq!(
+            server
+                .client_name(*server.clients.keys().next().unwrap())
+                .as_deref(),
+            Some("notify")
+        );
 
         // A bar subscribes; notify publishes; the bar sees the bell state.
         let mut bar = connect_subscribed(&mut server, &path, &["notifications"]);
-        ipc.publish(NotificationsState { count: 4, dnd: false });
-        assert!(pump(&mut server, Box::new(|s| s.notifications.is_some())), "the state never arrived");
+        ipc.publish(NotificationsState {
+            count: 4,
+            dnd: false,
+        });
+        assert!(
+            pump(&mut server, Box::new(|s| s.notifications.is_some())),
+            "the state never arrived"
+        );
         assert_eq!(
             drain_events(&mut bar),
-            vec![("notifications".to_string(), serde_json::json!({"count": 4, "dnd": false}))]
+            vec![(
+                "notifications".to_string(),
+                serde_json::json!({"count": 4, "dnd": false})
+            )]
         );
 
         // `veil ctl notify.dnd` (no arguments) reaches notify as a toggle.
-        server.notify_command("notify.dnd", &serde_json::Value::Null).unwrap().unwrap();
+        server
+            .notify_command("notify.dnd", &serde_json::Value::Null)
+            .unwrap()
+            .unwrap();
         let got = ipc.incoming.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(got, Incoming::Control(Control { dnd: Some(DndMode::Toggle), panel: None }));
+        assert_eq!(
+            got,
+            Incoming::Control(Control {
+                dnd: Some(DndMode::Toggle),
+                panel: None
+            })
+        );
 
         // A bar that starts later is told the current bell state straight away.
         let mut late = connect_subscribed(&mut server, &path, &["notifications"]);
@@ -620,7 +739,12 @@ mod tests {
         let sub = ClientMessage::Subscribe {
             topics: vec!["workspaces".into()],
         };
-        server.process_message(client_id, sub, serde_json::Value::Null, serde_json::Value::Null);
+        server.process_message(
+            client_id,
+            sub,
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+        );
 
         // Broadcast workspaces event
         server.broadcast("workspaces", serde_json::json!({ "active": 2 }));

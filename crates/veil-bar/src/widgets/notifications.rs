@@ -67,7 +67,10 @@ impl Widget for NotificationsWidget {
     }
 
     fn on_click(&mut self, _x: f32) -> Option<Action> {
-        Some(Action::Ipc { cmd: veil_ipc::commands::NOTIFY_PANEL.into(), args: serde_json::json!({ "mode": "toggle" }) })
+        Some(Action::Ipc {
+            cmd: veil_ipc::commands::NOTIFY_PANEL.into(),
+            args: serde_json::json!({ "mode": "toggle" }),
+        })
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {

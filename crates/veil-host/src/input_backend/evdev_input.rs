@@ -6,14 +6,17 @@
 //! motion is relative (REL_X/REL_Y); we accumulate a virtual cursor in
 //! compositor pixels and clamp it to the output extent.
 
-use super::{InputBackend, InputCtx};
-use crate::input::InputCmd;
 use super::dwt::Dwt;
+use super::sysrq::SysRqBridge;
 use super::tablet::{self, Buttons, Tablet};
 use super::touchpad::{self, Touchpad};
-use super::sysrq::SysRqBridge;
 use super::touchscreen::{self, Touchscreen};
-use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, PropType, RelativeAxisCode, SwitchCode, SynchronizationCode};
+use super::{InputBackend, InputCtx};
+use crate::input::InputCmd;
+use evdev::{
+    AbsoluteAxisCode, Device, EventSummary, KeyCode, PropType, RelativeAxisCode, SwitchCode,
+    SynchronizationCode,
+};
 use std::os::unix::io::AsRawFd;
 use std::sync::atomic::Ordering;
 
@@ -103,7 +106,10 @@ fn touchpad_resolution(dev: &Device) -> Option<(f32, f32)> {
     if dev.properties().contains(PropType::DIRECT) {
         return None; // touchscreen
     }
-    if !dev.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_TOOL_FINGER)) {
+    if !dev
+        .supported_keys()
+        .is_some_and(|k| k.contains(KeyCode::BTN_TOOL_FINGER))
+    {
         return None;
     }
     let mut res = (0.0f32, 0.0f32);
@@ -178,7 +184,11 @@ impl EvdevInput {
                         if let Some(info) = &tb {
                             eprintln!(
                                 "[veil-host] evdev: {path:?} is a {}",
-                                if info.pen { "pen digitizer" } else { "absolute pointer" }
+                                if info.pen {
+                                    "pen digitizer"
+                                } else {
+                                    "absolute pointer"
+                                }
                             );
                         }
                         tablets.push(tb.map(|i| Tablet::new(i.x, i.y, i.pen)));
@@ -379,7 +389,8 @@ impl InputBackend for EvdevInput {
                     }
                 }
             }
-            let n = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, timeout_ms) };
+            let n =
+                unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, timeout_ms) };
             if active {
                 let now = std::time::Instant::now();
                 let mut timer_out: Vec<touchscreen::Out> = Vec::new();
@@ -417,7 +428,15 @@ impl InputBackend for EvdevInput {
                         tb.release_all(&mut gone_out);
                         let comp_w = geom.comp_w.load(Ordering::Relaxed) as i32;
                         let comp_h = geom.comp_h.load(Ordering::Relaxed) as i32;
-                        emit_tablet(&tx, gone_out, &mut buttons, &mut cx, &mut cy, comp_w, comp_h);
+                        emit_tablet(
+                            &tx,
+                            gone_out,
+                            &mut buttons,
+                            &mut cx,
+                            &mut cy,
+                            comp_w,
+                            comp_h,
+                        );
                     }
                     pfds[i].fd = -1; // poll skips negative fds
                     continue;
@@ -459,7 +478,11 @@ impl InputBackend for EvdevInput {
                                 tp.abs(axis.0, value);
                                 true
                             }
-                            EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
+                            EventSummary::Synchronization(
+                                _,
+                                SynchronizationCode::SYN_REPORT,
+                                _,
+                            ) => {
                                 if active {
                                     tp.sync(&mut tp_out);
                                 }
@@ -484,7 +507,11 @@ impl InputBackend for EvdevInput {
                                 ts.abs(axis.0, value);
                                 true
                             }
-                            EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
+                            EventSummary::Synchronization(
+                                _,
+                                SynchronizationCode::SYN_REPORT,
+                                _,
+                            ) => {
                                 if active {
                                     // The kernel's own timestamp for this frame: several
                                     // frames can arrive in one read, and finger speed
@@ -513,7 +540,11 @@ impl InputBackend for EvdevInput {
                                 tb.abs(axis.0, value);
                                 true
                             }
-                            EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
+                            EventSummary::Synchronization(
+                                _,
+                                SynchronizationCode::SYN_REPORT,
+                                _,
+                            ) => {
                                 if active {
                                     tb.sync(&mut tb_out);
                                 }
@@ -823,7 +854,10 @@ impl EventClock {
         }
         let base = std::time::Instant::now();
         let base_ts = if monotonic {
-            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            let mut ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
             // SAFETY: valid pointer to a timespec.
             unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
             std::time::Duration::new(ts.tv_sec.max(0) as u64, ts.tv_nsec.max(0) as u32)

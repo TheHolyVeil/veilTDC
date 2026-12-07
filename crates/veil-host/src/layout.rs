@@ -779,10 +779,33 @@ mod tests {
 
     #[test]
     fn inset_and_inflate_round_trip_and_clamp() {
-        let r = Rect { x: 10, y: 20, w: 100, h: 50 };
-        assert_eq!(r.inset(4), Rect { x: 14, y: 24, w: 92, h: 42 });
+        let r = Rect {
+            x: 10,
+            y: 20,
+            w: 100,
+            h: 50,
+        };
+        assert_eq!(
+            r.inset(4),
+            Rect {
+                x: 14,
+                y: 24,
+                w: 92,
+                h: 42
+            }
+        );
         assert_eq!(r.inset(4).inflate(4), r);
-        assert_eq!(Rect { x: 0, y: 0, w: 3, h: 3 }.inset(4).w, 1);
+        assert_eq!(
+            Rect {
+                x: 0,
+                y: 0,
+                w: 3,
+                h: 3
+            }
+            .inset(4)
+            .w,
+            1
+        );
     }
 
     fn scroll() -> Layout {
@@ -797,7 +820,15 @@ mod tests {
         let mut l = scroll();
         l.sync_view(5, 100);
         let r = l.rects(5, 100, 80);
-        assert_eq!(r[0], Rect { x: 0, y: 0, w: 50, h: 80 });
+        assert_eq!(
+            r[0],
+            Rect {
+                x: 0,
+                y: 0,
+                w: 50,
+                h: 80
+            }
+        );
         assert_eq!(r[1].x, 50);
     }
 
@@ -829,10 +860,21 @@ mod tests {
 
     #[test]
     fn zoom_fills_focused_and_parks_the_rest() {
-        let mut l = Layout { focused: 1, ..Default::default() };
+        let mut l = Layout {
+            focused: 1,
+            ..Default::default()
+        };
         l.toggle_zoom();
         let r = l.rects(3, 100, 80);
-        assert_eq!(r[1], Rect { x: 0, y: 0, w: 100, h: 80 });
+        assert_eq!(
+            r[1],
+            Rect {
+                x: 0,
+                y: 0,
+                w: 100,
+                h: 80
+            }
+        );
         for i in [0, 2] {
             assert!(!r[i].contains(0, 0) && r[i].x + (r[i].w as i32) < -1000);
         }
@@ -845,14 +887,23 @@ mod tests {
     #[test]
     fn a_new_window_does_not_unzoom_and_halve_the_old_one() {
         for mode in [LayoutMode::Dwindle, LayoutMode::Scroll] {
-            let mut l = Layout { focused: 0, mode, ..Default::default() };
+            let mut l = Layout {
+                focused: 0,
+                mode,
+                ..Default::default()
+            };
             l.toggle_zoom();
             // a second window opens on a zoomed first one
             l.window_opened(2);
             assert!(l.zoomed, "{mode:?}: fake fullscreen is the user's choice");
             assert_eq!(l.focused, 1, "{mode:?}: the new window takes focus");
             let r = l.rects(2, 100, 80);
-            let full = Rect { x: 0, y: 0, w: 100, h: 80 };
+            let full = Rect {
+                x: 0,
+                y: 0,
+                w: 100,
+                h: 80,
+            };
             assert_eq!(r[1], full, "{mode:?}: the new window fills the area");
             // the old one is parked off-screen at its normal size, never halved
             assert!(r[0].x + (r[0].w as i32) < -1000, "{mode:?}");
@@ -939,7 +990,10 @@ mod rect_clip_tests {
 
     #[test]
     fn intersect_of_disjoint_or_touching_rects_is_empty() {
-        assert!(r(0, 0, 10, 10).intersect(&r(10, 0, 5, 5)).is_empty(), "edges touch only");
+        assert!(
+            r(0, 0, 10, 10).intersect(&r(10, 0, 5, 5)).is_empty(),
+            "edges touch only"
+        );
         assert!(r(0, 0, 10, 10).intersect(&r(50, 50, 5, 5)).is_empty());
         assert!(r(0, 0, 10, 10).intersect(&r(-20, 0, 5, 5)).is_empty());
     }
@@ -956,7 +1010,9 @@ mod rect_clip_tests {
     #[test]
     fn union_then_intersect_with_output_stays_inside_it() {
         // The shape of the damage path: accumulate, then clamp to the output.
-        let d = r(-10, -10, 30, 30).union(&r(1900, 1070, 40, 40)).clamp_to(1920, 1080);
+        let d = r(-10, -10, 30, 30)
+            .union(&r(1900, 1070, 40, 40))
+            .clamp_to(1920, 1080);
         assert_eq!(d, r(0, 0, 1920, 1080));
         assert_eq!(d.intersect(&r(0, 0, 1920, 1080)), d);
     }

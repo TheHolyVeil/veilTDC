@@ -27,7 +27,9 @@
 use super::*;
 use wayland_protocols::ext::workspace::v1::server::{
     ext_workspace_group_handle_v1::{self, ExtWorkspaceGroupHandleV1, GroupCapabilities},
-    ext_workspace_handle_v1::{self, ExtWorkspaceHandleV1, State as WsState, WorkspaceCapabilities},
+    ext_workspace_handle_v1::{
+        self, ExtWorkspaceHandleV1, State as WsState, WorkspaceCapabilities,
+    },
     ext_workspace_manager_v1::{self, ExtWorkspaceManagerV1},
 };
 use wayland_server::backend::ClientId;
@@ -58,7 +60,11 @@ fn coordinates(n: u8) -> Vec<u8> {
 }
 
 fn ws_state(active: bool) -> WsState {
-    if active { WsState::Active } else { WsState::empty() }
+    if active {
+        WsState::Active
+    } else {
+        WsState::empty()
+    }
 }
 
 /// What changed between two snapshots of "active workspace per monitor".
@@ -82,7 +88,11 @@ fn diff(known: &[u8], now: &[u8]) -> Change {
         .filter(|(_, (a, b))| a != b)
         .map(|(mon, (a, b))| (mon, *a, *b))
         .collect();
-    if moved.is_empty() { Change::None } else { Change::Switched(moved) }
+    if moved.is_empty() {
+        Change::None
+    } else {
+        Change::Switched(moved)
+    }
 }
 
 /// One group handle plus its nine workspace handles, for one client.
@@ -160,7 +170,10 @@ fn announce(
         groups.push(GroupRes { group, workspaces });
     }
     manager.done();
-    Some(Bound { manager: manager.clone(), groups })
+    Some(Bound {
+        manager: manager.clone(),
+        groups,
+    })
 }
 
 /// Tell one client everything is gone (the client then destroys the handles).
@@ -349,7 +362,10 @@ mod tests {
     fn diff_spots_switches_and_monitor_changes() {
         assert_eq!(diff(&[0, 3], &[0, 3]), Change::None);
         assert_eq!(diff(&[0, 3], &[2, 3]), Change::Switched(vec![(0, 0, 2)]));
-        assert_eq!(diff(&[0, 3], &[1, 4]), Change::Switched(vec![(0, 0, 1), (1, 3, 4)]));
+        assert_eq!(
+            diff(&[0, 3], &[1, 4]),
+            Change::Switched(vec![(0, 0, 1), (1, 3, 4)])
+        );
         assert_eq!(diff(&[0], &[0, 0]), Change::Rebuild);
         assert_eq!(diff(&[0, 0], &[0]), Change::Rebuild);
     }

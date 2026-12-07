@@ -227,7 +227,10 @@ pub struct Sample {
 pub fn sample_rgba(rgba: &[u8], width: u32, height: u32) -> Sample {
     let total_pixels = (rgba.len() / 4).min(width as usize * height as usize);
     if total_pixels == 0 {
-        return Sample { accent: DEFAULT_ACCENT, lightness: 0.0 };
+        return Sample {
+            accent: DEFAULT_ACCENT,
+            lightness: 0.0,
+        };
     }
     let stride = (total_pixels / SAMPLE_BUDGET).max(1);
 
@@ -292,7 +295,10 @@ pub fn sample_rgba(rgba: &[u8], width: u32, height: u32) -> Sample {
     }
 
     if sampled == 0 {
-        return Sample { accent: DEFAULT_ACCENT, lightness: 0.0 };
+        return Sample {
+            accent: DEFAULT_ACCENT,
+            lightness: 0.0,
+        };
     }
     let lightness = (luminance_sum / sampled as f32).cbrt();
 
@@ -303,7 +309,11 @@ pub fn sample_rgba(rgba: &[u8], width: u32, height: u32) -> Sample {
         };
         let w = bin_weights[bin].max(0.0001);
         let (r, g, b) = rotate_hue((bin_r[bin] / w, bin_g[bin] / w, bin_b[bin] / w), rot);
-        let (r, g, b) = (r.clamp(0.0, 255.0), g.clamp(0.0, 255.0), b.clamp(0.0, 255.0));
+        let (r, g, b) = (
+            r.clamp(0.0, 255.0),
+            g.clamp(0.0, 255.0),
+            b.clamp(0.0, 255.0),
+        );
 
         // Keep the accent in a readable brightness band.
         let luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -370,7 +380,11 @@ fn ensure_contrast(c: Rgb, against: &[Rgb], min: f32, lighter: bool) -> Rgb {
     }
     let (mut l, ch, h) = rgb_to_oklch(c);
     loop {
-        l = if lighter { (l + 0.01).min(1.0) } else { (l - 0.01).max(0.0) };
+        l = if lighter {
+            (l + 0.01).min(1.0)
+        } else {
+            (l - 0.01).max(0.0)
+        };
         let cand = oklch_to_rgb(l, ch, h);
         if ok(cand) {
             return cand;
@@ -380,7 +394,11 @@ fn ensure_contrast(c: Rgb, against: &[Rgb], min: f32, lighter: bool) -> Rgb {
         }
     }
     // Pure white or black always clears the bars against our surfaces.
-    if lighter { [255, 255, 255] } else { [0, 0, 0] }
+    if lighter {
+        [255, 255, 255]
+    } else {
+        [0, 0, 0]
+    }
 }
 
 /// Derive the eleven tokens from an accent. `Auto` is treated as dark here;
@@ -391,7 +409,11 @@ pub fn from_accent(accent: Rgb, mode: Mode) -> Tokens {
 
     // Surfaces carry a whisper of the accent's hue. A grey accent gives grey
     // surfaces rather than inventing a tint.
-    let sc = if accent_chroma < 0.02 { 0.0 } else { (accent_chroma * 0.12).clamp(0.006, 0.03) };
+    let sc = if accent_chroma < 0.02 {
+        0.0
+    } else {
+        (accent_chroma * 0.12).clamp(0.006, 0.03)
+    };
     let tint = |l: f32| oklch_to_rgb(l, sc, hue);
 
     let (bg, surface, surface_hi, border) = if light {
@@ -408,14 +430,34 @@ pub fn from_accent(accent: Rgb, mode: Mode) -> Tokens {
     // trace of the hue, then slide until it clears 7:1 on every surface.
     let text_hue_chroma = sc.min(0.012);
     let text = if light {
-        ensure_contrast(oklch_to_rgb(0.2, text_hue_chroma, hue), &surfaces, 7.0, false)
+        ensure_contrast(
+            oklch_to_rgb(0.2, text_hue_chroma, hue),
+            &surfaces,
+            7.0,
+            false,
+        )
     } else {
-        ensure_contrast(oklch_to_rgb(0.95, text_hue_chroma, hue), &surfaces, 7.0, true)
+        ensure_contrast(
+            oklch_to_rgb(0.95, text_hue_chroma, hue),
+            &surfaces,
+            7.0,
+            true,
+        )
     };
     let text_dim = if light {
-        ensure_contrast(oklch_to_rgb(0.48, text_hue_chroma, hue), &surfaces, 4.5, false)
+        ensure_contrast(
+            oklch_to_rgb(0.48, text_hue_chroma, hue),
+            &surfaces,
+            4.5,
+            false,
+        )
     } else {
-        ensure_contrast(oklch_to_rgb(0.70, text_hue_chroma, hue), &surfaces, 4.5, true)
+        ensure_contrast(
+            oklch_to_rgb(0.70, text_hue_chroma, hue),
+            &surfaces,
+            4.5,
+            true,
+        )
     };
 
     // Text on top of an accent fill: near-black or near-white, whichever
@@ -432,7 +474,12 @@ pub fn from_accent(accent: Rgb, mode: Mode) -> Tokens {
     // Status colours: fixed hues, nudged for contrast on the surfaces.
     let status_l = if light { 0.50 } else { 0.76 };
     let status = |h: f32| {
-        ensure_contrast(oklch_to_rgb(status_l, 0.15, h), &[surface, surface_hi], 4.5, !light)
+        ensure_contrast(
+            oklch_to_rgb(status_l, 0.15, h),
+            &[surface, surface_hi],
+            4.5,
+            !light,
+        )
     };
 
     Tokens {
@@ -507,7 +554,11 @@ fn srgb_to_lin(v: u8) -> f32 {
 
 fn lin_to_srgb(v: f32) -> u8 {
     let v = v.clamp(0.0, 1.0);
-    let s = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    let s = if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
     (s * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
@@ -543,7 +594,11 @@ fn lab_to_rgb(l: f32, a: f32, b: f32) -> Rgb {
 
 fn rgb_to_oklch(c: Rgb) -> (f32, f32, f32) {
     let [l, a, b] = rgb_to_oklab(c);
-    (l, (a * a + b * b).sqrt(), b.atan2(a).to_degrees().rem_euclid(360.0))
+    (
+        l,
+        (a * a + b * b).sqrt(),
+        b.atan2(a).to_degrees().rem_euclid(360.0),
+    )
 }
 
 /// OKLCH to sRGB. Out-of-gamut requests lose chroma, not lightness or hue.
@@ -578,7 +633,10 @@ mod tests {
     }
 
     fn mixed(parts: &[((u8, u8, u8), usize)]) -> Vec<u8> {
-        parts.iter().flat_map(|&((r, g, b), n)| solid(r, g, b, n)).collect()
+        parts
+            .iter()
+            .flat_map(|&((r, g, b), n)| solid(r, g, b, n))
+            .collect()
     }
 
     fn accent_of(px: &[u8], w: u32, h: u32) -> Rgb {
@@ -594,7 +652,10 @@ mod tests {
     fn blue_graded_wallpaper_takes_its_accent_from_the_minority_hue() {
         let px = mixed(&[(NORD_BLUE, 90), (NORD_ORANGE, 5), ((90, 90, 90), 5)]);
         let a = accent_of(&px, 100, 1);
-        assert!(a[0] as i32 > a[2] as i32 + 30, "accent should be warm, got {a:?}");
+        assert!(
+            a[0] as i32 > a[2] as i32 + 30,
+            "accent should be warm, got {a:?}"
+        );
     }
 
     #[test]
@@ -620,7 +681,11 @@ mod tests {
     fn rotate_hue_180_swaps_blue_and_orange_sides() {
         let (r, g, b) = rotate_hue((94.0, 129.0, 172.0), 180.0);
         assert!(r > g && g > b, "blue -> orange: {r} {g} {b}");
-        assert_eq!(rotate_hue((90.0, 90.0, 90.0), 180.0), (90.0, 90.0, 90.0), "grey untouched");
+        assert_eq!(
+            rotate_hue((90.0, 90.0, 90.0), 180.0),
+            (90.0, 90.0, 90.0),
+            "grey untouched"
+        );
     }
 
     #[test]
@@ -647,7 +712,9 @@ mod tests {
 
     #[test]
     fn transparent_and_black_images_fall_back_sanely() {
-        let clear: Vec<u8> = std::iter::repeat_n([255u8, 0, 0, 0], 400).flatten().collect();
+        let clear: Vec<u8> = std::iter::repeat_n([255u8, 0, 0, 0], 400)
+            .flatten()
+            .collect();
         assert_eq!(accent_of(&clear, 20, 20), DEFAULT_ACCENT);
         let t = from_rgba(&solid(0, 0, 0, 400), 20, 20, Mode::Dark);
         assert!(contrast(t.accent, t.surface) >= 4.5);
@@ -656,24 +723,46 @@ mod tests {
     #[test]
     fn extraction_is_deterministic() {
         let px = mixed(&[(NORD_BLUE, 60), (NORD_ORANGE, 30), ((20, 20, 20), 10)]);
-        assert_eq!(from_rgba(&px, 100, 1, Mode::Dark), from_rgba(&px, 100, 1, Mode::Dark));
+        assert_eq!(
+            from_rgba(&px, 100, 1, Mode::Dark),
+            from_rgba(&px, 100, 1, Mode::Dark)
+        );
     }
 
     // ── tokens ──
 
     fn check_contrast_guarantees(accent: Rgb, mode: Mode) {
         let t = from_accent(accent, mode);
-        for (name, s) in [("bg", t.bg), ("surface", t.surface), ("surface_hi", t.surface_hi)] {
-            assert!(contrast(t.text, s) >= 7.0, "{mode:?} text on {name} for {accent:?}");
-            assert!(contrast(t.text_dim, s) >= 4.5, "{mode:?} text_dim on {name} for {accent:?}");
+        for (name, s) in [
+            ("bg", t.bg),
+            ("surface", t.surface),
+            ("surface_hi", t.surface_hi),
+        ] {
+            assert!(
+                contrast(t.text, s) >= 7.0,
+                "{mode:?} text on {name} for {accent:?}"
+            );
+            assert!(
+                contrast(t.text_dim, s) >= 4.5,
+                "{mode:?} text_dim on {name} for {accent:?}"
+            );
         }
         for s in [t.surface, t.surface_hi] {
-            assert!(contrast(t.accent, s) >= 4.5, "{mode:?} accent on {s:?} for {accent:?}");
+            assert!(
+                contrast(t.accent, s) >= 4.5,
+                "{mode:?} accent on {s:?} for {accent:?}"
+            );
             for (n, c) in [("ok", t.ok), ("warn", t.warn), ("err", t.err)] {
-                assert!(contrast(c, s) >= 4.5, "{mode:?} {n} on {s:?} for {accent:?}");
+                assert!(
+                    contrast(c, s) >= 4.5,
+                    "{mode:?} {n} on {s:?} for {accent:?}"
+                );
             }
         }
-        assert!(contrast(t.accent_text, t.accent) >= 4.5, "{mode:?} accent_text for {accent:?}");
+        assert!(
+            contrast(t.accent_text, t.accent) >= 4.5,
+            "{mode:?} accent_text for {accent:?}"
+        );
     }
 
     #[test]
@@ -692,7 +781,10 @@ mod tests {
     #[test]
     fn sage_accent_keeps_the_sage_look() {
         let t = from_accent(DEFAULT_ACCENT, Mode::Dark);
-        assert_eq!(t.accent, DEFAULT_ACCENT, "an already-readable accent is not touched");
+        assert_eq!(
+            t.accent, DEFAULT_ACCENT,
+            "an already-readable accent is not touched"
+        );
     }
 
     #[test]
@@ -707,7 +799,10 @@ mod tests {
     fn grey_accent_gives_grey_surfaces() {
         let t = from_accent([150, 150, 150], Mode::Dark);
         let s = t.surface;
-        assert!((s[0] as i32 - s[2] as i32).abs() <= 2, "tinted a grey wallpaper: {s:?}");
+        assert!(
+            (s[0] as i32 - s[2] as i32).abs() <= 2,
+            "tinted a grey wallpaper: {s:?}"
+        );
     }
 
     #[test]
@@ -751,7 +846,12 @@ mod tests {
     fn hex_round_trips() {
         let t = from_accent([123, 45, 200], Mode::Dark);
         let entries = t.hex_entries();
-        let back = Tokens::from_hex_lookup(|k| entries.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str()));
+        let back = Tokens::from_hex_lookup(|k| {
+            entries
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| v.as_str())
+        });
         assert_eq!(back, t);
         assert_eq!(parse_hex("#9db08a"), Some(DEFAULT_ACCENT));
         assert_eq!(parse_hex("9db08a"), Some(DEFAULT_ACCENT));

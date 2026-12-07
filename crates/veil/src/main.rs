@@ -123,7 +123,8 @@ fn handle_ctl(args: &[String]) -> std::io::Result<()> {
         return Ok(());
     }
 
-    let sock_path = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), std::path::PathBuf::from);
+    let sock_path = std::env::var("VEIL_IPC_SOCKET")
+        .map_or_else(|_| veil_ipc::socket_path(), std::path::PathBuf::from);
 
     let mut stream = UnixStream::connect(&sock_path)?;
 
@@ -132,7 +133,8 @@ fn handle_ctl(args: &[String]) -> std::io::Result<()> {
         version: veil_ipc::PROTOCOL_VERSION,
         name: "veil-ctl".into(),
     };
-    stream.write_all(&veil_ipc::encode(&hello).map_err(|e| std::io::Error::other(e.to_string()))?)?;
+    stream
+        .write_all(&veil_ipc::encode(&hello).map_err(|e| std::io::Error::other(e.to_string()))?)?;
 
     let cmd_name = &args[0];
     let msg = match cmd_name.as_str() {
@@ -191,22 +193,26 @@ fn handle_ctl(args: &[String]) -> std::io::Result<()> {
         if n == 0 {
             return Err(std::io::Error::other("compositor closed the connection"));
         }
-        frames.push(&buf[..n]).map_err(|e| std::io::Error::other(e.to_string()))?;
+        frames
+            .push(&buf[..n])
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         while let Ok(Some(m)) = frames.next_frame::<veil_ipc::ServerMessage>() {
             match m {
-                veil_ipc::ServerMessage::Reply { ok, error, data, .. } if want_reply => {
-                    match (ok, error) {
-                        (true, _) => {
-                            if let Some(d) = data {
-                                println!("{d}");
-                            }
-                            return Ok(());
+                veil_ipc::ServerMessage::Reply {
+                    ok, error, data, ..
+                } if want_reply => match (ok, error) {
+                    (true, _) => {
+                        if let Some(d) = data {
+                            println!("{d}");
                         }
-                        (false, e) => {
-                            return Err(std::io::Error::other(e.unwrap_or_else(|| "command failed".into())));
-                        }
+                        return Ok(());
                     }
-                }
+                    (false, e) => {
+                        return Err(std::io::Error::other(
+                            e.unwrap_or_else(|| "command failed".into()),
+                        ));
+                    }
+                },
                 veil_ipc::ServerMessage::Pong if !want_reply => {
                     println!("pong");
                     return Ok(());

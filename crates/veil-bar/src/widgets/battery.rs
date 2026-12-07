@@ -91,11 +91,17 @@ pub fn read_battery_info(base: &Path) -> Option<BatteryInfo> {
 
 fn read_time_left(path: &Path, charging: bool) -> Option<(u32, u32)> {
     let read_val = |name: &str| -> Option<f64> {
-        fs::read_to_string(path.join(name)).ok()?.trim().parse::<f64>().ok()
+        fs::read_to_string(path.join(name))
+            .ok()?
+            .trim()
+            .parse::<f64>()
+            .ok()
     };
 
     // Prefer energy_now / power_now, fall back to charge_now / current_now
-    let (now, rate, full) = if let (Some(e_now), Some(p_now)) = (read_val("energy_now"), read_val("power_now")) {
+    let (now, rate, full) = if let (Some(e_now), Some(p_now)) =
+        (read_val("energy_now"), read_val("power_now"))
+    {
         (e_now, p_now, read_val("energy_full"))
     } else if let (Some(c_now), Some(i_now)) = (read_val("charge_now"), read_val("current_now")) {
         (c_now, i_now, read_val("charge_full"))

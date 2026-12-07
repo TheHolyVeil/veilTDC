@@ -29,14 +29,21 @@ impl History {
         if let Ok(text) = std::fs::read_to_string(path) {
             for line in text.lines() {
                 let mut f = line.splitn(3, '\t');
-                let (Some(count), Some(last), Some(id)) = (f.next(), f.next(), f.next()) else { continue };
-                let (Ok(count), Ok(last)) = (count.parse::<u32>(), last.parse::<u64>()) else { continue };
+                let (Some(count), Some(last), Some(id)) = (f.next(), f.next(), f.next()) else {
+                    continue;
+                };
+                let (Ok(count), Ok(last)) = (count.parse::<u32>(), last.parse::<u64>()) else {
+                    continue;
+                };
                 if !id.is_empty() {
                     entries.insert(id.to_string(), (count, last));
                 }
             }
         }
-        History { entries, path: Some(path.to_path_buf()) }
+        History {
+            entries,
+            path: Some(path.to_path_buf()),
+        }
     }
 
     /// `$XDG_STATE_HOME/veil/launcher-history`, falling back to
@@ -45,14 +52,20 @@ impl History {
         let base = std::env::var_os("XDG_STATE_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| Path::new(&h).join(".local/state")))?;
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|v| !v.is_empty())
+                    .map(|h| Path::new(&h).join(".local/state"))
+            })?;
         Some(base.join("veil").join("launcher-history"))
     }
 
     /// Ranking bonus for `id` at `now` (unix seconds): up to 120 for how often
     /// and up to 60 for how recently. Zero for something never launched.
     pub fn boost(&self, id: &str, now: u64) -> i32 {
-        let Some(&(count, last)) = self.entries.get(id) else { return 0 };
+        let Some(&(count, last)) = self.entries.get(id) else {
+            return 0;
+        };
         let often = count.min(10) as i32 * 12;
         let age = now.saturating_sub(last);
         let recent = if age < DAY {
@@ -92,7 +105,8 @@ impl History {
         if self.entries.len() <= MAX_ENTRIES {
             return;
         }
-        let mut by_age: Vec<(u64, String)> = self.entries.iter().map(|(k, v)| (v.1, k.clone())).collect();
+        let mut by_age: Vec<(u64, String)> =
+            self.entries.iter().map(|(k, v)| (v.1, k.clone())).collect();
         by_age.sort();
         for (_, id) in by_age.into_iter().take(self.entries.len() - MAX_ENTRIES) {
             self.entries.remove(&id);
@@ -103,7 +117,10 @@ impl History {
         let Some(path) = &self.path else { return };
         let mut lines: Vec<(&String, &(u32, u64))> = self.entries.iter().collect();
         lines.sort_by(|a, b| b.1 .1.cmp(&a.1 .1).then_with(|| a.0.cmp(b.0)));
-        let body: String = lines.iter().map(|(id, (c, t))| format!("{c}\t{t}\t{id}\n")).collect();
+        let body: String = lines
+            .iter()
+            .map(|(id, (c, t))| format!("{c}\t{t}\t{id}\n"))
+            .collect();
         if let Some(dir) = path.parent() {
             if std::fs::create_dir_all(dir).is_err() {
                 return;
@@ -172,7 +189,10 @@ mod tests {
         let again = History::load(&path);
         assert_eq!(again.len(), 2);
         assert_eq!(again.boost("foot.desktop", T + 9), 24 + 60);
-        assert!(!path.with_extension("tmp").exists(), "no leftover temp file");
+        assert!(
+            !path.with_extension("tmp").exists(),
+            "no leftover temp file"
+        );
     }
 
     #[test]
@@ -211,6 +231,9 @@ mod tests {
         }
         assert_eq!(h.len(), MAX_ENTRIES);
         assert_eq!(h.boost("app0.desktop", T), 0, "oldest gone");
-        assert!(h.boost(&format!("app{}.desktop", MAX_ENTRIES + 24), T + 1000) > 0, "newest kept");
+        assert!(
+            h.boost(&format!("app{}.desktop", MAX_ENTRIES + 24), T + 1000) > 0,
+            "newest kept"
+        );
     }
 }

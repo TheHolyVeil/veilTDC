@@ -43,7 +43,10 @@ impl NetworkWidget {
             };
             (link, ssid)
         });
-        Self { poll, seen: Seen::default() }
+        Self {
+            poll,
+            seen: Seen::default(),
+        }
     }
 }
 
@@ -112,7 +115,12 @@ fn wireless_signal(proc_wireless: &Path, iface: &str) -> Option<u8> {
             return None;
         }
         // columns: status, link quality (0..=70), level, noise, ...
-        let link: f32 = rest.split_whitespace().nth(1)?.trim_end_matches('.').parse().ok()?;
+        let link: f32 = rest
+            .split_whitespace()
+            .nth(1)?
+            .trim_end_matches('.')
+            .parse()
+            .ok()?;
         Some((link * 100.0 / 70.0).round().clamp(0.0, 100.0) as u8)
     })
 }
@@ -122,7 +130,10 @@ pub fn probe(net: &Path, proc_wireless: &Path) -> Link {
     let Ok(rd) = fs::read_dir(net) else {
         return Link::Down;
     };
-    let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut names: Vec<String> = rd
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
     names.sort();
 
     let mut wired = false;
@@ -131,7 +142,10 @@ pub fn probe(net: &Path, proc_wireless: &Path) -> Link {
             continue;
         }
         if net.join(iface).join("wireless").exists() {
-            return Link::Wifi { iface: iface.clone(), signal: wireless_signal(proc_wireless, iface) };
+            return Link::Wifi {
+                iface: iface.clone(),
+                signal: wireless_signal(proc_wireless, iface),
+            };
         }
         wired = true;
     }
@@ -181,7 +195,13 @@ mod tests {
         nic(&net, "wlan0", true, true, "up");
         let proc = t.path().join("wireless");
         fs::write(&proc, PROC).unwrap();
-        assert_eq!(probe(&net, &proc), Link::Wifi { iface: "wlan0".into(), signal: Some(70) });
+        assert_eq!(
+            probe(&net, &proc),
+            Link::Wifi {
+                iface: "wlan0".into(),
+                signal: Some(70)
+            }
+        );
     }
 
     #[test]
@@ -201,7 +221,10 @@ mod tests {
         nic(&net, "enp5s0", true, false, "down");
         nic(&net, "wlan0", true, true, "down");
         assert_eq!(probe(&net, &t.path().join("none")), Link::Down);
-        assert_eq!(probe(&t.path().join("missing"), &t.path().join("none")), Link::Down);
+        assert_eq!(
+            probe(&t.path().join("missing"), &t.path().join("none")),
+            Link::Down
+        );
     }
 
     #[test]
@@ -210,7 +233,10 @@ mod tests {
         let net = t.path().join("net");
         nic(&net, "enp5s0", true, false, "up");
         nic(&net, "wlan0", true, true, "up");
-        assert!(matches!(probe(&net, &t.path().join("none")), Link::Wifi { signal: None, .. }));
+        assert!(matches!(
+            probe(&net, &t.path().join("none")),
+            Link::Wifi { signal: None, .. }
+        ));
     }
 
     #[test]

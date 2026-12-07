@@ -37,7 +37,13 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_summary: 256, max_body: 4096, max_image_edge: 128, max_actions: 4, history: 100 }
+        Limits {
+            max_summary: 256,
+            max_body: 4096,
+            max_image_edge: 128,
+            max_actions: 4,
+            history: 100,
+        }
     }
 }
 
@@ -73,7 +79,10 @@ pub fn parse_actions(raw: &[String], max_buttons: usize) -> Vec<Action> {
             }
             buttons += 1;
         }
-        out.push(Action { key: key.clone(), label: text::clean_line(label, MAX_ACTION_LABEL) });
+        out.push(Action {
+            key: key.clone(),
+            label: text::clean_line(label, MAX_ACTION_LABEL),
+        });
     }
     out
 }
@@ -127,7 +136,11 @@ impl Image {
         let format_ok = raw.bits_per_sample == 8
             && ((raw.channels == 3 && !raw.has_alpha) || (raw.channels == 4 && raw.has_alpha));
         if !format_ok {
-            return Err(ImageError::Format(raw.bits_per_sample, raw.channels, raw.has_alpha));
+            return Err(ImageError::Format(
+                raw.bits_per_sample,
+                raw.channels,
+                raw.has_alpha,
+            ));
         }
         let (w, h, ch) = (w as usize, h as usize, raw.channels as usize);
         let stride = usize::try_from(raw.rowstride).map_err(|_| ImageError::Rowstride)?;
@@ -136,13 +149,20 @@ impl Image {
             return Err(ImageError::Rowstride);
         }
         // The last row may stop at the end of its pixels, without padding.
-        let need = stride.checked_mul(h - 1).and_then(|v| v.checked_add(row)).ok_or(ImageError::TooLarge)?;
+        let need = stride
+            .checked_mul(h - 1)
+            .and_then(|v| v.checked_add(row))
+            .ok_or(ImageError::TooLarge)?;
         if raw.data.len() < need {
             return Err(ImageError::Truncated);
         }
         let max_edge = max_edge.max(1) as usize;
         let long = w.max(h);
-        let (ow, oh) = if long <= max_edge { (w, h) } else { ((w * max_edge / long).max(1), (h * max_edge / long).max(1)) };
+        let (ow, oh) = if long <= max_edge {
+            (w, h)
+        } else {
+            ((w * max_edge / long).max(1), (h * max_edge / long).max(1))
+        };
         let mut rgba = Vec::with_capacity(ow * oh * 4);
         for oy in 0..oh {
             let sy = oy * h / oh;
@@ -153,7 +173,11 @@ impl Image {
                 rgba.push(if ch == 4 { raw.data[p + 3] } else { 255 });
             }
         }
-        Ok(Image { width: ow as u32, height: oh as u32, rgba })
+        Ok(Image {
+            width: ow as u32,
+            height: oh as u32,
+            rgba,
+        })
     }
 }
 
@@ -209,14 +233,20 @@ pub struct Notification {
 impl Notification {
     pub fn from_args(id: u32, args: NotifyArgs, limits: &Limits, now_ms: u64) -> Notification {
         let hints = args.hints;
-        let image = hints.image_data.as_ref().and_then(|raw| match Image::from_raw(raw, limits.max_image_edge) {
-            Ok(img) => Some(img),
-            Err(e) => {
-                tracing::debug!("dropping image from {:?}: {e}", args.app_name);
-                None
+        let image = hints.image_data.as_ref().and_then(|raw| {
+            match Image::from_raw(raw, limits.max_image_edge) {
+                Ok(img) => Some(img),
+                Err(e) => {
+                    tracing::debug!("dropping image from {:?}: {e}", args.app_name);
+                    None
+                }
             }
         });
-        let icon = hints.image_path.as_deref().and_then(text::clean_path).or_else(|| text::clean_path(&args.app_icon));
+        let icon = hints
+            .image_path
+            .as_deref()
+            .and_then(text::clean_path)
+            .or_else(|| text::clean_path(&args.app_icon));
         Notification {
             id,
             app_name: text::clean_line(&args.app_name, 64),
@@ -226,7 +256,10 @@ impl Notification {
             urgency: hints.urgency.map(Urgency::from_hint).unwrap_or_default(),
             transient: hints.transient,
             resident: hints.resident,
-            desktop_entry: hints.desktop_entry.map(|s| text::clean_line(&s, 128)).filter(|s| !s.is_empty()),
+            desktop_entry: hints
+                .desktop_entry
+                .map(|s| text::clean_line(&s, 128))
+                .filter(|s| !s.is_empty()),
             icon,
             image,
             timeout_ms: args.expire_timeout.max(-1),
@@ -241,7 +274,8 @@ impl Notification {
         self.app_name = text::clean_line(&self.app_name, 64);
         self.summary = text::clean_line(&self.summary, limits.max_summary);
         self.body = markup::sanitize(&self.body, limits.max_body.saturating_mul(4));
-        self.actions.retain(|a| !a.key.is_empty() && a.key.len() <= MAX_ACTION_KEY);
+        self.actions
+            .retain(|a| !a.key.is_empty() && a.key.len() <= MAX_ACTION_KEY);
         for a in &mut self.actions {
             a.label = text::clean_line(&a.label, MAX_ACTION_LABEL);
         }
@@ -262,7 +296,16 @@ impl Notification {
 
 #[cfg(test)]
 pub(crate) fn test_notification(id: u32, summary: &str) -> Notification {
-    Notification::from_args(id, NotifyArgs { app_name: "app".into(), summary: summary.into(), ..NotifyArgs::default() }, &Limits::default(), 1)
+    Notification::from_args(
+        id,
+        NotifyArgs {
+            app_name: "app".into(),
+            summary: summary.into(),
+            ..NotifyArgs::default()
+        },
+        &Limits::default(),
+        1,
+    )
 }
 
 #[cfg(test)]
@@ -283,7 +326,12 @@ mod tests {
 
     #[test]
     fn actions_parse_pairs_and_apply_rules() {
-        let a = parse_actions(&strs(&["default", "Open", "yes", "Yes", "yes", "dup", "", "empty", "no", "No", "odd"]), 4);
+        let a = parse_actions(
+            &strs(&[
+                "default", "Open", "yes", "Yes", "yes", "dup", "", "empty", "no", "No", "odd",
+            ]),
+            4,
+        );
         let keys: Vec<_> = a.iter().map(|a| a.key.as_str()).collect();
         assert_eq!(keys, ["default", "yes", "no"]);
         // the default action is free; buttons are capped
@@ -299,7 +347,15 @@ mod tests {
     }
 
     fn rgb(w: i32, h: i32, stride: i32, data: Vec<u8>) -> RawImage {
-        RawImage { width: w, height: h, rowstride: stride, has_alpha: false, bits_per_sample: 8, channels: 3, data }
+        RawImage {
+            width: w,
+            height: h,
+            rowstride: stride,
+            has_alpha: false,
+            bits_per_sample: 8,
+            channels: 3,
+            data,
+        }
     }
 
     #[test]
@@ -318,23 +374,52 @@ mod tests {
 
     #[test]
     fn image_keeps_alpha() {
-        let raw = RawImage { width: 1, height: 1, rowstride: 4, has_alpha: true, bits_per_sample: 8, channels: 4, data: vec![9, 8, 7, 6] };
+        let raw = RawImage {
+            width: 1,
+            height: 1,
+            rowstride: 4,
+            has_alpha: true,
+            bits_per_sample: 8,
+            channels: 4,
+            data: vec![9, 8, 7, 6],
+        };
         assert_eq!(Image::from_raw(&raw, 128).unwrap().rgba, vec![9, 8, 7, 6]);
     }
 
     #[test]
     fn image_rejects_bad_headers() {
-        assert_eq!(Image::from_raw(&rgb(0, 1, 3, vec![0; 3]), 128), Err(ImageError::Dimensions(0, 1)));
-        assert_eq!(Image::from_raw(&rgb(5000, 1, 15000, vec![]), 128), Err(ImageError::Dimensions(5000, 1)));
-        assert_eq!(Image::from_raw(&rgb(2, 1, 5, vec![0; 6]), 128), Err(ImageError::Rowstride));
-        assert_eq!(Image::from_raw(&rgb(2, 1, -1, vec![0; 6]), 128), Err(ImageError::Rowstride));
-        assert_eq!(Image::from_raw(&rgb(2, 2, 6, vec![0; 11]), 128), Err(ImageError::Truncated));
+        assert_eq!(
+            Image::from_raw(&rgb(0, 1, 3, vec![0; 3]), 128),
+            Err(ImageError::Dimensions(0, 1))
+        );
+        assert_eq!(
+            Image::from_raw(&rgb(5000, 1, 15000, vec![]), 128),
+            Err(ImageError::Dimensions(5000, 1))
+        );
+        assert_eq!(
+            Image::from_raw(&rgb(2, 1, 5, vec![0; 6]), 128),
+            Err(ImageError::Rowstride)
+        );
+        assert_eq!(
+            Image::from_raw(&rgb(2, 1, -1, vec![0; 6]), 128),
+            Err(ImageError::Rowstride)
+        );
+        assert_eq!(
+            Image::from_raw(&rgb(2, 2, 6, vec![0; 11]), 128),
+            Err(ImageError::Truncated)
+        );
         let mut raw = rgb(1, 1, 3, vec![0; 3]);
         raw.bits_per_sample = 16;
-        assert!(matches!(Image::from_raw(&raw, 128), Err(ImageError::Format(..))));
+        assert!(matches!(
+            Image::from_raw(&raw, 128),
+            Err(ImageError::Format(..))
+        ));
         let mut raw = rgb(1, 1, 4, vec![0; 4]);
         raw.channels = 4; // 4 channels but has_alpha false
-        assert!(matches!(Image::from_raw(&raw, 128), Err(ImageError::Format(..))));
+        assert!(matches!(
+            Image::from_raw(&raw, 128),
+            Err(ImageError::Format(..))
+        ));
     }
 
     #[test]
@@ -354,7 +439,12 @@ mod tests {
             summary: "Hi\nthere\u{202E}".into(),
             body: "<b>x</b><a href=\"u\">y</a>".into(),
             actions: strs(&["default", "Open"]),
-            hints: Hints { urgency: Some(2), transient: true, image_path: Some("/tmp/a.png".into()), ..Hints::default() },
+            hints: Hints {
+                urgency: Some(2),
+                transient: true,
+                image_path: Some("/tmp/a.png".into()),
+                ..Hints::default()
+            },
             expire_timeout: -7,
             ..NotifyArgs::default()
         };
@@ -365,7 +455,11 @@ mod tests {
         assert_eq!(n.body, "<b>x</b>y");
         assert_eq!(n.urgency, Urgency::Critical);
         assert!(n.transient && !n.resident);
-        assert_eq!(n.icon.as_deref(), Some("/tmp/a.png"), "image-path wins over app_icon");
+        assert_eq!(
+            n.icon.as_deref(),
+            Some("/tmp/a.png"),
+            "image-path wins over app_icon"
+        );
         assert_eq!(n.timeout_ms, -1);
         assert_eq!(n.created_ms, 42);
         assert!(n.default_action().is_some());
@@ -378,7 +472,10 @@ mod tests {
         let args = NotifyArgs {
             summary: "s".repeat(1000),
             body: "b".repeat(10_000),
-            hints: Hints { image_data: Some(rgb(0, 0, 0, vec![])), ..Hints::default() },
+            hints: Hints {
+                image_data: Some(rgb(0, 0, 0, vec![])),
+                ..Hints::default()
+            },
             ..NotifyArgs::default()
         };
         let n = Notification::from_args(1, args, &Limits::default(), 0);

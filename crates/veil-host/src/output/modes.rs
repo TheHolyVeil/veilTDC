@@ -39,7 +39,16 @@ pub fn find_mode(modes: &[ModeKey], spec: &ModeSpec) -> Option<usize> {
 }
 
 fn keys(h: &HeadInfo) -> Vec<ModeKey> {
-    h.modes.iter().map(|m| (m.width.max(0) as u32, m.height.max(0) as u32, m.refresh_mhz.max(0) as u32)).collect()
+    h.modes
+        .iter()
+        .map(|m| {
+            (
+                m.width.max(0) as u32,
+                m.height.max(0) as u32,
+                m.refresh_mhz.max(0) as u32,
+            )
+        })
+        .collect()
 }
 
 /// What to change so every head matches `plan`: `(head, mode index)` for each
@@ -56,10 +65,17 @@ pub fn mode_changes(
     for (i, h) in heads.iter().enumerate() {
         let wanted = match plan.get(&h.name).and_then(|d| d.mode) {
             _ if exact.contains_key(&h.name) => exact[&h.name],
-            Some(spec) => if let Some(idx) = find_mode(&keys(h), &spec) { idx } else {
-                warnings.push(format!("{}: the display lists no {spec} mode; keeping the automatic one", h.name));
-                h.auto
-            },
+            Some(spec) => {
+                if let Some(idx) = find_mode(&keys(h), &spec) {
+                    idx
+                } else {
+                    warnings.push(format!(
+                        "{}: the display lists no {spec} mode; keeping the automatic one",
+                        h.name
+                    ));
+                    h.auto
+                }
+            }
             None => h.auto,
         };
         if wanted != h.current && wanted < h.modes.len() {
@@ -75,7 +91,11 @@ mod tests {
     use crate::output_management::ModeInfo;
 
     fn spec(w: u32, h: u32, hz: Option<u32>) -> ModeSpec {
-        ModeSpec { width: w, height: h, hz }
+        ModeSpec {
+            width: w,
+            height: h,
+            hz,
+        }
     }
 
     // Preferred first, like the kernel lists them.
@@ -119,7 +139,12 @@ mod tests {
             modes: LIST
                 .iter()
                 .enumerate()
-                .map(|(i, &(w, h, mhz))| ModeInfo { width: w as i32, height: h as i32, refresh_mhz: mhz as i32, preferred: i == 0 })
+                .map(|(i, &(w, h, mhz))| ModeInfo {
+                    width: w as i32,
+                    height: h as i32,
+                    refresh_mhz: mhz as i32,
+                    preferred: i == 0,
+                })
                 .collect(),
             current,
             auto,
@@ -129,13 +154,27 @@ mod tests {
     }
 
     fn plan(entries: &[(&str, Option<ModeSpec>)]) -> BTreeMap<String, DisplayConfig> {
-        entries.iter().map(|&(n, m)| (n.to_string(), DisplayConfig { mode: m, ..Default::default() })).collect()
+        entries
+            .iter()
+            .map(|&(n, m)| {
+                (
+                    n.to_string(),
+                    DisplayConfig {
+                        mode: m,
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect()
     }
 
     #[test]
     fn only_heads_that_are_not_already_on_the_wanted_mode_change() {
         let heads = [head("eDP-1", 0, 0), head("DP-1", 0, 0)];
-        let p = plan(&[("eDP-1", Some(spec(2560, 1440, Some(144)))), ("DP-1", Some(spec(1920, 1080, Some(60))))]);
+        let p = plan(&[
+            ("eDP-1", Some(spec(2560, 1440, Some(144)))),
+            ("DP-1", Some(spec(1920, 1080, Some(60)))),
+        ]);
         let (changes, warnings) = mode_changes(&heads, &p, &BTreeMap::new());
         assert_eq!(changes, vec![(1, 3)]);
         assert!(warnings.is_empty());
@@ -153,10 +192,17 @@ mod tests {
     #[test]
     fn an_unlisted_mode_warns_and_falls_back_to_automatic() {
         let heads = [head("DP-1", 3, 0)];
-        let (changes, warnings) = mode_changes(&heads, &plan(&[("DP-1", Some(spec(7680, 4320, None)))]), &BTreeMap::new());
+        let (changes, warnings) = mode_changes(
+            &heads,
+            &plan(&[("DP-1", Some(spec(7680, 4320, None)))]),
+            &BTreeMap::new(),
+        );
         assert_eq!(changes, vec![(0, 0)]);
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("DP-1") && warnings[0].contains("7680x4320"), "{warnings:?}");
+        assert!(
+            warnings[0].contains("DP-1") && warnings[0].contains("7680x4320"),
+            "{warnings:?}"
+        );
     }
 
     #[test]
@@ -174,7 +220,11 @@ mod tests {
 
     #[test]
     fn unknown_names_in_the_plan_are_ignored() {
-        let (changes, warnings) = mode_changes(&[head("DP-1", 0, 0)], &plan(&[("HDMI-A-9", Some(spec(1280, 720, None)))]), &BTreeMap::new());
+        let (changes, warnings) = mode_changes(
+            &[head("DP-1", 0, 0)],
+            &plan(&[("HDMI-A-9", Some(spec(1280, 720, None)))]),
+            &BTreeMap::new(),
+        );
         assert!(changes.is_empty() && warnings.is_empty());
     }
 }

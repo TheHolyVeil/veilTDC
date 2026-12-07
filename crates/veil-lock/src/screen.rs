@@ -6,9 +6,14 @@
 
 use std::time::{Duration, Instant};
 
-use tiny_skia::{Color, FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, SpreadMode, Transform};
+use tiny_skia::{
+    Color, FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, SpreadMode, Transform,
+};
 use veil_ui::modal::Key;
-use veil_ui::{fill_circle, fill_rounded_rect, stroke_circle, stroke_rounded_rect, FontConfig, Keysym, Role, TextSystem, Theme};
+use veil_ui::{
+    fill_circle, fill_rounded_rect, stroke_circle, stroke_rounded_rect, FontConfig, Keysym, Role,
+    TextSystem, Theme,
+};
 use zeroize::Zeroizing;
 
 use crate::battery::{Battery, Reading};
@@ -45,7 +50,11 @@ pub enum PowerAction {
 }
 
 impl PowerAction {
-    const ALL: [PowerAction; 3] = [PowerAction::Suspend, PowerAction::Reboot, PowerAction::PowerOff];
+    const ALL: [PowerAction; 3] = [
+        PowerAction::Suspend,
+        PowerAction::Reboot,
+        PowerAction::PowerOff,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -65,8 +74,8 @@ impl PowerAction {
 
     fn icon(self) -> &'static str {
         match self {
-            PowerAction::Suspend => "\u{f04b2}", // nf-md-sleep
-            PowerAction::Reboot => "\u{f0709}",  // nf-md-restart
+            PowerAction::Suspend => "\u{f04b2}",  // nf-md-sleep
+            PowerAction::Reboot => "\u{f0709}",   // nf-md-restart
             PowerAction::PowerOff => "\u{f0425}", // nf-md-power
         }
     }
@@ -131,7 +140,12 @@ pub struct LockScreen {
 }
 
 impl LockScreen {
-    pub fn new(tokens: &veil_palette::Tokens, font: Option<&FontConfig>, user: &str, avatar: Option<Pixmap>) -> Self {
+    pub fn new(
+        tokens: &veil_palette::Tokens,
+        font: Option<&FontConfig>,
+        user: &str,
+        avatar: Option<Pixmap>,
+    ) -> Self {
         let text = match font {
             Some(cfg) => TextSystem::new(cfg),
             None => TextSystem::new(&FontConfig::default()),
@@ -180,7 +194,10 @@ impl LockScreen {
         match key.sym {
             Keysym::Tab | Keysym::ISO_Left_Tab => {
                 if !key.repeat {
-                    self.menu = Some(Menu { sel: 0, armed: false });
+                    self.menu = Some(Menu {
+                        sel: 0,
+                        armed: false,
+                    });
                 }
                 Action::Redraw
             }
@@ -226,9 +243,15 @@ impl LockScreen {
 
     /// Keys while the power menu is open. Nothing here reaches the password.
     fn menu_key(&mut self, key: &Key) -> Action {
-        let Some(mut m) = self.menu else { return Action::None };
+        let Some(mut m) = self.menu else {
+            return Action::None;
+        };
         let n = PowerAction::ALL.len();
-        let text = if key.ctrl || key.alt { None } else { key.text.as_deref() };
+        let text = if key.ctrl || key.alt {
+            None
+        } else {
+            key.text.as_deref()
+        };
         let mut go = None;
         match key.sym {
             // Back out of a pending confirm first, then close.
@@ -280,7 +303,9 @@ impl LockScreen {
     pub fn failed(&mut self, message: String, now: Instant) {
         self.clear();
         self.message = Some(message);
-        self.phase = Phase::Failed { until: now + FAILURE_SHOWN };
+        self.phase = Phase::Failed {
+            until: now + FAILURE_SHOWN,
+        };
     }
 
     /// The failure message times out. True when the screen changed.
@@ -298,7 +323,9 @@ impl LockScreen {
 
     /// Premultiplied RGBA8, exactly `w * h * 4` bytes.
     pub fn render(&mut self, w: u32, h: u32) -> Vec<u8> {
-        let Some(mut pm) = Pixmap::new(w.max(1), h.max(1)) else { return vec![0; (w * h * 4) as usize] };
+        let Some(mut pm) = Pixmap::new(w.max(1), h.max(1)) else {
+            return vec![0; (w * h * 4) as usize];
+        };
         let s = (h as f32 / 1080.0).clamp(0.6, 2.5);
         let cx = w as f32 / 2.0;
         let t = &self.theme;
@@ -310,10 +337,26 @@ impl LockScreen {
         let clock_size = 120.0 * s;
         let (cw, ch) = self.text.measure(&clock, Role::UI, clock_size);
         let top = h as f32 * 0.22;
-        self.text.draw(&mut pm, &clock, cx - cw / 2.0, top, Role::UI, clock_size, t.text);
+        self.text.draw(
+            &mut pm,
+            &clock,
+            cx - cw / 2.0,
+            top,
+            Role::UI,
+            clock_size,
+            t.text,
+        );
         let date_size = 26.0 * s;
         let (dw, _) = self.text.measure(&date, Role::UI, date_size);
-        self.text.draw(&mut pm, &date, cx - dw / 2.0, top + ch + 6.0 * s, Role::UI, date_size, t.text_dim);
+        self.text.draw(
+            &mut pm,
+            &date,
+            cx - dw / 2.0,
+            top + ch + 6.0 * s,
+            Role::UI,
+            date_size,
+            t.text_dim,
+        );
 
         // Account badge: the initial in an accent circle, then the name.
         let badge_y = h as f32 * 0.52;
@@ -324,40 +367,92 @@ impl LockScreen {
             draw_avatar(&mut pm, av, cx, badge_y, r);
         } else {
             fill_circle(&mut pm, cx, badge_y, r, t.accent);
-            let initial: String = self.user.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+            let initial: String = self
+                .user
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().collect())
+                .unwrap_or_default();
             let isz = 40.0 * s;
             let (iw, ih) = self.text.measure(&initial, Role::UI, isz);
-            self.text.draw(&mut pm, &initial, cx - iw / 2.0, badge_y - ih / 2.0, Role::UI, isz, t.accent_text);
+            self.text.draw(
+                &mut pm,
+                &initial,
+                cx - iw / 2.0,
+                badge_y - ih / 2.0,
+                Role::UI,
+                isz,
+                t.accent_text,
+            );
         }
         let name_size = 24.0 * s;
         let (nw, nh) = self.text.measure(&self.user, Role::UI, name_size);
         let name_y = badge_y + r + 17.0 * s;
-        self.text.draw(&mut pm, &self.user, cx - nw / 2.0, name_y, Role::UI, name_size, t.text);
+        self.text.draw(
+            &mut pm,
+            &self.user,
+            cx - nw / 2.0,
+            name_y,
+            Role::UI,
+            name_size,
+            t.text,
+        );
 
         // Password field.
         let fw = (420.0 * s).min(w as f32 * 0.8);
         let fh = 56.0 * s;
         let fy = name_y + nh + 22.0 * s;
-        fill_rounded_rect(&mut pm, cx - fw / 2.0, fy, fw, fh, 14.0 * s, with_alpha(t.surface, 0.85));
+        fill_rounded_rect(
+            &mut pm,
+            cx - fw / 2.0,
+            fy,
+            fw,
+            fh,
+            14.0 * s,
+            with_alpha(t.surface, 0.85),
+        );
         let border = match self.phase {
             Phase::Failed { .. } => t.err,
             Phase::Verifying => t.warn,
             Phase::Idle => t.border,
         };
-        stroke_rounded_rect(&mut pm, cx - fw / 2.0, fy, fw, fh, 14.0 * s, border, 2.0 * s);
+        stroke_rounded_rect(
+            &mut pm,
+            cx - fw / 2.0,
+            fy,
+            fw,
+            fh,
+            14.0 * s,
+            border,
+            2.0 * s,
+        );
 
         let n = self.password.chars().count();
         if n == 0 && self.phase == Phase::Idle {
             let hint = "Password";
             let hs = 20.0 * s;
             let (hw, hh) = self.text.measure(hint, Role::UI, hs);
-            self.text.draw(&mut pm, hint, cx - hw / 2.0, fy + (fh - hh) / 2.0, Role::UI, hs, t.text_dim);
+            self.text.draw(
+                &mut pm,
+                hint,
+                cx - hw / 2.0,
+                fy + (fh - hh) / 2.0,
+                Role::UI,
+                hs,
+                t.text_dim,
+            );
         } else {
             let shown = n.min(MAX_DOTS);
             let pitch = 22.0 * s;
             let x0 = cx - (shown as f32 - 1.0) * pitch / 2.0;
             for i in 0..shown {
-                fill_circle(&mut pm, x0 + i as f32 * pitch, fy + fh / 2.0, 6.0 * s, t.text);
+                fill_circle(
+                    &mut pm,
+                    x0 + i as f32 * pitch,
+                    fy + fh / 2.0,
+                    6.0 * s,
+                    t.text,
+                );
             }
         }
 
@@ -372,7 +467,15 @@ impl LockScreen {
             let ms = 20.0 * s;
             let msg = self.text.ellipsize(&msg, Role::UI, ms, w as f32 * 0.8);
             let (mw, _) = self.text.measure(&msg, Role::UI, ms);
-            self.text.draw(&mut pm, &msg, cx - mw / 2.0, fy + fh + 18.0 * s, Role::UI, ms, color);
+            self.text.draw(
+                &mut pm,
+                &msg,
+                cx - mw / 2.0,
+                fy + fh + 18.0 * s,
+                Role::UI,
+                ms,
+                color,
+            );
         }
 
         // Battery, top right.
@@ -381,12 +484,22 @@ impl LockScreen {
         }
 
         // The power menu under the field, or the hint that opens it.
-        if let Some(m) = self.menu { draw_menu(&mut self.text, &mut pm, t, m, cx, fy + fh + 110.0 * s, s) } else {
+        if let Some(m) = self.menu {
+            draw_menu(&mut self.text, &mut pm, t, m, cx, fy + fh + 110.0 * s, s);
+        } else {
             let hint = "Tab  Power options";
             let hs = 16.0 * s;
             let (hw, hh) = self.text.measure(hint, Role::UI, hs);
             let y = h as f32 - 36.0 * s - hh;
-            self.text.draw(&mut pm, hint, cx - hw / 2.0, y, Role::UI, hs, with_alpha(t.text_dim, 0.8));
+            self.text.draw(
+                &mut pm,
+                hint,
+                cx - hw / 2.0,
+                y,
+                Role::UI,
+                hs,
+                with_alpha(t.text_dim, 0.8),
+            );
         }
 
         pm.take()
@@ -413,8 +526,24 @@ fn draw_battery(text: &mut TextSystem, pm: &mut Pixmap, t: &Theme, r: &Reading, 
     let pw = padx * 2.0 + iw + gap + lw;
     let (x, y) = (w - 28.0 * s - pw, 28.0 * s);
     fill_rounded_rect(pm, x, y, pw, ph, ph / 2.0, with_alpha(t.surface, 0.6));
-    text.draw(pm, &icon, x + padx, y + (ph - ih) / 2.0, Role::Icons, isz, color);
-    text.draw(pm, &label, x + padx + iw + gap, y + (ph - lh) / 2.0, Role::UI, lsz, t.text);
+    text.draw(
+        pm,
+        &icon,
+        x + padx,
+        y + (ph - ih) / 2.0,
+        Role::Icons,
+        isz,
+        color,
+    );
+    text.draw(
+        pm,
+        &label,
+        x + padx + iw + gap,
+        y + (ph - lh) / 2.0,
+        Role::UI,
+        lsz,
+        t.text,
+    );
 }
 
 /// Three round buttons centred on (`cx`, `cy`) and a caption under them: the
@@ -426,17 +555,42 @@ fn draw_menu(text: &mut TextSystem, pm: &mut Pixmap, t: &Theme, m: Menu, cx: f32
     for (i, a) in PowerAction::ALL.iter().enumerate() {
         let x = x0 + i as f32 * pitch;
         let on = i == m.sel;
-        let hot = if *a == PowerAction::PowerOff { t.err } else { t.accent };
-        fill_circle(pm, x, cy, r, if on { hot } else { with_alpha(t.surface, 0.85) });
+        let hot = if *a == PowerAction::PowerOff {
+            t.err
+        } else {
+            t.accent
+        };
+        fill_circle(
+            pm,
+            x,
+            cy,
+            r,
+            if on { hot } else { with_alpha(t.surface, 0.85) },
+        );
         stroke_circle(pm, x, cy, r, if on { hot } else { t.border }, 2.0 * s);
         let isz = 26.0 * s;
         let (iw, ih) = text.measure(a.icon(), Role::Icons, isz);
         let ink = if on { t.accent_text } else { t.text };
-        text.draw(pm, a.icon(), x - iw / 2.0, cy - ih / 2.0, Role::Icons, isz, ink);
+        text.draw(
+            pm,
+            a.icon(),
+            x - iw / 2.0,
+            cy - ih / 2.0,
+            Role::Icons,
+            isz,
+            ink,
+        );
     }
     let a = PowerAction::ALL[m.sel];
     let (cap, color) = if m.armed {
-        (format!("Press Enter again to {}", a.verb()), if a == PowerAction::PowerOff { t.err } else { t.warn })
+        (
+            format!("Press Enter again to {}", a.verb()),
+            if a == PowerAction::PowerOff {
+                t.err
+            } else {
+                t.warn
+            },
+        )
     } else {
         (a.label().to_string(), t.text)
     };
@@ -447,7 +601,15 @@ fn draw_menu(text: &mut TextSystem, pm: &mut Pixmap, t: &Theme, m: Menu, cx: f32
     let keys = "\u{2190} \u{2192}  Enter  Esc";
     let ks = 15.0 * s;
     let (kw, _) = text.measure(keys, Role::UI, ks);
-    text.draw(pm, keys, cx - kw / 2.0, cap_y + ch + 8.0 * s, Role::UI, ks, with_alpha(t.text_dim, 0.8));
+    text.draw(
+        pm,
+        keys,
+        cx - kw / 2.0,
+        cap_y + ch + 8.0 * s,
+        Role::UI,
+        ks,
+        with_alpha(t.text_dim, 0.8),
+    );
 }
 
 /// Paint `av` as a circle of radius `r` centred on (`cx`, `cy`).
@@ -455,14 +617,26 @@ fn draw_avatar(pm: &mut Pixmap, av: &Pixmap, cx: f32, cy: f32, r: f32) {
     let scale = 2.0 * r / av.width() as f32;
     let to_canvas = Transform::from_translate(cx - r, cy - r).pre_scale(scale, scale);
     let paint = Paint {
-        shader: Pattern::new(av.as_ref(), SpreadMode::Pad, FilterQuality::Bicubic, 1.0, to_canvas),
+        shader: Pattern::new(
+            av.as_ref(),
+            SpreadMode::Pad,
+            FilterQuality::Bicubic,
+            1.0,
+            to_canvas,
+        ),
         anti_alias: true,
         ..Default::default()
     };
     let mut pb = PathBuilder::new();
     pb.push_circle(cx, cy, r);
     if let Some(path) = pb.finish() {
-        pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        pm.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     }
 }
 
@@ -479,7 +653,14 @@ mod tests {
     }
 
     fn key(sym: Keysym, text: Option<&str>) -> Key {
-        Key { sym, text: text.map(str::to_string), ctrl: false, alt: false, shift: false, repeat: false }
+        Key {
+            sym,
+            text: text.map(str::to_string),
+            ctrl: false,
+            alt: false,
+            shift: false,
+            repeat: false,
+        }
     }
 
     fn type_str(s: &mut LockScreen, text: &str) {
@@ -579,7 +760,10 @@ mod tests {
         assert_eq!(at(w / 2, (h as f32 * 0.52) as u32), (255, 0, 0));
         // The picture is a circle: its square corner is not painted red.
         let r = 40.0 * (h as f32 / 1080.0).clamp(0.6, 2.5);
-        let corner = at((w as f32 / 2.0 + r * 0.95) as u32, (h as f32 * 0.52 - r * 0.95) as u32);
+        let corner = at(
+            (w as f32 / 2.0 + r * 0.95) as u32,
+            (h as f32 * 0.52 - r * 0.95) as u32,
+        );
         assert_ne!(corner, (255, 0, 0));
     }
 
@@ -628,7 +812,10 @@ mod tests {
         for (n, want) in [("2", PowerAction::Reboot), ("3", PowerAction::PowerOff)] {
             let mut s = screen();
             s.key(&tab());
-            assert_eq!(s.key(&key(Keysym::from_char(n.chars().next().unwrap()), Some(n))), Action::Redraw);
+            assert_eq!(
+                s.key(&key(Keysym::from_char(n.chars().next().unwrap()), Some(n))),
+                Action::Redraw
+            );
             assert!(s.menu.unwrap().armed, "first press only arms");
             assert_eq!(s.key(&enter()), Action::Power(want));
             assert!(s.menu.is_none());

@@ -9,8 +9,8 @@ pub mod theme;
 pub mod widget;
 
 pub use draw::*;
-pub use lineedit::LineEdit;
 pub use layer::{LayerOptions, LayerShellClient, OutputFilter, SurfacePosition, UiInputEvent};
+pub use lineedit::LineEdit;
 // Re-exported so a client picks its anchor, layer and keyboard mode without
 // depending on smithay-client-toolkit itself.
 pub use smithay_client_toolkit::seat::keyboard::Keysym;

@@ -23,14 +23,19 @@ use serde_json::Value;
 use veil_ipc::osd::OsdEvent;
 use veil_palette::Tokens;
 use veil_ui::{
-    Anchor, FontConfig, KeyboardInteractivity, Layer, LayerOptions, LayerShellClient, Metrics, OutputFilter, TextSystem, Theme,
+    Anchor, FontConfig, KeyboardInteractivity, Layer, LayerOptions, LayerShellClient, Metrics,
+    OutputFilter, TextSystem, Theme,
 };
 
 /// Entry point for `veil shell osd`.
 pub fn run_osd() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).try_init().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .try_init()
+        .ok();
 
-    let socket = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
+    let socket =
+        std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
     let mut app = App::new();
     let mut backoff = Duration::from_secs(1);
     loop {
@@ -102,16 +107,32 @@ impl App {
             if let Some(w) = self.model.next_wake(now) {
                 wait = wait.min(w);
             }
-            let mut fds = vec![libc::pollfd { fd: client.fd(), events: libc::POLLIN, revents: 0 }];
+            let mut fds = vec![libc::pollfd {
+                fd: client.fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            }];
             if let Some(s) = &self.surface {
-                fds.push(libc::pollfd { fd: s.client.wayland_fd(), events: libc::POLLIN, revents: 0 });
+                fds.push(libc::pollfd {
+                    fd: s.client.wayland_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                });
             }
             // SAFETY: `fds` is a valid, live slice of `pollfd` for the call.
-            unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, poll_timeout_ms(wait)) };
+            unsafe {
+                libc::poll(
+                    fds.as_mut_ptr(),
+                    fds.len() as libc::nfds_t,
+                    poll_timeout_ms(wait),
+                )
+            };
 
             if fds[0].revents != 0 {
                 match client.read() {
-                    Ok(msgs) => msgs.into_iter().for_each(|m| self.handle(m, Instant::now())),
+                    Ok(msgs) => msgs
+                        .into_iter()
+                        .for_each(|m| self.handle(m, Instant::now())),
                     Err(e) => return e.to_string(),
                 }
             }
@@ -169,7 +190,11 @@ impl App {
             margin: (0, 0, g.margin_bottom, 0),
             output: filter,
         };
-        let named = if output.is_empty() { OutputFilter::First } else { OutputFilter::Named(output.to_string()) };
+        let named = if output.is_empty() {
+            OutputFilter::First
+        } else {
+            OutputFilter::Named(output.to_string())
+        };
         let mut client = match LayerShellClient::with_options(opts(named), None) {
             Ok(c) => c,
             Err(e) => {
@@ -183,7 +208,10 @@ impl App {
             client = LayerShellClient::with_options(opts(OutputFilter::First), None).ok()?;
             let _ = client.dispatch();
         }
-        Some(Shown { client, output: output.to_string() })
+        Some(Shown {
+            client,
+            output: output.to_string(),
+        })
     }
 
     /// Drop the surface (and with it the Wayland connection) and forget what
@@ -196,7 +224,16 @@ impl App {
     }
 
     fn draw(&mut self, now: Instant) {
-        let App { surface, model, ts, theme, metrics, last_alpha, last_draw, .. } = self;
+        let App {
+            surface,
+            model,
+            ts,
+            theme,
+            metrics,
+            last_alpha,
+            last_draw,
+            ..
+        } = self;
         let (Some(shown), Some(ev)) = (surface.as_mut(), model.current().cloned()) else {
             return;
         };
@@ -217,7 +254,9 @@ impl App {
         }
         *last_alpha = Some(alpha);
         *last_draw = Some(now);
-        shown.client.present_for_each(|_, w, h| render::render(ts, theme, metrics, &ev, w, h, alpha));
+        shown
+            .client
+            .present_for_each(|_, w, h| render::render(ts, theme, metrics, &ev, w, h, alpha));
     }
 
     fn apply_palette(&mut self, v: &Value) {
@@ -246,9 +285,23 @@ impl App {
     /// 130 ms in a debug build, measured with WAYLAND_DEBUG) before the first
     /// pixel appears. Only the UI font is touched; mono and icons stay unread.
     fn prewarm(&mut self) {
-        let sample = OsdEvent::new("Volume Brightness CONFIG ERROR 0123456789% abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ .,:;'-", Some(50), 1000, "");
+        let sample = OsdEvent::new(
+            "Volume Brightness CONFIG ERROR 0123456789% abcdefghijklmnopqrstuvwxyz",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ .,:;'-",
+            Some(50),
+            1000,
+            "",
+        );
         let g = render::geometry(&self.metrics);
-        let _ = render::render(&mut self.ts, &self.theme, &self.metrics, &sample, g.width, g.height, 1.0);
+        let _ = render::render(
+            &mut self.ts,
+            &self.theme,
+            &self.metrics,
+            &sample,
+            g.width,
+            g.height,
+            1.0,
+        );
     }
 }
 
@@ -264,8 +317,13 @@ fn sanitised(mut ev: OsdEvent) -> OsdEvent {
 fn clean(s: &str, max: usize) -> String {
     let mut out = String::new();
     for c in s.chars() {
-        let c = if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c };
-        let banned = c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}');
+        let c = if matches!(c, '\n' | '\r' | '\t') {
+            ' '
+        } else {
+            c
+        };
+        let banned = c.is_control()
+            || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}');
         if banned || (c == ' ' && (out.is_empty() || out.ends_with(' '))) {
             continue;
         }
@@ -304,7 +362,16 @@ mod tests {
 
     #[test]
     fn a_hostile_event_is_cleaned_before_display() {
-        let ev = sanitised(OsdEvent::new("CONFIG ERROR\u{202E}", "line\n3", None, 2000, ""));
-        assert_eq!((ev.title.as_str(), ev.body.as_str()), ("CONFIG ERROR", "line 3"));
+        let ev = sanitised(OsdEvent::new(
+            "CONFIG ERROR\u{202E}",
+            "line\n3",
+            None,
+            2000,
+            "",
+        ));
+        assert_eq!(
+            (ev.title.as_str(), ev.body.as_str()),
+            ("CONFIG ERROR", "line 3")
+        );
     }
 }

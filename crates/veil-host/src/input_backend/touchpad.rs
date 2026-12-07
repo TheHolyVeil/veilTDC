@@ -219,7 +219,9 @@ impl Touchpad {
             3
         } else if self.tool_double {
             2
-        } else { u8::from(self.tool_finger) }
+        } else {
+            u8::from(self.tool_finger)
+        }
     }
 
     /// A BTN_TOUCH or BTN_TOOL_* event. Returns true if it was one of ours
@@ -350,8 +352,8 @@ impl Touchpad {
                 let t = ((self.speed - SPEED_LO_MM_S) / (SPEED_HI_MM_S - SPEED_LO_MM_S))
                     .clamp(0.0, 1.0);
                 let t = t * t * (3.0 - 2.0 * t);
-                let px_per_mm =
-                    (PX_PER_MM_SLOW + (PX_PER_MM_FAST - PX_PER_MM_SLOW) * t) * self.settings().speed;
+                let px_per_mm = (PX_PER_MM_SLOW + (PX_PER_MM_FAST - PX_PER_MM_SLOW) * t)
+                    * self.settings().speed;
                 let fx = self.rem_x + dx_mm * px_per_mm;
                 let fy = self.rem_y + dy_mm * px_per_mm;
                 let (ix, iy) = (fx.trunc(), fy.trunc());
@@ -366,7 +368,11 @@ impl Touchpad {
                 let v120 = self.scroll_acc_mm * (120.0 / MM_PER_NOTCH);
                 if v120.abs() >= SCROLL_MIN_V120 {
                     self.scroll_acc_mm -= v120.trunc() / (120.0 / MM_PER_NOTCH);
-                    let signed = if self.settings().natural_scroll { -v120 } else { v120 };
+                    let signed = if self.settings().natural_scroll {
+                        -v120
+                    } else {
+                        v120
+                    };
                     out.push(Out::Scroll(signed.trunc() as i32));
                 }
             }
@@ -389,7 +395,9 @@ mod tests {
         tp.abs(ABS_Y, y);
         let mut out = Vec::new();
         // Fake 8 ms-per-report clock (125 Hz) so speed is deterministic.
-        let now = tp.prev_t.map_or_else(Instant::now, |t| t + Duration::from_millis(8));
+        let now = tp
+            .prev_t
+            .map_or_else(Instant::now, |t| t + Duration::from_millis(8));
         tp.sync_at(&mut out, now);
         out
     }
@@ -487,7 +495,11 @@ mod tests {
     #[test]
     fn traditional_scroll_flips_the_direction() {
         let mut tp = pad();
-        tp.fixed = Some(Settings { natural_scroll: false, tap_to_click: true, speed: 1.0 });
+        tp.fixed = Some(Settings {
+            natural_scroll: false,
+            tap_to_click: true,
+            speed: 1.0,
+        });
         let t = Instant::now();
         touch(&mut tp, t, 2);
         frame(&mut tp, 500, 500);
@@ -498,7 +510,11 @@ mod tests {
     #[test]
     fn tap_to_click_off_swallows_taps_but_not_motion() {
         let mut tp = pad();
-        tp.fixed = Some(Settings { natural_scroll: true, tap_to_click: false, speed: 1.0 });
+        tp.fixed = Some(Settings {
+            natural_scroll: true,
+            tap_to_click: false,
+            speed: 1.0,
+        });
         let t = Instant::now();
         touch(&mut tp, t, 1);
         frame(&mut tp, 500, 500);
@@ -518,7 +534,11 @@ mod tests {
     fn pointer_speed_scales_the_motion() {
         let travel = |speed: f32| {
             let mut tp = pad();
-            tp.fixed = Some(Settings { natural_scroll: true, tap_to_click: true, speed });
+            tp.fixed = Some(Settings {
+                natural_scroll: true,
+                tap_to_click: true,
+                speed,
+            });
             touch(&mut tp, Instant::now(), 1);
             frame(&mut tp, 500, 500);
             let mut total = 0;
@@ -534,7 +554,10 @@ mod tests {
         let (slow, normal, fast) = (travel(0.5), travel(1.0), travel(2.0));
         assert!(slow < normal && normal < fast, "{slow} {normal} {fast}");
         // Roughly proportional (pixel rounding aside).
-        assert!((fast as f32 / normal as f32 - 2.0).abs() < 0.2, "{normal} -> {fast}");
+        assert!(
+            (fast as f32 / normal as f32 - 2.0).abs() < 0.2,
+            "{normal} -> {fast}"
+        );
     }
 
     #[test]
@@ -546,7 +569,10 @@ mod tests {
         // Second finger lands; the tracked point jumps by 300 units.
         tp.key(BTN_TOOL_FINGER, false, t);
         tp.key(BTN_TOOL_DOUBLETAP, true, t);
-        assert!(frame(&mut tp, 400, 400).is_empty(), "no scroll/move on the jump");
+        assert!(
+            frame(&mut tp, 400, 400).is_empty(),
+            "no scroll/move on the jump"
+        );
     }
 
     #[test]
@@ -654,12 +680,20 @@ mod palm_tests {
 
     /// Typing state as the keyboard would report it, last key at `last`.
     fn typing(blocked: bool, last: Instant) -> Typing {
-        Typing { blocked, burst_start: None, last_press: Some(last) }
+        Typing {
+            blocked,
+            burst_start: None,
+            last_press: Some(last),
+        }
     }
 
     /// The first key of a new burst at `at`.
     fn burst(at: Instant) -> Typing {
-        Typing { blocked: true, burst_start: Some(at), last_press: Some(at) }
+        Typing {
+            blocked: true,
+            burst_start: Some(at),
+            last_press: Some(at),
+        }
     }
 
     fn frame(tp: &mut Touchpad, x: i32, y: i32) -> Vec<Out> {
@@ -701,13 +735,19 @@ mod palm_tests {
         frame(&mut tp, 500, 500);
         tp.set_typing(typing(false, t + ms(10))); // typing is over, the palm is still there
         for i in 1..10 {
-            assert!(frame(&mut tp, 500 + i * 10, 500).is_empty(), "palm must stay ignored");
+            assert!(
+                frame(&mut tp, 500 + i * 10, 500).is_empty(),
+                "palm must stay ignored"
+            );
         }
         // Lifting it ends the palm; the next touch works normally.
         up(&mut tp, t + ms(300));
         down(&mut tp, t + ms(400));
         frame(&mut tp, 100, 100);
-        assert!(matches!(frame(&mut tp, 110, 100).as_slice(), [Out::Motion(..)]));
+        assert!(matches!(
+            frame(&mut tp, 110, 100).as_slice(),
+            [Out::Motion(..)]
+        ));
     }
 
     #[test]
@@ -720,7 +760,10 @@ mod palm_tests {
         assert!(frame(&mut tp, 600, 500).is_empty(), "still blocked");
         tp.set_typing(typing(false, t)); // the block ran out
         assert!(frame(&mut tp, 610, 500).is_empty(), "re-seed, no jump");
-        assert!(matches!(frame(&mut tp, 620, 500).as_slice(), [Out::Motion(..)]));
+        assert!(matches!(
+            frame(&mut tp, 620, 500).as_slice(),
+            [Out::Motion(..)]
+        ));
     }
 
     #[test]
@@ -752,13 +795,24 @@ mod palm_tests {
         let t = Instant::now();
         down(&mut tp, t);
         frame(&mut tp, 500, 500);
-        assert!(matches!(frame(&mut tp, 510, 500).as_slice(), [Out::Motion(..)]));
+        assert!(matches!(
+            frame(&mut tp, 510, 500).as_slice(),
+            [Out::Motion(..)]
+        ));
 
         // Typing starts mid-touch (the touch is old and has moved: no palm).
-        tp.set_typing(Typing { blocked: true, burst_start: Some(t + ms(2000)), last_press: Some(t + ms(2000)) });
+        tp.set_typing(Typing {
+            blocked: true,
+            burst_start: Some(t + ms(2000)),
+            last_press: Some(t + ms(2000)),
+        });
         assert!(frame(&mut tp, 700, 500).is_empty());
         assert!(frame(&mut tp, 900, 500).is_empty());
-        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(2000)), last_press: Some(t + ms(2000)) });
+        tp.set_typing(Typing {
+            blocked: false,
+            burst_start: Some(t + ms(2000)),
+            last_press: Some(t + ms(2000)),
+        });
         // First report after the block only re-seeds; the 40 mm the finger
         // travelled meanwhile must not come out as one giant jump.
         assert!(frame(&mut tp, 910, 500).is_empty());
@@ -777,7 +831,11 @@ mod palm_tests {
         tp.set_typing(burst(t + ms(120))); // first key, 120 ms later
         assert!(frame(&mut tp, 502, 500).is_empty());
         // Typing stops; the palm began before the last key, so it stays ignored.
-        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(120)), last_press: Some(t + ms(120)) });
+        tp.set_typing(Typing {
+            blocked: false,
+            burst_start: Some(t + ms(120)),
+            last_press: Some(t + ms(120)),
+        });
         assert!(frame(&mut tp, 504, 500).is_empty());
         assert!(frame(&mut tp, 506, 500).is_empty());
     }
@@ -792,9 +850,16 @@ mod palm_tests {
         frame(&mut tp, 600, 500); // 10 mm
         tp.set_typing(burst(t + ms(100)));
         assert!(frame(&mut tp, 700, 500).is_empty(), "blocked");
-        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(100)), last_press: Some(t + ms(100)) });
+        tp.set_typing(Typing {
+            blocked: false,
+            burst_start: Some(t + ms(100)),
+            last_press: Some(t + ms(100)),
+        });
         assert!(frame(&mut tp, 710, 500).is_empty(), "re-seed");
-        assert!(matches!(frame(&mut tp, 720, 500).as_slice(), [Out::Motion(..)]));
+        assert!(matches!(
+            frame(&mut tp, 720, 500).as_slice(),
+            [Out::Motion(..)]
+        ));
 
         // A finger that has been down for a while.
         let mut tp = pad();
@@ -802,9 +867,15 @@ mod palm_tests {
         frame(&mut tp, 500, 500);
         tp.set_typing(burst(t + ms(600)));
         assert!(frame(&mut tp, 502, 500).is_empty(), "blocked");
-        tp.set_typing(Typing { blocked: false, burst_start: Some(t + ms(600)), last_press: Some(t + ms(600)) });
+        tp.set_typing(Typing {
+            blocked: false,
+            burst_start: Some(t + ms(600)),
+            last_press: Some(t + ms(600)),
+        });
         assert!(frame(&mut tp, 504, 500).is_empty(), "re-seed");
-        assert!(frame(&mut tp, 560, 500).iter().any(|o| matches!(o, Out::Motion(..))));
+        assert!(frame(&mut tp, 560, 500)
+            .iter()
+            .any(|o| matches!(o, Out::Motion(..))));
     }
 
     #[test]
@@ -817,7 +888,10 @@ mod palm_tests {
         up(&mut tp, t + ms(2060));
         assert!(frame(&mut tp, 500, 500).is_empty());
         tp.set_typing(typing(false, t + ms(2000)));
-        assert!(frame(&mut tp, 500, 500).is_empty(), "the tap must not appear late");
+        assert!(
+            frame(&mut tp, 500, 500).is_empty(),
+            "the tap must not appear late"
+        );
     }
 
     #[test]

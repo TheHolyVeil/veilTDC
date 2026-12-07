@@ -68,10 +68,17 @@ impl FontIndex {
         if want.is_empty() {
             return None;
         }
-        let mut candidates: Vec<&Entry> =
-            self.entries.iter().filter(|e| norm(&e.family) == want).collect();
+        let mut candidates: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|e| norm(&e.family) == want)
+            .collect();
         if candidates.is_empty() {
-            candidates = self.entries.iter().filter(|e| norm(&e.family).starts_with(&want)).collect();
+            candidates = self
+                .entries
+                .iter()
+                .filter(|e| norm(&e.family).starts_with(&want))
+                .collect();
         }
         if candidates.is_empty() {
             return None;
@@ -150,7 +157,12 @@ impl FontIndex {
                 }
             }
             if let Some((family, style)) = read_names(&path) {
-                entries.push(Entry { path, mtime, family, style: style.to_lowercase() });
+                entries.push(Entry {
+                    path,
+                    mtime,
+                    family,
+                    style: style.to_lowercase(),
+                });
             }
         }
         Self { entries }
@@ -171,7 +183,9 @@ impl FontIndex {
     }
 
     pub fn save_cache(&self) {
-        let Some(path) = Self::cache_path() else { return };
+        let Some(path) = Self::cache_path() else {
+            return;
+        };
         if let Some(dir) = path.parent() {
             if std::fs::create_dir_all(dir).is_err() {
                 return;
@@ -232,7 +246,9 @@ fn collect_font_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth > 6 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in rd.flatten() {
         let path = entry.path();
         let Ok(ft) = entry.file_type() else { continue };
@@ -249,7 +265,10 @@ fn collect_font_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 
 fn is_font_file(p: &Path) -> bool {
     matches!(
-        p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
+        p.extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
         Some("ttf" | "otf" | "ttc" | "otc")
     )
 }
@@ -272,7 +291,11 @@ pub fn read_names(path: &Path) -> Option<(String, String)> {
     f.read_exact(&mut head).ok()?;
     // A collection (.ttc/.otc) starts with 'ttcf'; its first face's table
     // directory lives at the offset stored at byte 12.
-    let dir_off = if &head[0..4] == b"ttcf" { be32(&head, 12)? as u64 } else { 0 };
+    let dir_off = if &head[0..4] == b"ttcf" {
+        be32(&head, 12)? as u64
+    } else {
+        0
+    };
     f.seek(SeekFrom::Start(dir_off)).ok()?;
     let mut hdr = [0u8; 12];
     f.read_exact(&mut hdr).ok()?;
@@ -307,7 +330,12 @@ pub fn parse_name_table(t: &[u8]) -> Option<(String, String)> {
         let mut best: Option<(u8, String)> = None;
         for i in 0..count {
             let r = 6 + i * 12;
-            let (plat, _enc, lang, nid) = (be16(t, r)?, be16(t, r + 2)?, be16(t, r + 4)?, be16(t, r + 6)?);
+            let (plat, _enc, lang, nid) = (
+                be16(t, r)?,
+                be16(t, r + 2)?,
+                be16(t, r + 4)?,
+                be16(t, r + 6)?,
+            );
             if nid != id {
                 continue;
             }
@@ -327,12 +355,19 @@ pub fn parse_name_table(t: &[u8]) -> Option<(String, String)> {
         best.map(|(_, s)| s)
     };
     let family = get(16).or_else(|| get(1))?;
-    let style = get(17).or_else(|| get(2)).unwrap_or_else(|| "Regular".to_string());
+    let style = get(17)
+        .or_else(|| get(2))
+        .unwrap_or_else(|| "Regular".to_string());
     Some((family, style))
 }
 
 fn utf16be(raw: &[u8]) -> String {
-    let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = raw
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_be_bytes([c[0], c[1]]))
+        .collect();
     String::from_utf16_lossy(&units)
 }
 
@@ -375,7 +410,12 @@ pub(crate) mod tests {
     }
 
     fn entry(path: &str, family: &str, style: &str) -> Entry {
-        Entry { path: path.into(), mtime: 1, family: family.into(), style: style.into() }
+        Entry {
+            path: path.into(),
+            mtime: 1,
+            family: family.into(),
+            style: style.into(),
+        }
     }
 
     #[test]
@@ -383,11 +423,23 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("veil-fonts-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("a.ttf");
-        std::fs::write(&p, fake_sfnt(&[(1, "Legacy Name"), (2, "Regular"), (16, "Real Family"), (17, "Bold")])).unwrap();
+        std::fs::write(
+            &p,
+            fake_sfnt(&[
+                (1, "Legacy Name"),
+                (2, "Regular"),
+                (16, "Real Family"),
+                (17, "Bold"),
+            ]),
+        )
+        .unwrap();
         // Typographic names (16/17) win over the legacy ones (1/2).
         assert_eq!(read_names(&p), Some(("Real Family".into(), "Bold".into())));
         std::fs::write(&p, fake_sfnt(&[(1, "Only Legacy"), (2, "Italic")])).unwrap();
-        assert_eq!(read_names(&p), Some(("Only Legacy".into(), "Italic".into())));
+        assert_eq!(
+            read_names(&p),
+            Some(("Only Legacy".into(), "Italic".into()))
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -395,7 +447,11 @@ pub(crate) mod tests {
     fn garbage_files_are_skipped_not_fatal() {
         let dir = std::env::temp_dir().join(format!("veil-fonts-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (name, bytes) in [("empty.ttf", vec![]), ("short.ttf", vec![0, 1, 0, 0]), ("junk.otf", vec![0xff; 4096])] {
+        for (name, bytes) in [
+            ("empty.ttf", vec![]),
+            ("short.ttf", vec![0, 1, 0, 0]),
+            ("junk.otf", vec![0xff; 4096]),
+        ] {
             let p = dir.join(name);
             std::fs::write(&p, bytes).unwrap();
             assert_eq!(read_names(&p), None, "{name}");
@@ -406,7 +462,12 @@ pub(crate) mod tests {
     #[test]
     fn find_ignores_case_spaces_and_hyphens() {
         let idx = FontIndex::from_entries(vec![entry("/f/jb.ttf", "JetBrains Mono", "regular")]);
-        for q in ["JetBrains Mono", "jetbrainsmono", "jetbrains-mono", "JETBRAINS_MONO"] {
+        for q in [
+            "JetBrains Mono",
+            "jetbrainsmono",
+            "jetbrains-mono",
+            "JETBRAINS_MONO",
+        ] {
             assert!(idx.find(q, false).is_some(), "{q}");
         }
         assert!(idx.find("Inter", false).is_none());
@@ -419,9 +480,19 @@ pub(crate) mod tests {
             entry("/f/nfm.ttf", "JetBrainsMono Nerd Font Mono", "regular"),
             entry("/f/jb.ttf", "JetBrainsMono", "regular"),
         ]);
-        assert_eq!(idx.find("JetBrainsMono", false).unwrap().path, PathBuf::from("/f/jb.ttf"));
-        let only_nf = FontIndex::from_entries(vec![entry("/f/nfm.ttf", "JetBrainsMono Nerd Font Mono", "regular")]);
-        assert_eq!(only_nf.find("JetBrainsMono Nerd Font", false).unwrap().path, PathBuf::from("/f/nfm.ttf"));
+        assert_eq!(
+            idx.find("JetBrainsMono", false).unwrap().path,
+            PathBuf::from("/f/jb.ttf")
+        );
+        let only_nf = FontIndex::from_entries(vec![entry(
+            "/f/nfm.ttf",
+            "JetBrainsMono Nerd Font Mono",
+            "regular",
+        )]);
+        assert_eq!(
+            only_nf.find("JetBrainsMono Nerd Font", false).unwrap().path,
+            PathBuf::from("/f/nfm.ttf")
+        );
     }
 
     #[test]
@@ -431,15 +502,28 @@ pub(crate) mod tests {
             entry("/f/b.ttf", "Inter", "bold"),
             entry("/f/r.ttf", "Inter", "regular"),
         ]);
-        assert_eq!(idx.find("Inter", false).unwrap().path, PathBuf::from("/f/r.ttf"));
-        assert_eq!(idx.find("Inter", true).unwrap().path, PathBuf::from("/f/b.ttf"));
+        assert_eq!(
+            idx.find("Inter", false).unwrap().path,
+            PathBuf::from("/f/r.ttf")
+        );
+        assert_eq!(
+            idx.find("Inter", true).unwrap().path,
+            PathBuf::from("/f/b.ttf")
+        );
         let no_bold = FontIndex::from_entries(vec![
             entry("/f/i.ttf", "Inter", "italic"),
             entry("/f/r.ttf", "Inter", "regular"),
         ]);
-        assert_eq!(no_bold.find("Inter", true).unwrap().path, PathBuf::from("/f/r.ttf"), "bold missing -> regular, not italic");
+        assert_eq!(
+            no_bold.find("Inter", true).unwrap().path,
+            PathBuf::from("/f/r.ttf"),
+            "bold missing -> regular, not italic"
+        );
         let only_italic = FontIndex::from_entries(vec![entry("/f/i.ttf", "Inter", "italic")]);
-        assert!(only_italic.find("Inter", false).is_some(), "any face beats none");
+        assert!(
+            only_italic.find("Inter", false).is_some(),
+            "any face beats none"
+        );
     }
 
     #[test]
@@ -469,11 +553,17 @@ pub(crate) mod tests {
         // Poison the cached family; an unchanged file must keep the cached value.
         let mut poisoned = first;
         poisoned.entries[0].family = "FromCache".into();
-        assert_eq!(FontIndex::scan_dirs(std::slice::from_ref(&dir), Some(&poisoned)).entries()[0].family, "FromCache");
+        assert_eq!(
+            FontIndex::scan_dirs(std::slice::from_ref(&dir), Some(&poisoned)).entries()[0].family,
+            "FromCache"
+        );
 
         // A changed mtime forces a re-read.
         poisoned.entries[0].mtime = 0;
-        assert_eq!(FontIndex::scan_dirs(std::slice::from_ref(&dir), Some(&poisoned)).entries()[0].family, "Alpha");
+        assert_eq!(
+            FontIndex::scan_dirs(std::slice::from_ref(&dir), Some(&poisoned)).entries()[0].family,
+            "Alpha"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

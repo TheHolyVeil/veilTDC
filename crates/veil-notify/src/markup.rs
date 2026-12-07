@@ -56,8 +56,15 @@ impl Builder {
         }
         let (bold, italic, underline) = (self.bold > 0, self.italic > 0, self.underline > 0);
         match self.spans.last_mut() {
-            Some(s) if s.bold == bold && s.italic == italic && s.underline == underline => s.text.push(c),
-            _ => self.spans.push(Span { text: c.to_string(), bold, italic, underline }),
+            Some(s) if s.bold == bold && s.italic == italic && s.underline == underline => {
+                s.text.push(c);
+            }
+            _ => self.spans.push(Span {
+                text: c.to_string(),
+                bold,
+                italic,
+                underline,
+            }),
         }
     }
 
@@ -105,10 +112,16 @@ fn scan_tag(input: &str, pos: usize) -> Option<(usize, Tag)> {
         Some(r) => (true, r),
         None => (false, inner),
     };
-    if !named.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
+    if !named
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphabetic)
+    {
         return None;
     }
-    let name_end = named.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(named.len());
+    let name_end = named
+        .find(|c: char| !c.is_ascii_alphanumeric())
+        .unwrap_or(named.len());
     let name = &named[..name_end];
     let bare = name_end == named.len();
     let tag = if !closing && name.eq_ignore_ascii_case("br") {
@@ -273,7 +286,10 @@ pub fn sanitize(input: &str, max: usize) -> String {
     if truncated {
         match spans.last_mut() {
             Some(s) => s.text.push('\u{2026}'),
-            None => spans.push(Span { text: "\u{2026}".into(), ..Span::default() }),
+            None => spans.push(Span {
+                text: "\u{2026}".into(),
+                ..Span::default()
+            }),
         }
     }
     render(&spans)
@@ -284,12 +300,20 @@ mod tests {
     use super::*;
 
     fn sp(text: &str, b: bool, i: bool, u: bool) -> Span {
-        Span { text: text.into(), bold: b, italic: i, underline: u }
+        Span {
+            text: text.into(),
+            bold: b,
+            italic: i,
+            underline: u,
+        }
     }
 
     #[test]
     fn plain_text_passes_through() {
-        assert_eq!(parse("hello world"), vec![sp("hello world", false, false, false)]);
+        assert_eq!(
+            parse("hello world"),
+            vec![sp("hello world", false, false, false)]
+        );
         assert_eq!(parse(""), vec![]);
     }
 
@@ -306,23 +330,35 @@ mod tests {
         );
         assert_eq!(
             parse("<B>a<i>b</I>c</b>"),
-            vec![sp("a", true, false, false), sp("b", true, true, false), sp("c", true, false, false)]
+            vec![
+                sp("a", true, false, false),
+                sp("b", true, true, false),
+                sp("c", true, false, false)
+            ]
         );
     }
 
     #[test]
     fn unclosed_and_stray_tags_are_harmless() {
-        assert_eq!(parse("<b>a<i>b"), vec![sp("a", true, false, false), sp("b", true, true, false)]);
+        assert_eq!(
+            parse("<b>a<i>b"),
+            vec![sp("a", true, false, false), sp("b", true, true, false)]
+        );
         assert_eq!(parse("</b>x</u>"), vec![sp("x", false, false, false)]);
         assert_eq!(render(&parse("<b>a<i>b")), "<b>a</b><b><i>b</i></b>");
     }
 
     #[test]
     fn unknown_tags_are_stripped_but_text_stays() {
-        let s = plain(&parse(r#"<a href="http://x">link</a><img src="y"><script>alert(1)</script><b class="z">k</b>"#));
+        let s = plain(&parse(
+            r#"<a href="http://x">link</a><img src="y"><script>alert(1)</script><b class="z">k</b>"#,
+        ));
         assert_eq!(s, "linkalert(1)k");
         // attributes on a style tag mean it is not the plain tag, so no style
-        assert_eq!(parse(r#"<b class="z">k</b>"#), vec![sp("k", false, false, false)]);
+        assert_eq!(
+            parse(r#"<b class="z">k</b>"#),
+            vec![sp("k", false, false, false)]
+        );
     }
 
     #[test]
@@ -330,12 +366,19 @@ mod tests {
         assert_eq!(plain(&parse("1 < 2 and 3 > 2")), "1 < 2 and 3 > 2");
         assert_eq!(plain(&parse("a <")), "a <");
         assert_eq!(plain(&parse("<<b>x")), "<x");
-        assert_eq!(plain(&parse("x<3>")), "x<3>", "a tag name must start with a letter");
+        assert_eq!(
+            plain(&parse("x<3>")),
+            "x<3>",
+            "a tag name must start with a letter"
+        );
     }
 
     #[test]
     fn entities_decode_once_and_never_become_tags() {
-        assert_eq!(plain(&parse("&amp;&lt;&gt;&quot;&apos;&#65;&#x42;&bogus;&#0;&")), "&<>\"'AB&bogus;&#0;&");
+        assert_eq!(
+            plain(&parse("&amp;&lt;&gt;&quot;&apos;&#65;&#x42;&bogus;&#0;&")),
+            "&<>\"'AB&bogus;&#0;&"
+        );
         let spans = parse("&lt;b&gt;x&lt;/b&gt;");
         assert_eq!(plain(&spans), "<b>x</b>");
         assert!(!spans[0].bold);
@@ -356,7 +399,10 @@ mod tests {
     #[test]
     fn sanitize_truncates_cleanly() {
         let out = sanitize("<b>0123456789</b>", 8);
-        assert_eq!(out, "<b>01234\u{2026}</b>", "cut inside the text, tags rebalanced");
+        assert_eq!(
+            out, "<b>01234\u{2026}</b>",
+            "cut inside the text, tags rebalanced"
+        );
         // a cut that lands inside a tag or entity drops the fragment
         assert_eq!(sanitize("abcd<bold>", 6), "abcd\u{2026}");
         assert_eq!(sanitize("abcd&amp;x", 7), "abcd\u{2026}");
@@ -371,14 +417,19 @@ mod tests {
         let alphabet: Vec<char> = "<>&/;#xbiuBIU a\"'é\n=\u{202E}\u{0}!".chars().collect();
         for _ in 0..5000 {
             let len = (next(&mut seed) % 40) as usize;
-            let input: String = (0..len).map(|_| alphabet[(next(&mut seed) as usize) % alphabet.len()]).collect();
+            let input: String = (0..len)
+                .map(|_| alphabet[(next(&mut seed) as usize) % alphabet.len()])
+                .collect();
             let once = sanitize(&input, 4096);
             assert_eq!(sanitize(&once, 4096), once, "not idempotent for {input:?}");
             let mut stripped = once.clone();
             for t in ["<b>", "</b>", "<i>", "</i>", "<u>", "</u>"] {
                 stripped = stripped.replace(t, "");
             }
-            assert!(!stripped.contains('<'), "stray tag in {once:?} from {input:?}");
+            assert!(
+                !stripped.contains('<'),
+                "stray tag in {once:?} from {input:?}"
+            );
         }
     }
 

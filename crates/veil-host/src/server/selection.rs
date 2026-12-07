@@ -22,7 +22,10 @@ pub(super) const CLIP_IMAGE_MIMES: [&str; 4] =
 pub enum HostClip {
     Text(String),
     /// One of `CLIP_IMAGE_MIMES` and its raw bytes.
-    Image { mime: &'static str, bytes: Vec<u8> },
+    Image {
+        mime: &'static str,
+        bytes: Vec<u8>,
+    },
 }
 
 pub(super) fn clip_set_nonblocking(fd: std::os::unix::io::RawFd) {
@@ -181,4 +184,3 @@ impl PrimarySelectionHandler for State {
         &self._primary_sel
     }
 }
-

@@ -33,7 +33,11 @@ impl Model {
             Some(a) if now < a.expires => a.appeared,
             _ => now,
         };
-        self.active = Some(Active { event, appeared, expires });
+        self.active = Some(Active {
+            event,
+            appeared,
+            expires,
+        });
     }
 
     pub fn current(&self) -> Option<&OsdEvent> {

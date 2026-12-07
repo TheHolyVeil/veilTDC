@@ -53,7 +53,10 @@ pub fn displays_json(heads: &[HeadInfo]) -> serde_json::Value {
     let displays: Vec<_> = heads
         .iter()
         .map(|h| {
-            let (w, hh) = h.modes.get(h.current).map_or((0, 0), |m| (m.width, m.height));
+            let (w, hh) = h
+                .modes
+                .get(h.current)
+                .map_or((0, 0), |m| (m.width, m.height));
             serde_json::json!({
                 "name": h.name,
                 "width": w,
@@ -138,7 +141,11 @@ pub enum ModeChoice {
     /// One of the head's listed modes, by index.
     Listed(usize),
     /// A "custom" mode: honored only if the head lists it.
-    Custom { width: i32, height: i32, refresh_mhz: i32 },
+    Custom {
+        width: i32,
+        height: i32,
+        refresh_mhz: i32,
+    },
 }
 
 /// A configuration that can be applied: what to hand the output thread, and
@@ -154,7 +161,11 @@ pub struct Target {
 /// exactly, and the rate within half a hertz (0 = unspecified: the first of
 /// that size, which is the display's own preference).
 fn find_custom(head: &HeadInfo, width: i32, height: i32, refresh_mhz: i32) -> Option<usize> {
-    let of_size = head.modes.iter().enumerate().filter(|(_, m)| (m.width, m.height) == (width, height));
+    let of_size = head
+        .modes
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| (m.width, m.height) == (width, height));
     if refresh_mhz <= 0 {
         return of_size.map(|(i, _)| i).next();
     }
@@ -166,7 +177,10 @@ fn find_custom(head: &HeadInfo, width: i32, height: i32, refresh_mhz: i32) -> Op
 
 /// Check a configuration against the heads and work out what applying it
 /// means. Heads it does not mention keep their mode and place.
-pub fn plan_request(heads: &[HeadInfo], reqs: &BTreeMap<String, HeadRequest>) -> Result<Target, String> {
+pub fn plan_request(
+    heads: &[HeadInfo],
+    reqs: &BTreeMap<String, HeadRequest>,
+) -> Result<Target, String> {
     if let Some(unknown) = reqs.keys().find(|n| !heads.iter().any(|h| &h.name == *n)) {
         return Err(format!("no display called {unknown}"));
     }
@@ -177,8 +191,17 @@ pub fn plan_request(heads: &[HeadInfo], reqs: &BTreeMap<String, HeadRequest>) ->
             None => h.current,
             Some(ModeChoice::Listed(i)) if i < h.modes.len() => i,
             Some(ModeChoice::Listed(_)) => return Err(format!("{}: no such mode", h.name)),
-            Some(ModeChoice::Custom { width, height, refresh_mhz }) => find_custom(h, width, height, refresh_mhz)
-                .ok_or_else(|| format!("{}: the display lists no {width}x{height} mode at {:.2} Hz", h.name, f64::from(refresh_mhz) / 1000.0))?,
+            Some(ModeChoice::Custom {
+                width,
+                height,
+                refresh_mhz,
+            }) => find_custom(h, width, height, refresh_mhz).ok_or_else(|| {
+                format!(
+                    "{}: the display lists no {width}x{height} mode at {:.2} Hz",
+                    h.name,
+                    f64::from(refresh_mhz) / 1000.0
+                )
+            })?,
         };
         chosen.push((mode, req.pos.unwrap_or(h.position)));
     }
@@ -186,23 +209,59 @@ pub fn plan_request(heads: &[HeadInfo], reqs: &BTreeMap<String, HeadRequest>) ->
     let displays: BTreeMap<String, DisplayConfig> = heads
         .iter()
         .zip(&chosen)
-        .map(|(h, &(_, p))| (h.name.clone(), DisplayConfig { x: Some(p.0), y: Some(p.1), mode: None }))
+        .map(|(h, &(_, p))| {
+            (
+                h.name.clone(),
+                DisplayConfig {
+                    x: Some(p.0),
+                    y: Some(p.1),
+                    mode: None,
+                },
+            )
+        })
         .collect();
     let names: Vec<String> = heads.iter().map(|h| h.name.clone()).collect();
-    let sizes: Vec<(u32, u32)> =
-        heads.iter().zip(&chosen).map(|(h, &(m, _))| (h.modes[m].width.max(0) as u32, h.modes[m].height.max(0) as u32)).collect();
+    let sizes: Vec<(u32, u32)> = heads
+        .iter()
+        .zip(&chosen)
+        .map(|(h, &(m, _))| {
+            (
+                h.modes[m].width.max(0) as u32,
+                h.modes[m].height.max(0) as u32,
+            )
+        })
+        .collect();
     let arranged = crate::arrange::arrange(&names, &sizes, &displays);
     if let Some(w) = arranged.warning {
         return Err(w);
     }
-    let expect = heads.iter().zip(&chosen).zip(&arranged.positions).map(|((h, &(m, _)), &p)| (h.name.clone(), m, p)).collect();
-    let exact_modes = heads.iter().zip(&chosen).map(|(h, &(m, _))| (h.name.clone(), m)).collect();
-    Ok(Target { plan: DisplayPlan { displays, exact_modes }, expect })
+    let expect = heads
+        .iter()
+        .zip(&chosen)
+        .zip(&arranged.positions)
+        .map(|((h, &(m, _)), &p)| (h.name.clone(), m, p))
+        .collect();
+    let exact_modes = heads
+        .iter()
+        .zip(&chosen)
+        .map(|(h, &(m, _))| (h.name.clone(), m))
+        .collect();
+    Ok(Target {
+        plan: DisplayPlan {
+            displays,
+            exact_modes,
+        },
+        expect,
+    })
 }
 
 /// The head list shows every head on the mode and at the place `expect` names.
 fn satisfied(expect: &[(String, usize, (i32, i32))], heads: &[HeadInfo]) -> bool {
-    expect.iter().all(|(n, m, pos)| heads.iter().any(|h| &h.name == n && h.current == *m && h.position == *pos))
+    expect.iter().all(|(n, m, pos)| {
+        heads
+            .iter()
+            .any(|h| &h.name == n && h.current == *m && h.position == *pos)
+    })
 }
 
 /// What a configuration has collected so far.
@@ -267,7 +326,14 @@ fn send_head(
         // All-or-nothing: `info.current` indexes this vec, so a skipped mode
         // would silently shift it.
         let mode = client
-            .create_resource::<ZwlrOutputModeV1, ModeRef, State>(dh, version, ModeRef { head: info.name.clone(), index })
+            .create_resource::<ZwlrOutputModeV1, ModeRef, State>(
+                dh,
+                version,
+                ModeRef {
+                    head: info.name.clone(),
+                    index,
+                },
+            )
             .ok()?;
         head.mode(&mode);
         mode.size(m.width, m.height);
@@ -322,13 +388,20 @@ impl OutputManagement {
             old.config.failed();
         }
         crate::output::queue_display_plan(target.plan);
-        self.pending = Some(PendingApply { config, expect: target.expect, deadline: Instant::now() + APPLY_TIMEOUT });
+        self.pending = Some(PendingApply {
+            config,
+            expect: target.expect,
+            deadline: Instant::now() + APPLY_TIMEOUT,
+        });
     }
 
     /// A new head list arrived: if it shows what the pending `apply` asked
     /// for, that apply succeeded.
     fn settle(&mut self, heads: &[HeadInfo]) {
-        let done = self.pending.as_ref().is_some_and(|p| satisfied(&p.expect, heads));
+        let done = self
+            .pending
+            .as_ref()
+            .is_some_and(|p| satisfied(&p.expect, heads));
         if done {
             if let Some(p) = self.pending.take() {
                 p.config.succeeded();
@@ -338,7 +411,11 @@ impl OutputManagement {
 
     /// Give up on an `apply` that never showed up in the head list.
     pub fn expire_pending(&mut self) {
-        if self.pending.as_ref().is_some_and(|p| Instant::now() >= p.deadline || !p.config.is_alive()) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| Instant::now() >= p.deadline || !p.config.is_alive())
+        {
             if let Some(p) = self.pending.take() {
                 eprintln!("[veil-host] output-management: the requested configuration did not take effect");
                 p.config.failed();
@@ -421,7 +498,13 @@ impl Dispatch<ZwlrOutputManagerV1, (), State> for State {
     ) {
         match request {
             zwlr_output_manager_v1::Request::CreateConfiguration { id, serial } => {
-                data_init.init(id, ConfigData { serial, state: Arc::new(Mutex::new(ConfigState::default())) });
+                data_init.init(
+                    id,
+                    ConfigData {
+                        serial,
+                        state: Arc::new(Mutex::new(ConfigState::default())),
+                    },
+                );
             }
             zwlr_output_manager_v1::Request::Stop => {
                 manager.finished();
@@ -448,14 +531,21 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfigData, State> for State {
                 if let Ok(mut st) = data.state.lock() {
                     st.requests.entry(name.clone()).or_default();
                 }
-                data_init.init(id, ConfigHeadData { state: data.state.clone(), head: name });
+                data_init.init(
+                    id,
+                    ConfigHeadData {
+                        state: data.state.clone(),
+                        head: name,
+                    },
+                );
             }
             zwlr_output_configuration_v1::Request::DisableHead { .. } => {
                 if let Ok(mut st) = data.state.lock() {
                     st.refuse("turning a display off is not supported");
                 }
             }
-            zwlr_output_configuration_v1::Request::Apply | zwlr_output_configuration_v1::Request::Test => {
+            zwlr_output_configuration_v1::Request::Apply
+            | zwlr_output_configuration_v1::Request::Test => {
                 if data.serial != state.output_mgmt.serial {
                     config.cancelled();
                     return;
@@ -493,17 +583,27 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, ConfigHeadData, State> for State {
         _data_init: &mut DataInit<'_, State>,
     ) {
         use zwlr_output_configuration_head_v1::Request as R;
-        let Ok(mut st) = data.state.lock() else { return };
+        let Ok(mut st) = data.state.lock() else {
+            return;
+        };
         match request {
             R::SetMode { mode } => match mode.data::<ModeRef>() {
                 Some(r) if r.head == data.head => {
-                    st.requests.entry(data.head.clone()).or_default().mode = Some(ModeChoice::Listed(r.index));
+                    st.requests.entry(data.head.clone()).or_default().mode =
+                        Some(ModeChoice::Listed(r.index));
                 }
                 _ => st.refuse("a mode that does not belong to that display"),
             },
-            R::SetCustomMode { width, height, refresh } => {
-                st.requests.entry(data.head.clone()).or_default().mode =
-                    Some(ModeChoice::Custom { width, height, refresh_mhz: refresh });
+            R::SetCustomMode {
+                width,
+                height,
+                refresh,
+            } => {
+                st.requests.entry(data.head.clone()).or_default().mode = Some(ModeChoice::Custom {
+                    width,
+                    height,
+                    refresh_mhz: refresh,
+                });
             }
             R::SetPosition { x, y } => {
                 st.requests.entry(data.head.clone()).or_default().pos = Some((x, y));
@@ -519,7 +619,10 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, ConfigHeadData, State> for State {
                 }
             }
             R::SetAdaptiveSync { state }
-                if state != wayland_server::WEnum::Value(zwlr_output_head_v1::AdaptiveSyncState::Disabled) =>
+                if state
+                    != wayland_server::WEnum::Value(
+                        zwlr_output_head_v1::AdaptiveSyncState::Disabled,
+                    ) =>
             {
                 st.refuse("adaptive sync is not supported");
             }
@@ -567,8 +670,18 @@ mod tests {
             model: String::new(),
             phys_mm: (0, 0),
             modes: vec![
-                ModeInfo { width: 2560, height: 1440, refresh_mhz: 144_000, preferred: true },
-                ModeInfo { width: 1920, height: 1080, refresh_mhz: 60_000, preferred: false },
+                ModeInfo {
+                    width: 2560,
+                    height: 1440,
+                    refresh_mhz: 144_000,
+                    preferred: true,
+                },
+                ModeInfo {
+                    width: 1920,
+                    height: 1080,
+                    refresh_mhz: 60_000,
+                    preferred: false,
+                },
             ],
             current: 1,
             auto: 0,
@@ -579,17 +692,31 @@ mod tests {
         let d = &v["displays"][0];
         assert_eq!(d["name"], "DP-1");
         // Size and place are the *current* mode's, not the preferred one's.
-        assert_eq!((d["width"].as_i64(), d["height"].as_i64()), (Some(1920), Some(1080)));
+        assert_eq!(
+            (d["width"].as_i64(), d["height"].as_i64()),
+            (Some(1920), Some(1080))
+        );
         assert_eq!((d["x"].as_i64(), d["y"].as_i64()), (Some(2560), Some(0)));
-        assert_eq!((d["current"].as_u64(), d["auto"].as_u64()), (Some(1), Some(0)));
+        assert_eq!(
+            (d["current"].as_u64(), d["auto"].as_u64()),
+            (Some(1), Some(0))
+        );
         assert_eq!(d["modes"].as_array().map(Vec::len), Some(2));
         assert_eq!(d["modes"][0]["refresh_mhz"], 144_000);
         assert_eq!(d["modes"][0]["preferred"], true);
-        assert_eq!(displays_json(&[])["displays"].as_array().map(Vec::len), Some(0));
+        assert_eq!(
+            displays_json(&[])["displays"].as_array().map(Vec::len),
+            Some(0)
+        );
     }
 
     fn mode(w: i32, h: i32, mhz: i32) -> ModeInfo {
-        ModeInfo { width: w, height: h, refresh_mhz: mhz, preferred: false }
+        ModeInfo {
+            width: w,
+            height: h,
+            refresh_mhz: mhz,
+            preferred: false,
+        }
     }
 
     /// eDP-1 (1920x1080) left of DP-1 (2560x1440 at 144 / 59.951 / 60, or 1080p).
@@ -610,7 +737,12 @@ mod tests {
             head("eDP-1", vec![mode(1920, 1080, 60_000)], (0, 0)),
             head(
                 "DP-1",
-                vec![mode(2560, 1440, 144_000), mode(2560, 1440, 59_951), mode(2560, 1440, 60_000), mode(1920, 1080, 60_000)],
+                vec![
+                    mode(2560, 1440, 144_000),
+                    mode(2560, 1440, 59_951),
+                    mode(2560, 1440, 60_000),
+                    mode(1920, 1080, 60_000),
+                ],
                 (1920, 0),
             ),
         ]
@@ -627,30 +759,67 @@ mod tests {
     #[test]
     fn an_empty_configuration_keeps_everything_as_it_is() {
         let t = plan_request(&heads(), &BTreeMap::new()).unwrap();
-        assert_eq!(t.expect, vec![("eDP-1".into(), 0, (0, 0)), ("DP-1".into(), 0, (1920, 0))]);
+        assert_eq!(
+            t.expect,
+            vec![("eDP-1".into(), 0, (0, 0)), ("DP-1".into(), 0, (1920, 0))]
+        );
         assert_eq!(t.plan.exact_modes.get("DP-1"), Some(&0));
     }
 
     #[test]
     fn a_listed_mode_is_an_exact_pick_even_when_whole_hz_would_blur_it() {
         // Index 1 is 59.951 Hz; a "@60" string would have resolved to index 2.
-        let t = plan_request(&heads(), &one("DP-1", req(Some(ModeChoice::Listed(1)), None))).unwrap();
+        let t = plan_request(
+            &heads(),
+            &one("DP-1", req(Some(ModeChoice::Listed(1)), None)),
+        )
+        .unwrap();
         assert_eq!(t.plan.exact_modes.get("DP-1"), Some(&1));
         assert_eq!(t.expect[1], ("DP-1".into(), 1, (1920, 0)));
-        assert_eq!(t.expect[0].1, 0, "the head it did not mention keeps its mode");
-        assert!(plan_request(&heads(), &one("DP-1", req(Some(ModeChoice::Listed(9)), None))).is_err());
+        assert_eq!(
+            t.expect[0].1, 0,
+            "the head it did not mention keeps its mode"
+        );
+        assert!(plan_request(
+            &heads(),
+            &one("DP-1", req(Some(ModeChoice::Listed(9)), None))
+        )
+        .is_err());
     }
 
     #[test]
     fn a_custom_mode_is_accepted_only_when_the_display_lists_it() {
-        let custom = |w, h, mhz| one("DP-1", req(Some(ModeChoice::Custom { width: w, height: h, refresh_mhz: mhz }), None));
+        let custom = |w, h, mhz| {
+            one(
+                "DP-1",
+                req(
+                    Some(ModeChoice::Custom {
+                        width: w,
+                        height: h,
+                        refresh_mhz: mhz,
+                    }),
+                    None,
+                ),
+            )
+        };
         let idx = |r| plan_request(&heads(), &r).map(|t| t.plan.exact_modes["DP-1"]);
         assert_eq!(idx(custom(2560, 1440, 144_000)), Ok(0));
-        assert_eq!(idx(custom(2560, 1440, 59_950)), Ok(1), "the nearest listed rate");
+        assert_eq!(
+            idx(custom(2560, 1440, 59_950)),
+            Ok(1),
+            "the nearest listed rate"
+        );
         assert_eq!(idx(custom(2560, 1440, 60_000)), Ok(2));
-        assert_eq!(idx(custom(2560, 1440, 0)), Ok(0), "no rate: the display's first of that size");
+        assert_eq!(
+            idx(custom(2560, 1440, 0)),
+            Ok(0),
+            "no rate: the display's first of that size"
+        );
         assert_eq!(idx(custom(1920, 1080, 0)), Ok(3));
-        assert!(idx(custom(2560, 1440, 100_000)).is_err(), "100 Hz is not listed");
+        assert!(
+            idx(custom(2560, 1440, 100_000)).is_err(),
+            "100 Hz is not listed"
+        );
         assert!(idx(custom(3840, 2160, 60_000)).is_err());
     }
 
@@ -658,10 +827,16 @@ mod tests {
     fn positions_are_normalised_and_overlap_is_refused() {
         // Move eDP-1 to the right of DP-1: the layout shifts back to the origin.
         let t = plan_request(&heads(), &one("eDP-1", req(None, Some((4480, 0))))).unwrap();
-        assert_eq!(t.expect, vec![("eDP-1".into(), 0, (2560, 0)), ("DP-1".into(), 0, (0, 0))]);
+        assert_eq!(
+            t.expect,
+            vec![("eDP-1".into(), 0, (2560, 0)), ("DP-1".into(), 0, (0, 0))]
+        );
         // Negative coordinates too.
         let t = plan_request(&heads(), &one("DP-1", req(None, Some((-2560, -100))))).unwrap();
-        assert_eq!(t.expect, vec![("eDP-1".into(), 0, (2560, 100)), ("DP-1".into(), 0, (0, 0))]);
+        assert_eq!(
+            t.expect,
+            vec![("eDP-1".into(), 0, (2560, 100)), ("DP-1".into(), 0, (0, 0))]
+        );
         // On top of each other.
         let e = plan_request(&heads(), &one("eDP-1", req(None, Some((1000, 0))))).unwrap_err();
         assert!(e.contains("overlap"), "{e}");
@@ -671,9 +846,10 @@ mod tests {
     fn a_size_change_that_makes_heads_overlap_is_refused() {
         // DP-1 to 1920x1080 leaves room; eDP-1 cannot grow, but a position
         // that only worked at the old size is caught.
-        let r: BTreeMap<String, HeadRequest> = [
-            ("DP-1".to_string(), req(Some(ModeChoice::Listed(3)), Some((1000, 0)))),
-        ]
+        let r: BTreeMap<String, HeadRequest> = [(
+            "DP-1".to_string(),
+            req(Some(ModeChoice::Listed(3)), Some((1000, 0))),
+        )]
         .into();
         assert!(plan_request(&heads(), &r).is_err());
     }
@@ -687,13 +863,19 @@ mod tests {
     #[test]
     fn a_pending_apply_is_satisfied_only_when_every_head_matches() {
         let h = heads();
-        let expect = vec![("eDP-1".to_string(), 0, (0, 0)), ("DP-1".to_string(), 1, (1920, 0))];
+        let expect = vec![
+            ("eDP-1".to_string(), 0, (0, 0)),
+            ("DP-1".to_string(), 1, (1920, 0)),
+        ];
         assert!(!satisfied(&expect, &h), "DP-1 is still on mode 0");
         let mut moved = h;
         moved[1].current = 1;
         assert!(satisfied(&expect, &moved));
         moved[1].position = (0, 0);
-        assert!(!satisfied(&expect, &moved), "a head in the wrong place is not done");
+        assert!(
+            !satisfied(&expect, &moved),
+            "a head in the wrong place is not done"
+        );
         assert!(!satisfied(&expect, &[]), "heads that vanished are not done");
     }
 }

@@ -20,7 +20,8 @@ use smithay_client_toolkit::{
         Capability, SeatHandler, SeatState,
     },
     session_lock::{
-        SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure,
+        SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface,
+        SessionLockSurfaceConfigure,
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
@@ -36,8 +37,10 @@ use crate::auth::{self, Outcome};
 use crate::screen::{Action, LockScreen, PowerAction};
 
 /// Used until the compositor sends its own `repeat_info`.
-const DEFAULT_REPEAT: RepeatInfo =
-    RepeatInfo::Repeat { rate: std::num::NonZeroU32::new(25).unwrap(), delay: 400 };
+const DEFAULT_REPEAT: RepeatInfo = RepeatInfo::Repeat {
+    rate: std::num::NonZeroU32::new(25).unwrap(),
+    delay: 400,
+};
 
 struct Output {
     wl: wl_output::WlOutput,
@@ -79,17 +82,33 @@ impl State {
             return;
         };
         let surface = lock.create_lock_surface(surface, wl, qh);
-        self.outputs.push(Output { wl: wl.clone(), surface, pool: None, w: 0, h: 0, configured: false });
+        self.outputs.push(Output {
+            wl: wl.clone(),
+            surface,
+            pool: None,
+            w: 0,
+            h: 0,
+            configured: false,
+        });
     }
 
     fn paint(&mut self, screen: &mut LockScreen) {
-        for o in self.outputs.iter_mut().filter(|o| o.configured && o.w > 0 && o.h > 0) {
+        for o in self
+            .outputs
+            .iter_mut()
+            .filter(|o| o.configured && o.w > 0 && o.h > 0)
+        {
             let pixels = screen.render(o.w, o.h);
             let need = (o.w * o.h * 4) as usize * 2;
-            let pool = o.pool.get_or_insert_with(|| SlotPool::new(need, &self.shm).expect("shm pool"));
-            let Ok((buffer, canvas)) =
-                pool.create_buffer(o.w as i32, o.h as i32, (o.w * 4) as i32, wl_shm::Format::Argb8888)
-            else {
+            let pool = o
+                .pool
+                .get_or_insert_with(|| SlotPool::new(need, &self.shm).expect("shm pool"));
+            let Ok((buffer, canvas)) = pool.create_buffer(
+                o.w as i32,
+                o.h as i32,
+                (o.w * 4) as i32,
+                wl_shm::Format::Argb8888,
+            ) else {
                 continue;
             };
             // tiny-skia gives premultiplied R,G,B,A; wl_shm Argb8888 is B,G,R,A in memory.
@@ -139,7 +158,12 @@ pub fn run(
     queue.roundtrip(&mut state)?;
     queue.roundtrip(&mut state)?;
 
-    state.lock = Some(state.lock_state.lock(&qh).map_err(|e| format!("the compositor has no session lock: {e}"))?);
+    state.lock = Some(
+        state
+            .lock_state
+            .lock(&qh)
+            .map_err(|e| format!("the compositor has no session lock: {e}"))?,
+    );
     let outs: Vec<_> = state.output_state.outputs().collect();
     for wl in &outs {
         state.add_output(&qh, wl);
@@ -160,9 +184,16 @@ pub fn run(
         let now = Instant::now();
         let clock_due = Duration::from_millis(1000 - u64::from(wall_millis()));
         let wake = [
-            Some(if screen.is_animating() { Duration::from_millis(50) } else { clock_due }),
+            Some(if screen.is_animating() {
+                Duration::from_millis(50)
+            } else {
+                clock_due
+            }),
             avatar_rx.is_some().then_some(Duration::from_millis(100)),
-            state.repeater.next_due().map(|t| t.saturating_duration_since(now)),
+            state
+                .repeater
+                .next_due()
+                .map(|t| t.saturating_duration_since(now)),
         ]
         .into_iter()
         .flatten()
@@ -276,7 +307,10 @@ fn run_power(ipc: &mut Option<UnixStream>, action: PowerAction) {
         tracing::warn!("lock: compositor connection is gone; using systemctl");
         *ipc = None;
     }
-    if let Err(e) = std::process::Command::new("systemctl").arg(action.systemctl()).spawn() {
+    if let Err(e) = std::process::Command::new("systemctl")
+        .arg(action.systemctl())
+        .spawn()
+    {
         tracing::error!("lock: systemctl {}: {e}", action.systemctl());
     }
 }
@@ -291,7 +325,9 @@ fn spawn_auth(user: &str, password: Zeroizing<String>) -> Receiver<Outcome> {
 }
 
 fn wall_millis() -> u32 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_millis())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_millis())
 }
 
 /// Wait for the Wayland socket to become readable; `None` waits forever.
@@ -302,7 +338,10 @@ fn wait_readable(queue: &EventQueue<State>, timeout: Option<Duration>) -> bool {
 
     let fd = queue.as_fd();
     let mut pfd = [PollFd::new(&fd, PollFlags::IN)];
-    let ts = timeout.map(|d| Timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ });
+    let ts = timeout.map(|d| Timespec {
+        tv_sec: d.as_secs() as _,
+        tv_nsec: d.subsec_nanos() as _,
+    });
     loop {
         match poll(&mut pfd, ts.as_ref()) {
             Ok(n) => return n > 0,
@@ -332,7 +371,11 @@ impl SessionLockHandler for State {
         configure: SessionLockSurfaceConfigure,
         _: u32,
     ) {
-        if let Some(o) = self.outputs.iter_mut().find(|o| o.surface.wl_surface() == surface.wl_surface()) {
+        if let Some(o) = self
+            .outputs
+            .iter_mut()
+            .find(|o| o.surface.wl_surface() == surface.wl_surface())
+        {
             let (w, h) = configure.new_size;
             if (w, h) != (o.w, o.h) {
                 o.pool = None;
@@ -345,11 +388,39 @@ impl SessionLockHandler for State {
 }
 
 impl CompositorHandler for State {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for State {
@@ -363,7 +434,12 @@ impl OutputHandler for State {
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+    fn output_destroyed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        output: wl_output::WlOutput,
+    ) {
         self.outputs.retain(|o| o.wl != output);
     }
 }
@@ -375,13 +451,25 @@ impl SeatHandler for State {
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 
-    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
         if cap == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = self.seat_state.get_keyboard(qh, &seat, None).ok();
         }
     }
 
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
         if cap == Capability::Keyboard {
             self.keyboard = None;
             self.repeater.clear();
@@ -390,16 +478,43 @@ impl SeatHandler for State {
 }
 
 impl KeyboardHandler for State {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+    }
 
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+    ) {
         self.repeater.clear();
     }
 
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
         let key = Key {
             sym: event.keysym,
-            text: event.utf8.clone().filter(|s| !s.is_empty() && !s.chars().any(char::is_control)),
+            text: event
+                .utf8
+                .clone()
+                .filter(|s| !s.is_empty() && !s.chars().any(char::is_control)),
             ctrl: self.mods.ctrl,
             alt: self.mods.alt,
             shift: self.mods.shift,
@@ -409,19 +524,49 @@ impl KeyboardHandler for State {
         self.keys.push(key);
     }
 
-    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
         self.repeater.release(event.raw_code);
     }
 
     /// Only sent when SCTK drives repeat through calloop, which this loop does
     /// not use: `Repeater` does it.
-    fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+    fn repeat_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
 
-    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, mods: Modifiers, _: RawModifiers, _: u32) {
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        mods: Modifiers,
+        _: RawModifiers,
+        _: u32,
+    ) {
         self.mods = mods;
     }
 
-    fn update_repeat_info(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, info: RepeatInfo) {
+    fn update_repeat_info(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        info: RepeatInfo,
+    ) {
         self.repeater.set_info(info);
     }
 }

@@ -25,8 +25,16 @@ impl PowerApp {
         Self::with_runner(tokens, font_cfg, Box::new(move |a| run_action(&mut ipc, a)))
     }
 
-    pub fn with_runner(tokens: Tokens, font_cfg: Option<&FontConfig>, runner: Box<dyn FnMut(Action)>) -> Self {
-        PowerApp { panel: Panel::new(tokens, font_cfg), zones: Vec::new(), runner }
+    pub fn with_runner(
+        tokens: Tokens,
+        font_cfg: Option<&FontConfig>,
+        runner: Box<dyn FnMut(Action)>,
+    ) -> Self {
+        PowerApp {
+            panel: Panel::new(tokens, font_cfg),
+            zones: Vec::new(),
+            runner,
+        }
     }
 
     /// Run the chosen action (if any) and say what the surface should do.
@@ -49,7 +57,17 @@ impl PowerApp {
 
 /// Keys that keep acting while held.
 fn is_navigation(sym: Keysym) -> bool {
-    matches!(sym, Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down | Keysym::h | Keysym::j | Keysym::k | Keysym::l)
+    matches!(
+        sym,
+        Keysym::Left
+            | Keysym::Right
+            | Keysym::Up
+            | Keysym::Down
+            | Keysym::h
+            | Keysym::j
+            | Keysym::k
+            | Keysym::l
+    )
 }
 
 impl ModalApp for PowerApp {
@@ -130,7 +148,11 @@ fn run_action(ipc: &mut Option<UnixStream>, action: Action) {
     };
 
     if let (Some(cmd), Some(stream)) = (cmd, ipc.as_mut()) {
-        let msg = veil_ipc::ClientMessage::Cmd { id: 1, cmd: cmd.to_string(), args: serde_json::Value::Null };
+        let msg = veil_ipc::ClientMessage::Cmd {
+            id: 1,
+            cmd: cmd.to_string(),
+            args: serde_json::Value::Null,
+        };
         if veil_ipc::encode(&msg).is_ok_and(|bytes| stream.write_all(&bytes).is_ok()) {
             return;
         }
@@ -139,7 +161,9 @@ fn run_action(ipc: &mut Option<UnixStream>, action: Action) {
     // Standalone fallback
     match action {
         Action::Lock => {
-            let _ = Command::new("veil-lock").spawn().or_else(|_| Command::new("swaylock").arg("-f").spawn());
+            let _ = Command::new("veil-lock")
+                .spawn()
+                .or_else(|_| Command::new("swaylock").arg("-f").spawn());
         }
         Action::Logout => {
             let _ = Command::new("pkill").args(["-TERM", "veil"]).spawn();
@@ -166,20 +190,40 @@ mod tests {
     use std::rc::Rc;
 
     fn key(sym: Keysym, repeat: bool) -> Key {
-        Key { sym, text: None, ctrl: false, alt: false, shift: false, repeat }
+        Key {
+            sym,
+            text: None,
+            ctrl: false,
+            alt: false,
+            shift: false,
+            repeat,
+        }
     }
 
     fn app() -> (PowerApp, Rc<RefCell<Vec<Action>>>) {
         let log = Rc::new(RefCell::new(Vec::new()));
         let sink = log.clone();
-        let app = PowerApp::with_runner(Tokens::default(), None, Box::new(move |a| sink.borrow_mut().push(a)));
+        let app = PowerApp::with_runner(
+            Tokens::default(),
+            None,
+            Box::new(move |a| sink.borrow_mut().push(a)),
+        );
         (app, log)
     }
 
     #[test]
     fn navigation_redraws_and_unknown_keys_do_nothing() {
         let (mut a, log) = app();
-        for sym in [Keysym::Left, Keysym::Right, Keysym::Up, Keysym::Down, Keysym::h, Keysym::j, Keysym::k, Keysym::l] {
+        for sym in [
+            Keysym::Left,
+            Keysym::Right,
+            Keysym::Up,
+            Keysym::Down,
+            Keysym::h,
+            Keysym::j,
+            Keysym::k,
+            Keysym::l,
+        ] {
             assert_eq!(a.key(&key(sym, false)), Flow::Redraw, "{sym:?}");
         }
         assert_eq!(a.key(&key(Keysym::x, false)), Flow::Idle);
@@ -193,7 +237,10 @@ mod tests {
         assert_eq!(a.key(&key(Keysym::Right, true)), Flow::Redraw);
         assert_eq!(a.key(&key(Keysym::Return, true)), Flow::Idle);
         assert_eq!(a.key(&key(Keysym::_1, true)), Flow::Idle);
-        assert!(log.borrow().is_empty(), "a held Enter or number must never run an action");
+        assert!(
+            log.borrow().is_empty(),
+            "a held Enter or number must never run an action"
+        );
     }
 
     #[test]
@@ -214,9 +261,17 @@ mod tests {
     #[test]
     fn a_dangerous_action_asks_first_and_escape_backs_out() {
         let (mut a, log) = app();
-        assert_eq!(a.key(&key(Keysym::_6, false)), Flow::Redraw, "Shutdown asks for confirmation");
+        assert_eq!(
+            a.key(&key(Keysym::_6, false)),
+            Flow::Redraw,
+            "Shutdown asks for confirmation"
+        );
         assert!(log.borrow().is_empty());
-        assert_eq!(a.key(&key(Keysym::Escape, false)), Flow::Redraw, "backs out, the menu stays");
+        assert_eq!(
+            a.key(&key(Keysym::Escape, false)),
+            Flow::Redraw,
+            "backs out, the menu stays"
+        );
         assert!(log.borrow().is_empty());
         // Enter on the default (Cancel) also backs out
         a.key(&key(Keysym::_6, false));
@@ -241,7 +296,11 @@ mod tests {
     fn pointer_events_map_to_flows() {
         let (mut a, log) = app();
         a.render(800, 600);
-        assert_eq!(a.pointer(Pointer::Move { x: 1.0, y: 1.0 }), Flow::Idle, "empty space");
+        assert_eq!(
+            a.pointer(Pointer::Move { x: 1.0, y: 1.0 }),
+            Flow::Idle,
+            "empty space"
+        );
         assert_eq!(a.pointer(Pointer::Scroll { dy: 3.0 }), Flow::Idle);
         assert_eq!(a.pointer(Pointer::Leave), Flow::Idle);
         let z = a.zones[0].clone();

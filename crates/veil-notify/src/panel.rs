@@ -25,7 +25,18 @@ pub struct PanelStyle {
 
 impl Default for PanelStyle {
     fn default() -> Self {
-        PanelStyle { width: 380, pad: 12.0, radius: 12.0, header_h: 44, row_h: 54, max_height: 560, empty_h: 64, title_size: 15.0, text_size: 13.0, small_size: 11.0 }
+        PanelStyle {
+            width: 380,
+            pad: 12.0,
+            radius: 12.0,
+            header_h: 44,
+            row_h: 54,
+            max_height: 560,
+            empty_h: 64,
+            title_size: 15.0,
+            text_size: 13.0,
+            small_size: 11.0,
+        }
     }
 }
 
@@ -42,7 +53,14 @@ pub struct Row {
 
 impl Row {
     pub fn from_notification(n: &Notification) -> Row {
-        Row { id: n.id, app: n.app_name.clone(), summary: n.summary.clone(), created_ms: n.created_ms, unread: !n.read, urgency: n.urgency }
+        Row {
+            id: n.id,
+            app: n.app_name.clone(),
+            summary: n.summary.clone(),
+            created_ms: n.created_ms,
+            unread: !n.read,
+            urgency: n.urgency,
+        }
     }
 }
 
@@ -93,20 +111,50 @@ pub enum PanelHit {
     Row(u32),
 }
 
-pub fn layout(rows: &[Row], dnd_on: bool, scroll: i32, now_ms: u64, st: &PanelStyle, text: &mut TextSystem) -> PanelLayout {
+pub fn layout(
+    rows: &[Row],
+    dnd_on: bool,
+    scroll: i32,
+    now_ms: u64,
+    st: &PanelStyle,
+    text: &mut TextSystem,
+) -> PanelLayout {
     let (w, head) = (st.width as i32, st.header_h as i32);
-    let area_h = if rows.is_empty() { st.empty_h as i32 } else { (rows.len() as i32 * st.row_h as i32).min(st.max_height as i32 - head) };
+    let area_h = if rows.is_empty() {
+        st.empty_h as i32
+    } else {
+        (rows.len() as i32 * st.row_h as i32).min(st.max_height as i32 - head)
+    };
     let height = (head + area_h) as u32;
     let total = rows.len() as i32 * st.row_h as i32;
     let max_scroll = (total - area_h).max(0);
     let scroll = scroll.clamp(0, max_scroll);
 
     let pad = st.pad as i32;
-    let close = Rect { x: w - pad - 18, y: (head - 18) / 2, w: 18, h: 18 };
+    let close = Rect {
+        x: w - pad - 18,
+        y: (head - 18) / 2,
+        w: 18,
+        h: 18,
+    };
     let clear_w = text.measure("Clear", Role::UI, st.text_size).0.ceil() as u32 + 16;
-    let clear = Rect { x: close.x - 8 - clear_w as i32, y: (head - 26) / 2, w: clear_w, h: 26 };
-    let dnd_w = text.measure("Do not disturb", Role::UI, st.small_size).0.ceil() as u32 + 22;
-    let dnd = Rect { x: clear.x - 8 - dnd_w as i32, y: (head - 26) / 2, w: dnd_w, h: 26 };
+    let clear = Rect {
+        x: close.x - 8 - clear_w as i32,
+        y: (head - 26) / 2,
+        w: clear_w,
+        h: 26,
+    };
+    let dnd_w = text
+        .measure("Do not disturb", Role::UI, st.small_size)
+        .0
+        .ceil() as u32
+        + 22;
+    let dnd = Rect {
+        x: clear.x - 8 - dnd_w as i32,
+        y: (head - 26) / 2,
+        w: dnd_w,
+        h: 26,
+    };
 
     let text_w = (w - 2 * pad - 40 - 30) as f32;
     let mut out = Vec::new();
@@ -115,8 +163,18 @@ pub fn layout(rows: &[Row], dnd_on: bool, scroll: i32, now_ms: u64, st: &PanelSt
         if y + st.row_h as i32 <= head || y >= height as i32 {
             continue;
         }
-        let rect = Rect { x: 0, y, w: st.width, h: st.row_h };
-        let remove = Rect { x: w - pad - 18, y: y + (st.row_h as i32 - 18) / 2, w: 18, h: 18 };
+        let rect = Rect {
+            x: 0,
+            y,
+            w: st.width,
+            h: st.row_h,
+        };
+        let remove = Rect {
+            x: w - pad - 18,
+            y: y + (st.row_h as i32 - 18) / 2,
+            w: 18,
+            h: 18,
+        };
         out.push(RowLayout {
             id: r.id,
             rect,
@@ -128,7 +186,18 @@ pub fn layout(rows: &[Row], dnd_on: bool, scroll: i32, now_ms: u64, st: &PanelSt
             urgency: r.urgency,
         });
     }
-    PanelLayout { width: st.width, height, close, dnd, clear, rows: out, scroll, max_scroll, empty: rows.is_empty(), dnd_on }
+    PanelLayout {
+        width: st.width,
+        height,
+        close,
+        dnd,
+        clear,
+        rows: out,
+        scroll,
+        max_scroll,
+        empty: rows.is_empty(),
+        dnd_on,
+    }
 }
 
 /// What is under the surface-local point; `None` outside the panel.
@@ -137,16 +206,30 @@ pub fn hit(l: &PanelLayout, x: i32, y: i32, st: &PanelStyle) -> Option<PanelHit>
         return None;
     }
     if y < st.header_h as i32 {
-        return [(l.close, PanelHit::Close), (l.clear, PanelHit::Clear), (l.dnd, PanelHit::Dnd)]
-            .into_iter()
-            .find(|(r, _)| r.contains(x, y))
-            .map(|(_, h)| h);
+        return [
+            (l.close, PanelHit::Close),
+            (l.clear, PanelHit::Clear),
+            (l.dnd, PanelHit::Dnd),
+        ]
+        .into_iter()
+        .find(|(r, _)| r.contains(x, y))
+        .map(|(_, h)| h);
     }
     let row = l.rows.iter().find(|r| r.rect.contains(x, y))?;
-    Some(if row.remove.contains(x, y) { PanelHit::Remove(row.id) } else { PanelHit::Row(row.id) })
+    Some(if row.remove.contains(x, y) {
+        PanelHit::Remove(row.id)
+    } else {
+        PanelHit::Row(row.id)
+    })
 }
 
-pub fn draw(l: &PanelLayout, st: &PanelStyle, theme: &Theme, text: &mut TextSystem, hover: Option<PanelHit>) -> Pixmap {
+pub fn draw(
+    l: &PanelLayout,
+    st: &PanelStyle,
+    theme: &Theme,
+    text: &mut TextSystem,
+    hover: Option<PanelHit>,
+) -> Pixmap {
     let mut pm = Pixmap::new(l.width.max(1), l.height.max(1)).expect("non-zero size");
     let (w, h) = (l.width as f32, l.height as f32);
     fill_rounded_rect(&mut pm, 0.0, 0.0, w, h, st.radius, theme.surface);
@@ -154,7 +237,15 @@ pub fn draw(l: &PanelLayout, st: &PanelStyle, theme: &Theme, text: &mut TextSyst
     if l.empty {
         let msg = "No notifications";
         let tw = text.measure(msg, Role::UI, st.text_size).0;
-        text.draw(&mut pm, msg, (w - tw) / 2.0, st.header_h as f32 + 20.0, Role::UI, st.text_size, theme.text_dim);
+        text.draw(
+            &mut pm,
+            msg,
+            (w - tw) / 2.0,
+            st.header_h as f32 + 20.0,
+            Role::UI,
+            st.text_size,
+            theme.text_dim,
+        );
     }
     for r in &l.rows {
         let (y, x0) = (r.rect.y as f32, st.pad);
@@ -162,39 +253,179 @@ pub fn draw(l: &PanelLayout, st: &PanelStyle, theme: &Theme, text: &mut TextSyst
             fill_rect(&mut pm, 1.0, y, w - 2.0, st.row_h as f32, theme.surface_hi);
         }
         if r.unread {
-            let dot = if r.urgency == Urgency::Critical { theme.err } else { theme.accent };
+            let dot = if r.urgency == Urgency::Critical {
+                theme.err
+            } else {
+                theme.accent
+            };
             fill_rounded_rect(&mut pm, x0, y + 21.0, 6.0, 6.0, 3.0, dot);
         }
-        text.draw(&mut pm, &r.app, x0 + 14.0, y + 8.0, Role::UI, st.small_size, theme.text_dim);
-        text.draw(&mut pm, &r.summary, x0 + 14.0, y + 25.0, Role::UI, st.text_size, theme.text);
+        text.draw(
+            &mut pm,
+            &r.app,
+            x0 + 14.0,
+            y + 8.0,
+            Role::UI,
+            st.small_size,
+            theme.text_dim,
+        );
+        text.draw(
+            &mut pm,
+            &r.summary,
+            x0 + 14.0,
+            y + 25.0,
+            Role::UI,
+            st.text_size,
+            theme.text,
+        );
         let aw = text.measure(&r.age, Role::UI, st.small_size).0;
-        text.draw(&mut pm, &r.age, r.remove.x as f32 - 8.0 - aw, y + 8.0, Role::UI, st.small_size, theme.text_dim);
-        let col = if hover == Some(PanelHit::Remove(r.id)) { theme.text } else { theme.text_dim };
+        text.draw(
+            &mut pm,
+            &r.age,
+            r.remove.x as f32 - 8.0 - aw,
+            y + 8.0,
+            Role::UI,
+            st.small_size,
+            theme.text_dim,
+        );
+        let col = if hover == Some(PanelHit::Remove(r.id)) {
+            theme.text
+        } else {
+            theme.text_dim
+        };
         let xw = text.measure("\u{d7}", Role::UI, st.title_size).0;
-        text.draw(&mut pm, "\u{d7}", r.remove.x as f32 + (18.0 - xw) / 2.0, r.remove.y as f32, Role::UI, st.title_size, col);
-        fill_rect(&mut pm, x0, y + st.row_h as f32 - 1.0, w - 2.0 * x0, 1.0, theme.border);
+        text.draw(
+            &mut pm,
+            "\u{d7}",
+            r.remove.x as f32 + (18.0 - xw) / 2.0,
+            r.remove.y as f32,
+            Role::UI,
+            st.title_size,
+            col,
+        );
+        fill_rect(
+            &mut pm,
+            x0,
+            y + st.row_h as f32 - 1.0,
+            w - 2.0 * x0,
+            1.0,
+            theme.border,
+        );
     }
 
     // the header covers rows scrolled up under it
-    fill_rounded_rect(&mut pm, 0.0, 0.0, w, st.header_h as f32, st.radius, theme.surface);
-    fill_rect(&mut pm, 0.0, st.radius, w, st.header_h as f32 - st.radius, theme.surface);
-    fill_rect(&mut pm, st.pad, st.header_h as f32 - 1.0, w - 2.0 * st.pad, 1.0, theme.border);
-    text.draw(&mut pm, "Notifications", st.pad, (st.header_h as f32 - st.title_size * 1.2) / 2.0, Role::UI, st.title_size, theme.text);
-    text.draw(&mut pm, "Notifications", st.pad + 0.6, (st.header_h as f32 - st.title_size * 1.2) / 2.0, Role::UI, st.title_size, theme.text);
+    fill_rounded_rect(
+        &mut pm,
+        0.0,
+        0.0,
+        w,
+        st.header_h as f32,
+        st.radius,
+        theme.surface,
+    );
+    fill_rect(
+        &mut pm,
+        0.0,
+        st.radius,
+        w,
+        st.header_h as f32 - st.radius,
+        theme.surface,
+    );
+    fill_rect(
+        &mut pm,
+        st.pad,
+        st.header_h as f32 - 1.0,
+        w - 2.0 * st.pad,
+        1.0,
+        theme.border,
+    );
+    text.draw(
+        &mut pm,
+        "Notifications",
+        st.pad,
+        (st.header_h as f32 - st.title_size * 1.2) / 2.0,
+        Role::UI,
+        st.title_size,
+        theme.text,
+    );
+    text.draw(
+        &mut pm,
+        "Notifications",
+        st.pad + 0.6,
+        (st.header_h as f32 - st.title_size * 1.2) / 2.0,
+        Role::UI,
+        st.title_size,
+        theme.text,
+    );
 
-    let pill = |pm: &mut Pixmap, text: &mut TextSystem, r: Rect, label: &str, size: f32, on: bool, hot: bool| {
-        let (bg, fg) = if on || hot { (theme.accent, theme.accent_text) } else { (theme.surface_hi, theme.text) };
+    let pill = |pm: &mut Pixmap,
+                text: &mut TextSystem,
+                r: Rect,
+                label: &str,
+                size: f32,
+                on: bool,
+                hot: bool| {
+        let (bg, fg) = if on || hot {
+            (theme.accent, theme.accent_text)
+        } else {
+            (theme.surface_hi, theme.text)
+        };
         fill_rounded_rect(pm, r.x as f32, r.y as f32, r.w as f32, r.h as f32, 6.0, bg);
         let (tw, th) = text.measure(label, Role::UI, size);
-        text.draw(pm, label, r.x as f32 + (r.w as f32 - tw) / 2.0, r.y as f32 + (r.h as f32 - th) / 2.0, Role::UI, size, fg);
+        text.draw(
+            pm,
+            label,
+            r.x as f32 + (r.w as f32 - tw) / 2.0,
+            r.y as f32 + (r.h as f32 - th) / 2.0,
+            Role::UI,
+            size,
+            fg,
+        );
     };
-    pill(&mut pm, text, l.dnd, "Do not disturb", st.small_size, l.dnd_on, hover == Some(PanelHit::Dnd));
-    pill(&mut pm, text, l.clear, "Clear", st.text_size, false, hover == Some(PanelHit::Clear));
-    let col = if hover == Some(PanelHit::Close) { theme.text } else { theme.text_dim };
+    pill(
+        &mut pm,
+        text,
+        l.dnd,
+        "Do not disturb",
+        st.small_size,
+        l.dnd_on,
+        hover == Some(PanelHit::Dnd),
+    );
+    pill(
+        &mut pm,
+        text,
+        l.clear,
+        "Clear",
+        st.text_size,
+        false,
+        hover == Some(PanelHit::Clear),
+    );
+    let col = if hover == Some(PanelHit::Close) {
+        theme.text
+    } else {
+        theme.text_dim
+    };
     let xw = text.measure("\u{d7}", Role::UI, st.title_size).0;
-    text.draw(&mut pm, "\u{d7}", l.close.x as f32 + (18.0 - xw) / 2.0, l.close.y as f32, Role::UI, st.title_size, col);
+    text.draw(
+        &mut pm,
+        "\u{d7}",
+        l.close.x as f32 + (18.0 - xw) / 2.0,
+        l.close.y as f32,
+        Role::UI,
+        st.title_size,
+        col,
+    );
 
-    stroke_rounded_rect(&mut pm, 0.5, 0.5, w - 1.0, h - 1.0, st.radius, theme.border, 1.0);
+    stroke_rounded_rect(
+        &mut pm,
+        0.5,
+        0.5,
+        w - 1.0,
+        h - 1.0,
+        st.radius,
+        theme.border,
+        1.0,
+    );
     pm
 }
 
@@ -203,11 +434,27 @@ mod tests {
     use super::*;
 
     fn rows(n: u32) -> Vec<Row> {
-        (1..=n).map(|id| Row { id, app: "Mail".into(), summary: format!("message {id}"), created_ms: 0, unread: id % 2 == 0, urgency: Urgency::Normal }).collect()
+        (1..=n)
+            .map(|id| Row {
+                id,
+                app: "Mail".into(),
+                summary: format!("message {id}"),
+                created_ms: 0,
+                unread: id % 2 == 0,
+                urgency: Urgency::Normal,
+            })
+            .collect()
     }
 
     fn lay(n: u32, scroll: i32) -> PanelLayout {
-        layout(&rows(n), false, scroll, 0, &PanelStyle::default(), &mut TextSystem::bitmap_only())
+        layout(
+            &rows(n),
+            false,
+            scroll,
+            0,
+            &PanelStyle::default(),
+            &mut TextSystem::bitmap_only(),
+        )
     }
 
     fn px(pm: &Pixmap, x: u32, y: u32) -> [u8; 4] {
@@ -242,7 +489,11 @@ mod tests {
         assert!(l.rows.len() < 30, "only rows in view are laid out");
         assert_eq!(lay(30, 100_000).scroll, l.max_scroll, "scroll is clamped");
         assert_eq!(lay(30, -50).scroll, 0);
-        assert_eq!(lay(3, 99).scroll, 0, "nothing to scroll when everything fits");
+        assert_eq!(
+            lay(3, 99).scroll,
+            0,
+            "nothing to scroll when everything fits"
+        );
     }
 
     #[test]
@@ -257,12 +508,21 @@ mod tests {
     fn hit_testing() {
         let st = PanelStyle::default();
         let l = lay(3, 0);
-        assert_eq!(hit(&l, l.close.x + 2, l.close.y + 2, &st), Some(PanelHit::Close));
-        assert_eq!(hit(&l, l.clear.x + 2, l.clear.y + 2, &st), Some(PanelHit::Clear));
+        assert_eq!(
+            hit(&l, l.close.x + 2, l.close.y + 2, &st),
+            Some(PanelHit::Close)
+        );
+        assert_eq!(
+            hit(&l, l.clear.x + 2, l.clear.y + 2, &st),
+            Some(PanelHit::Clear)
+        );
         assert_eq!(hit(&l, l.dnd.x + 2, l.dnd.y + 2, &st), Some(PanelHit::Dnd));
         assert_eq!(hit(&l, 100, 10, &st), None, "empty header space");
         let r = &l.rows[1];
-        assert_eq!(hit(&l, r.remove.x + 2, r.remove.y + 2, &st), Some(PanelHit::Remove(2)));
+        assert_eq!(
+            hit(&l, r.remove.x + 2, r.remove.y + 2, &st),
+            Some(PanelHit::Remove(2))
+        );
         assert_eq!(hit(&l, 20, r.rect.y + 5, &st), Some(PanelHit::Row(2)));
         assert_eq!(hit(&l, -1, 5, &st), None);
         assert_eq!(hit(&l, 5, l.height as i32, &st), None);
@@ -291,16 +551,30 @@ mod tests {
             [c.red(), c.green(), c.blue()]
         };
         let r = &l.rows[1]; // id 2 is unread
-        assert_eq!(&px(&pm, 15, (r.rect.y + 24) as u32)[..3], &rgb(theme.accent)[..], "unread dot");
+        assert_eq!(
+            &px(&pm, 15, (r.rect.y + 24) as u32)[..3],
+            &rgb(theme.accent)[..],
+            "unread dot"
+        );
         let read = &l.rows[0]; // id 1 is read: no dot
-        assert_ne!(&px(&pm, 15, (read.rect.y + 24) as u32)[..3], &rgb(theme.accent)[..]);
+        assert_ne!(
+            &px(&pm, 15, (read.rect.y + 24) as u32)[..3],
+            &rgb(theme.accent)[..]
+        );
     }
 
     #[test]
     fn draw_survives_hostile_input() {
         let (st, theme) = (PanelStyle::default(), Theme::default());
         let mut t = TextSystem::bitmap_only();
-        let hostile = Row { id: 1, app: "A".repeat(500), summary: "\u{202e}\n<b>x".repeat(100), created_ms: u64::MAX, unread: true, urgency: Urgency::Critical };
+        let hostile = Row {
+            id: 1,
+            app: "A".repeat(500),
+            summary: "\u{202e}\n<b>x".repeat(100),
+            created_ms: u64::MAX,
+            unread: true,
+            urgency: Urgency::Critical,
+        };
         let l = layout(&vec![hostile; 50], true, 77, 0, &st, &mut t);
         let pm = draw(&l, &st, &theme, &mut t, Some(PanelHit::Remove(1)));
         assert_eq!(pm.height(), l.height);

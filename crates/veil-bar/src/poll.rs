@@ -31,23 +31,28 @@ impl<T: Clone + Send + 'static> Poller<T> {
             stop: AtomicBool::new(false),
         });
         let worker = shared.clone();
-        let spawned = std::thread::Builder::new().name(format!("veil-bar-{name}")).spawn(move || {
-            while !worker.stop.load(Ordering::Relaxed) {
-                let (v, wait) = sample();
-                if worker.stop.load(Ordering::Relaxed) {
-                    break;
+        let spawned = std::thread::Builder::new()
+            .name(format!("veil-bar-{name}"))
+            .spawn(move || {
+                while !worker.stop.load(Ordering::Relaxed) {
+                    let (v, wait) = sample();
+                    if worker.stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    *worker
+                        .value
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(v);
+                    worker.version.fetch_add(1, Ordering::Release);
+                    // Sleep in slices so dropping the poller is noticed quickly.
+                    let mut left = wait;
+                    while left > Duration::ZERO && !worker.stop.load(Ordering::Relaxed) {
+                        let slice = left.min(Duration::from_millis(100));
+                        std::thread::sleep(slice);
+                        left -= slice;
+                    }
                 }
-                *worker.value.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(v);
-                worker.version.fetch_add(1, Ordering::Release);
-                // Sleep in slices so dropping the poller is noticed quickly.
-                let mut left = wait;
-                while left > Duration::ZERO && !worker.stop.load(Ordering::Relaxed) {
-                    let slice = left.min(Duration::from_millis(100));
-                    std::thread::sleep(slice);
-                    left -= slice;
-                }
-            }
-        });
+            });
         if let Err(e) = spawned {
             tracing::warn!("bar: could not start the {name} sampler: {e}");
         }
@@ -55,13 +60,21 @@ impl<T: Clone + Send + 'static> Poller<T> {
     }
 
     /// Sample at a fixed interval.
-    pub fn every(name: &str, interval: Duration, mut sample: impl FnMut() -> T + Send + 'static) -> Self {
+    pub fn every(
+        name: &str,
+        interval: Duration,
+        mut sample: impl FnMut() -> T + Send + 'static,
+    ) -> Self {
         Self::spawn(name, move || (sample(), interval))
     }
 
     /// The most recent sample, if there is one yet.
     pub fn latest(&self) -> Option<T> {
-        self.shared.value.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.shared
+            .value
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Bumps with every new sample.
@@ -127,7 +140,10 @@ mod tests {
         let mut seen = Seen::default();
         assert!(wait_until(|| seen.changed(&p)));
         assert!(wait_until(|| p.latest().is_some_and(|v| v >= 3)));
-        assert!(wait_until(|| seen.changed(&p)), "a later sample is reported again");
+        assert!(
+            wait_until(|| seen.changed(&p)),
+            "a later sample is reported again"
+        );
     }
 
     #[test]
@@ -146,12 +162,18 @@ mod tests {
         use std::sync::atomic::AtomicU32;
         let count = Arc::new(AtomicU32::new(0));
         let c = count.clone();
-        let p = Poller::every("t", Duration::from_millis(10), move || c.fetch_add(1, Ordering::Relaxed));
+        let p = Poller::every("t", Duration::from_millis(10), move || {
+            c.fetch_add(1, Ordering::Relaxed)
+        });
         assert!(wait_until(|| count.load(Ordering::Relaxed) >= 2));
         drop(p);
         std::thread::sleep(Duration::from_millis(150));
         let after = count.load(Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(150));
-        assert_eq!(count.load(Ordering::Relaxed), after, "sampler kept running after drop");
+        assert_eq!(
+            count.load(Ordering::Relaxed),
+            after,
+            "sampler kept running after drop"
+        );
     }
 }

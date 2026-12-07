@@ -58,12 +58,17 @@ pub(super) fn toplevel_rect_for(state: &State, surface: &WlSurface) -> Option<(u
 /// reaches the popup's client, so the compositor must send `popup_done`.
 /// Newest popup first, so nested submenus unwind innermost-out.
 pub(super) fn dismiss_popup_grabs_on_press(state: &mut State, clicked: Option<WlSurface>) {
-    state.popup_grabs.retain(smithay::wayland::shell::xdg::PopupSurface::alive);
+    state
+        .popup_grabs
+        .retain(smithay::wayland::shell::xdg::PopupSurface::alive);
     let Some(first) = state.popup_grabs.first() else {
         return;
     };
     let popup_client = first.wl_surface().client().map(|c| c.id());
-    let click_client = clicked.as_ref().and_then(wayland_server::Resource::client).map(|c| c.id());
+    let click_client = clicked
+        .as_ref()
+        .and_then(wayland_server::Resource::client)
+        .map(|c| c.id());
     if popup_client.is_some() && popup_client == click_client {
         return;
     }
@@ -118,10 +123,19 @@ pub(super) fn mark_dirty_rect(state: &mut State, monitor: usize, rect: Rect) {
 /// and new buffers can cover. Client-side shadows reach past the tile (the
 /// surface is drawn at `tile - geometry_origin`), so damaging only the tile
 /// would leave those pixels stale now that compositing is clipped to damage.
-pub(super) fn surface_damage(tile: Rect, surface: &WlSurface, sizes: &[Option<(u32, u32)>]) -> Rect {
+pub(super) fn surface_damage(
+    tile: Rect,
+    surface: &WlSurface,
+    sizes: &[Option<(u32, u32)>],
+) -> Rect {
     let (gx, gy) = geometry_origin(surface);
     sizes.iter().flatten().fold(tile, |d, &(w, h)| {
-        d.union(&Rect { x: tile.x - gx, y: tile.y - gy, w, h })
+        d.union(&Rect {
+            x: tile.x - gx,
+            y: tile.y - gy,
+            w,
+            h,
+        })
     })
 }
 
@@ -150,7 +164,19 @@ pub(super) fn blit_dying_windows(
         };
         let alpha = fade.alpha.value(now);
         let dy = crate::anim::open_slide_offset(alpha);
-        draw_border_alpha(back, w, h, Rect { y: d.rect.y + dy, ..d.rect }, BORDER, d.border, clip, alpha);
+        draw_border_alpha(
+            back,
+            w,
+            h,
+            Rect {
+                y: d.rect.y + dy,
+                ..d.rect
+            },
+            BORDER,
+            d.border,
+            clip,
+            alpha,
+        );
         blit_with_global_alpha(
             back,
             w,
@@ -203,7 +229,12 @@ pub(super) fn layer_surface_rect(
     let map = layer_map_for_output(output);
     let ls = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)?;
     let g = map.layer_geometry(ls)?;
-    Some(Rect { x: g.loc.x, y: g.loc.y, w: size.0, h: size.1 })
+    Some(Rect {
+        x: g.loc.x,
+        y: g.loc.y,
+        w: size.0,
+        h: size.1,
+    })
 }
 
 /// Precise damage for a layer-surface buffer change: where it was last drawn
@@ -313,7 +344,9 @@ pub(super) fn composite_one_monitor(
     let fading = state.layer_fades.values().any(|f| f.is_busy(fade_now))
         || state.window_fades.values().any(|f| f.is_busy(fade_now))
         || state.border_fades.values().any(|f| f.is_busy(fade_now))
-        || m.ws_slide.as_ref().is_some_and(|s| s.anim.is_busy(fade_now));
+        || m.ws_slide
+            .as_ref()
+            .is_some_and(|s| s.anim.is_busy(fade_now));
     let unclipped_overlay = state.lock.is_active()
         || legacy_bar
         || fading
@@ -364,7 +397,13 @@ pub(super) fn composite_one_monitor(
 
     // Background: wallpaper (or solid colour) restored inside the damage only.
     // A full-output damage rect is the old whole-buffer fill.
-    fill_background(&mut m.composite_buf, m.wallpaper.as_deref(), state.background, w, clip);
+    fill_background(
+        &mut m.composite_buf,
+        m.wallpaper.as_deref(),
+        state.background,
+        w,
+        clip,
+    );
 
     let ws = m.active_workspace;
     let back = &mut m.composite_buf;
@@ -447,11 +486,26 @@ pub(super) fn composite_one_monitor(
         None => Vec::new(),
     };
     for (surf, r, focused) in &outgoing {
-        let color = if *focused { state.theme.accent } else { state.theme.text_dim };
-        let rr = Rect { x: r.x + out_dx, ..*r };
+        let color = if *focused {
+            state.theme.accent
+        } else {
+            state.theme.text_dim
+        };
+        let rr = Rect {
+            x: r.x + out_dx,
+            ..*r
+        };
         draw_border_alpha(back, w, h, rr, BORDER, color, clip, 1.0);
         let (gx, gy) = geometry_origin(surf);
-        blit_subtree(back, w, h, &state.surface_buffers, surf, (rr.x - gx, rr.y - gy), clip);
+        blit_subtree(
+            back,
+            w,
+            h,
+            &state.surface_buffers,
+            surf,
+            (rr.x - gx, rr.y - gy),
+            clip,
+        );
         for (popup, off) in PopupManager::popups_for_surface(surf) {
             let ps = popup.wl_surface().clone();
             blit_subtree(
@@ -468,7 +522,9 @@ pub(super) fn composite_one_monitor(
     let mut seen: Vec<ObjectId> = Vec::new();
     // Tiled windows first, floating ones above them.
     for i in crate::float::stacking_order(&m.layout_floating, toplevels.len()) {
-        let Some(surf) = toplevels[i].as_ref() else { continue };
+        let Some(surf) = toplevels[i].as_ref() else {
+            continue;
+        };
         // A floating window with no place yet has nothing to show.
         if m.layout_floating.get(i).copied().unwrap_or(false)
             && !state.surface_buffers.contains_key(&surf.id())
@@ -514,7 +570,11 @@ pub(super) fn composite_one_monitor(
                 back,
                 w,
                 h,
-                Rect { x: r.x + in_dx, y: r.y + dy, ..r },
+                Rect {
+                    x: r.x + in_dx,
+                    y: r.y + dy,
+                    ..r
+                },
                 BORDER,
                 color,
                 clip,
@@ -523,7 +583,12 @@ pub(super) fn composite_one_monitor(
             // Remember how it looks, for a close fade (Sector 5).
             state.window_last.insert(
                 sid.clone(),
-                WindowSnap { monitor: idx, rect: r, origin: (gx, gy), border: color },
+                WindowSnap {
+                    monitor: idx,
+                    rect: r,
+                    origin: (gx, gy),
+                    border: color,
+                },
             );
             seen.push(sid.clone());
         }
@@ -537,7 +602,11 @@ pub(super) fn composite_one_monitor(
                 b,
                 surf,
                 (r.x - gx + in_dx, r.y - gy + dy),
-                Rect { x: r.x + in_dx, y: r.y + dy, ..r },
+                Rect {
+                    x: r.x + in_dx,
+                    y: r.y + dy,
+                    ..r
+                },
                 clip,
                 open_alpha,
             );
@@ -601,7 +670,15 @@ pub(super) fn composite_one_monitor(
             for (popup, off) in PopupManager::popups_for_surface(&surf) {
                 let ps = popup.wl_surface().clone();
                 let (px, py) = popup_pos(&popup, (0, 0), off);
-                blit_subtree(back, w, h, &state.surface_buffers, &ps, (px + in_dx, py), clip);
+                blit_subtree(
+                    back,
+                    w,
+                    h,
+                    &state.surface_buffers,
+                    &ps,
+                    (px + in_dx, py),
+                    clip,
+                );
             }
         }
     }
@@ -649,7 +726,10 @@ pub(super) fn composite_one_monitor(
     if let Some(out) = state.layer_outputs.get(idx) {
         let fs_here = m.fullscreen.as_ref().is_some_and(|fs| {
             state.toplevels.iter().any(|t| {
-                t.alive() && t.monitor == idx && t.workspace == ws && t.wl_surface().as_ref() == Some(fs)
+                t.alive()
+                    && t.monitor == idx
+                    && t.workspace == ws
+                    && t.wl_surface().as_ref() == Some(fs)
             })
         });
         let upper: &[WlrLayer] = if fs_here {
@@ -657,7 +737,17 @@ pub(super) fn composite_one_monitor(
         } else {
             &[WlrLayer::Top, WlrLayer::Overlay]
         };
-        blit_layers_animated(back, w, h, &state.surface_buffers, out, upper, clip, &state.layer_fades, blur.as_mut());
+        blit_layers_animated(
+            back,
+            w,
+            h,
+            &state.surface_buffers,
+            out,
+            upper,
+            clip,
+            &state.layer_fades,
+            blur.as_mut(),
+        );
         blit_dying_layers(
             back,
             w,
@@ -690,7 +780,14 @@ pub(super) fn composite_one_monitor(
                 // Client wants a themed cursor (default arrow etc) — we don't
                 // load themes. Draw a tiny built-in arrow so the user can see
                 // where their pointer is.
-                draw_fallback_cursor(back, w, h, m.pointer_pos.0 as i32, m.pointer_pos.1 as i32, clip);
+                draw_fallback_cursor(
+                    back,
+                    w,
+                    h,
+                    m.pointer_pos.0 as i32,
+                    m.pointer_pos.1 as i32,
+                    clip,
+                );
             }
             CursorImageStatus::Hidden => {}
         }
@@ -704,7 +801,10 @@ pub(super) fn composite_one_monitor(
     // workspace hides the bar (same test as the fullscreen draw block above).
     let fullscreen_visible = m.fullscreen.as_ref().is_some_and(|fs| {
         state.toplevels.iter().any(|t| {
-            t.alive() && t.monitor == idx && t.workspace == ws && t.wl_surface().as_ref() == Some(fs)
+            t.alive()
+                && t.monitor == idx
+                && t.workspace == ws
+                && t.wl_surface().as_ref() == Some(fs)
         })
     });
     if legacy_bar && !fullscreen_visible {
@@ -792,7 +892,15 @@ pub(super) fn composite_one_monitor(
 
 /// Hand one monitor's finished frame to the render thread and set up the
 /// buffer for the next one.
-pub(super) fn ship_frame(state: &mut State, idx: usize, needed: usize, reused: bool, frame_damage: Rect, w: u32, h: u32) {
+pub(super) fn ship_frame(
+    state: &mut State,
+    idx: usize,
+    needed: usize,
+    reused: bool,
+    frame_damage: Rect,
+    w: u32,
+    h: u32,
+) {
     state.frame_serial = state.frame_serial.wrapping_add(1);
 
     // Zero-copy dispatch: swap this monitor's composite_buf out, wrap in
@@ -847,7 +955,8 @@ pub(super) static BP_SKIPS: std::sync::atomic::AtomicU32 = std::sync::atomic::At
 /// the damage-limited path, and why the others fell back to a full repaint
 /// (unclipped overlay up / damage already covers the output / last frame's
 /// buffer not reusable).
-pub(super) static FRAMES_PARTIAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static FRAMES_PARTIAL: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
 pub(super) static FULL_OVERLAY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub(super) static FULL_DAMAGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub(super) static FULL_NOREUSE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -857,7 +966,8 @@ pub(super) static FULL_NOREUSE: std::sync::atomic::AtomicU32 = std::sync::atomic
 /// Full damage from input, focus or layout changes is whatever is left over.
 pub(super) static CAUSE_NONE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub(super) static CAUSE_LAYER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub(super) static CAUSE_NONROOT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static CAUSE_NONROOT: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
 
 pub(super) fn composite_and_send(state: &mut State) {
     if !state.dirty {
@@ -961,7 +1071,10 @@ pub(super) fn composite_and_send(state: &mut State) {
 }
 
 pub(super) fn monotonic_now() -> std::time::Duration {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     std::time::Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
 }
@@ -1003,4 +1116,3 @@ pub(super) fn send_presentation_feedback(
         |_, _, &()| true,
     );
 }
-

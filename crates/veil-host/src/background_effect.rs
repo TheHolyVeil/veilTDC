@@ -10,9 +10,8 @@ use smithay::reexports::wayland_protocols::ext::background_effect::v1::server::{
     ext_background_effect_surface_v1::{self, ExtBackgroundEffectSurfaceV1},
 };
 use smithay::reexports::wayland_server::{
-    backend::ObjectId,
-    protocol::wl_surface::WlSurface,
-    Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+    backend::ObjectId, protocol::wl_surface::WlSurface, Client, DataInit, Dispatch, DisplayHandle,
+    GlobalDispatch, New, Resource,
 };
 use smithay::wayland::compositor::{get_region_attributes, RectangleKind, RegionAttributes};
 
@@ -24,7 +23,15 @@ fn flat(region: &Option<RegionAttributes>) -> Vec<(bool, i32, i32, i32, i32)> {
     region.as_ref().map_or_else(Vec::new, |a| {
         a.rects
             .iter()
-            .map(|(k, r)| (matches!(k, RectangleKind::Add), r.loc.x, r.loc.y, r.size.w, r.size.h))
+            .map(|(k, r)| {
+                (
+                    matches!(k, RectangleKind::Add),
+                    r.loc.x,
+                    r.loc.y,
+                    r.size.w,
+                    r.size.h,
+                )
+            })
             .collect()
     })
 }
@@ -78,7 +85,14 @@ impl BackgroundEffectState {
     /// The blur rectangles of `surface` in output space: its committed region
     /// moved by `origin` (where the surface's (0,0) lands), with subtractions
     /// applied, clipped to `bounds` and the `w` x `h` output.
-    pub fn rects_in(&self, surface: &WlSurface, origin: (i32, i32), bounds: Rect, w: u32, h: u32) -> Vec<Rect> {
+    pub fn rects_in(
+        &self,
+        surface: &WlSurface,
+        origin: (i32, i32),
+        bounds: Rect,
+        w: u32,
+        h: u32,
+    ) -> Vec<Rect> {
         let Some(attrs) = self.blur_region(surface) else {
             return Vec::new();
         };

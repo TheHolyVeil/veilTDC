@@ -77,7 +77,15 @@ impl Widget for ClockWidget {
     ) -> f32 {
         let current = self.now_string();
         let ty = y + (h - m.font) / 2.0;
-        let drawn = text.draw(pixmap, &current, x + m.pad, ty, Role::Mono, m.font, theme.text);
+        let drawn = text.draw(
+            pixmap,
+            &current,
+            x + m.pad,
+            ty,
+            Role::Mono,
+            m.font,
+            theme.text,
+        );
         drawn + m.pad * 2.0
     }
 
@@ -95,7 +103,10 @@ mod tests {
     fn formats_with_the_configured_strftime_string() {
         let t = Utc.with_ymd_and_hms(2026, 10, 30, 14, 5, 9).unwrap();
         assert_eq!(ClockWidget::with_format("%H:%M").render_at(&t), "14:05");
-        assert_eq!(ClockWidget::with_format("%Y-%m-%d").render_at(&t), "2026-10-30");
+        assert_eq!(
+            ClockWidget::with_format("%Y-%m-%d").render_at(&t),
+            "2026-10-30"
+        );
     }
 
     #[test]

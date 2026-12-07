@@ -1,10 +1,10 @@
-use toml::{Table, Value};
 use std::path::{Path, PathBuf};
+use toml::{Table, Value};
 
 pub mod schema;
+mod types;
 pub mod wire;
 pub mod writer;
-mod types;
 #[allow(unused_imports)]
 pub use types::*;
 mod keybinds;
@@ -160,10 +160,14 @@ impl VeilConfig {
 
 /// Canonical config directory `$XDG_CONFIG_HOME/veil` or `~/.config/veil`.
 fn dirs_config() -> std::path::PathBuf {
-    std::env::var("XDG_CONFIG_HOME").map_or_else(|_| {
-            let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-            std::path::PathBuf::from(home).join(".config")
-        }, std::path::PathBuf::from)
+    std::env::var("XDG_CONFIG_HOME")
+        .map_or_else(
+            |_| {
+                let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+                std::path::PathBuf::from(home).join(".config")
+            },
+            std::path::PathBuf::from,
+        )
         .join("veil")
 }
 
@@ -214,8 +218,7 @@ pub fn parse_config(src: &str) -> Result<VeilConfig, String> {
     // Theme resolves first: it supplies the *default* background, which an
     // explicit `background = "#RRGGBB"` key then overrides — same
     // precedence `background` always had, theme or not.
-    let theme_name = string(&root, "theme")
-        .map_or(d.theme_name, |s| ThemeName::from_str(&s));
+    let theme_name = string(&root, "theme").map_or(d.theme_name, |s| ThemeName::from_str(&s));
     let theme = Theme::for_name(theme_name);
 
     let screenshot = parse_screenshot(&root, &d.screenshot);
@@ -235,25 +238,26 @@ pub fn parse_config(src: &str) -> Result<VeilConfig, String> {
         // (`refresh = 144`); a number is not a string, so ask for it too.
         refresh: string(&root, "refresh")
             .map(|s| RefreshPref::parse_str(&s))
-            .or_else(|| uint32(&root, "refresh").filter(|hz| *hz > 0).map(RefreshPref::Hz))
+            .or_else(|| {
+                uint32(&root, "refresh")
+                    .filter(|hz| *hz > 0)
+                    .map(RefreshPref::Hz)
+            })
             .unwrap_or(d.refresh),
         cage_timeout_secs: uint32(&root, "cage_timeout_secs").unwrap_or(d.cage_timeout_secs),
         input: get_bool(&root, "input", d.input),
         gpu_render: get_bool(&root, "gpu_render", d.gpu_render),
-        gpu_power: string(&root, "gpu_power")
-            .map_or(d.gpu_power, |s| GpuPower::parse_str(&s)),
+        gpu_power: string(&root, "gpu_power").map_or(d.gpu_power, |s| GpuPower::parse_str(&s)),
         default_layout: string(&root, "default_layout")
             .map_or(d.default_layout, |s| DefaultLayout::parse_str(&s)),
         keybinds,
-        output: string(&root, "output")
-            .map_or(d.output, |s| OutputPref::from_str(&s)),
+        output: string(&root, "output").map_or(d.output, |s| OutputPref::from_str(&s)),
         background: string(&root, "background")
             .and_then(|s| parse_hex_color(&s))
             .unwrap_or(theme.background),
         theme,
         theme_name,
-        theme_mode: string(&root, "theme_mode")
-            .map_or(d.theme_mode, |s| ThemeMode::from_str(&s)),
+        theme_mode: string(&root, "theme_mode").map_or(d.theme_mode, |s| ThemeMode::from_str(&s)),
         bar: parse_bar(&root, &d.bar),
         notify: parse_notify(&root, &d.notify),
         windows: parse_windows(&root, &d.windows),
@@ -280,4 +284,3 @@ pub fn load(path: &Path) -> VeilConfig {
         }
     }
 }
-

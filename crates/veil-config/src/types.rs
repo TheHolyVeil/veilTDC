@@ -92,7 +92,13 @@ pub struct Chord {
 
 impl Chord {
     pub fn parse(s: &str) -> Result<Chord, String> {
-        let mut chord = Chord { ctrl: false, alt: false, shift: false, logo: false, key: String::new() };
+        let mut chord = Chord {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            logo: false,
+            key: String::new(),
+        };
         for part in s.split('+').map(str::trim) {
             match part.to_ascii_lowercase().as_str() {
                 "" => return Err(format!("empty part in `{s}`")),
@@ -101,7 +107,11 @@ impl Chord {
                 "shift" => chord.shift = true,
                 "super" | "logo" | "mod4" => chord.logo = true,
                 _ if chord.key.is_empty() => chord.key = part.to_string(),
-                _ => return Err(format!("`{s}` names more than one key; a chord is modifiers plus one key")),
+                _ => {
+                    return Err(format!(
+                        "`{s}` names more than one key; a chord is modifiers plus one key"
+                    ))
+                }
             }
         }
         if chord.key.is_empty() {
@@ -114,7 +124,12 @@ impl Chord {
 /// The canonical spelling, which `Chord::parse` reads back: `Super+Ctrl+Alt+Shift+Key`.
 impl std::fmt::Display for Chord {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (on, name) in [(self.logo, "Super"), (self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift")] {
+        for (on, name) in [
+            (self.logo, "Super"),
+            (self.ctrl, "Ctrl"),
+            (self.alt, "Alt"),
+            (self.shift, "Shift"),
+        ] {
             if on {
                 write!(f, "{name}+")?;
             }
@@ -180,7 +195,11 @@ impl ScreenshotConfig {
 
 impl Default for ScreenshotConfig {
     fn default() -> Self {
-        let mode = |keys: &str| ScreenshotMode { keys: Chord::parse(keys).ok(), save: true, copy: true };
+        let mode = |keys: &str| ScreenshotMode {
+            keys: Chord::parse(keys).ok(),
+            save: true,
+            copy: true,
+        };
         Self {
             shell: true,
             dir: None,
@@ -449,4 +468,3 @@ impl Action {
         }
     }
 }
-

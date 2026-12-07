@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 /// Run a command with a hard time limit. `Command::output()` has none, so one
 /// hung tool would hang whatever called it.
 fn run(cmd: &mut Command, limit: Duration) -> std::io::Result<Output> {
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
     let mut out_pipe = child.stdout.take();
     let mut err_pipe = child.stderr.take();
     let drain = |pipe: Option<&mut dyn Read>| {
@@ -30,7 +34,10 @@ fn run(cmd: &mut Command, limit: Duration) -> std::io::Result<Output> {
             None if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "command timed out"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "command timed out",
+                ));
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
@@ -53,7 +60,7 @@ pub enum WifiSecurity {
 #[derive(Debug, Clone)]
 pub struct WifiNetwork {
     pub ssid: String,
-    pub signal: u8,   // 0–100
+    pub signal: u8, // 0–100
     pub security: WifiSecurity,
     pub connected: bool,
 }
@@ -63,11 +70,23 @@ pub struct WifiNetwork {
 /// Empty if `nmcli` is unavailable.
 pub fn wifi_scan(rescan: bool) -> Vec<WifiNetwork> {
     if rescan {
-        let _ = run(Command::new("nmcli").args(["dev", "wifi", "rescan"]), Duration::from_secs(8));
+        let _ = run(
+            Command::new("nmcli").args(["dev", "wifi", "rescan"]),
+            Duration::from_secs(8),
+        );
     }
     // SSID goes last: it is the only field that can contain escaped colons.
     let out = run(
-        Command::new("nmcli").args(["-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "dev", "wifi", "list", "--rescan", "no"]),
+        Command::new("nmcli").args([
+            "-t",
+            "-f",
+            "IN-USE,SIGNAL,SECURITY,SSID",
+            "dev",
+            "wifi",
+            "list",
+            "--rescan",
+            "no",
+        ]),
         Duration::from_secs(8),
     );
     let out = match out {
@@ -99,7 +118,12 @@ pub fn wifi_scan(rescan: bool) -> Vec<WifiNetwork> {
             existing.signal = existing.signal.max(signal);
             continue;
         }
-        nets.push(WifiNetwork { ssid, signal, security, connected });
+        nets.push(WifiNetwork {
+            ssid,
+            signal,
+            security,
+            connected,
+        });
     }
     nets.sort_by(|a, b| b.connected.cmp(&a.connected).then(b.signal.cmp(&a.signal)));
     nets
@@ -175,7 +199,7 @@ pub fn wifi_disconnect() -> Result<(), String> {
 pub struct AudioSink {
     pub id: u32,
     pub name: String,
-    pub volume: u8,  // 0–100
+    pub volume: u8, // 0–100
     pub muted: bool,
     pub default: bool,
 }
@@ -196,12 +220,24 @@ pub fn audio_snapshot() -> (Vec<AudioSink>, Vec<AudioSource>) {
         let sinks: Vec<AudioSink> = parse_wpctl_section(&text, "Sinks")
             .unwrap_or_default()
             .into_iter()
-            .map(|e| AudioSink { id: e.id, name: e.name, volume: e.volume, muted: e.muted, default: e.default })
+            .map(|e| AudioSink {
+                id: e.id,
+                name: e.name,
+                volume: e.volume,
+                muted: e.muted,
+                default: e.default,
+            })
             .collect();
         let sources: Vec<AudioSource> = parse_wpctl_section(&text, "Sources")
             .unwrap_or_default()
             .into_iter()
-            .map(|e| AudioSource { id: e.id, name: e.name, volume: e.volume, muted: e.muted, default: e.default })
+            .map(|e| AudioSource {
+                id: e.id,
+                name: e.name,
+                volume: e.volume,
+                muted: e.muted,
+                default: e.default,
+            })
             .collect();
         if !sinks.is_empty() || !sources.is_empty() {
             return (sinks, sources);
@@ -212,7 +248,9 @@ pub fn audio_snapshot() -> (Vec<AudioSink>, Vec<AudioSource>) {
 
 fn wpctl_status() -> Option<String> {
     let out = run(Command::new("wpctl").arg("status"), Duration::from_secs(3)).ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// List output sinks via `wpctl` (PipeWire) or fall back to `pactl`.
@@ -235,7 +273,11 @@ pub fn audio_sources() -> Vec<AudioSource> {
 /// Set volume for a sink (0–100). Pass `id = u32::MAX` for the default sink.
 pub fn set_sink_volume(id: u32, volume: u8) -> Result<(), String> {
     let vol_str = format!("{}%", volume.min(100));
-    let target = if id == u32::MAX { "@DEFAULT_SINK@".to_string() } else { id.to_string() };
+    let target = if id == u32::MAX {
+        "@DEFAULT_SINK@".to_string()
+    } else {
+        id.to_string()
+    };
     // Try wpctl first.
     let ok = Command::new("wpctl")
         .args(["set-volume", &target, &vol_str])
@@ -245,17 +287,29 @@ pub fn set_sink_volume(id: u32, volume: u8) -> Result<(), String> {
         return Ok(());
     }
     // Fall back to pactl.
-    let pactl_target = if id == u32::MAX { "@DEFAULT_SINK@".to_string() } else { id.to_string() };
+    let pactl_target = if id == u32::MAX {
+        "@DEFAULT_SINK@".to_string()
+    } else {
+        id.to_string()
+    };
     let out = Command::new("pactl")
         .args(["set-sink-volume", &pactl_target, &vol_str])
         .output()
         .map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 /// Toggle mute for a sink.
 pub fn toggle_sink_mute(id: u32) -> Result<(), String> {
-    let target = if id == u32::MAX { "@DEFAULT_SINK@".to_string() } else { id.to_string() };
+    let target = if id == u32::MAX {
+        "@DEFAULT_SINK@".to_string()
+    } else {
+        id.to_string()
+    };
     let ok = Command::new("wpctl")
         .args(["set-mute", &target, "toggle"])
         .status()
@@ -263,18 +317,30 @@ pub fn toggle_sink_mute(id: u32) -> Result<(), String> {
     if ok {
         return Ok(());
     }
-    let pactl_target = if id == u32::MAX { "@DEFAULT_SINK@".to_string() } else { id.to_string() };
+    let pactl_target = if id == u32::MAX {
+        "@DEFAULT_SINK@".to_string()
+    } else {
+        id.to_string()
+    };
     let out = Command::new("pactl")
         .args(["set-sink-mute", &pactl_target, "toggle"])
         .output()
         .map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 /// Set volume for an input source.
 pub fn set_source_volume(id: u32, volume: u8) -> Result<(), String> {
     let vol_str = format!("{}%", volume.min(100));
-    let target = if id == u32::MAX { "@DEFAULT_SOURCE@".to_string() } else { id.to_string() };
+    let target = if id == u32::MAX {
+        "@DEFAULT_SOURCE@".to_string()
+    } else {
+        id.to_string()
+    };
     let ok = Command::new("wpctl")
         .args(["set-volume", &target, &vol_str])
         .status()
@@ -282,17 +348,29 @@ pub fn set_source_volume(id: u32, volume: u8) -> Result<(), String> {
     if ok {
         return Ok(());
     }
-    let pactl_target = if id == u32::MAX { "@DEFAULT_SOURCE@".to_string() } else { id.to_string() };
+    let pactl_target = if id == u32::MAX {
+        "@DEFAULT_SOURCE@".to_string()
+    } else {
+        id.to_string()
+    };
     let out = Command::new("pactl")
         .args(["set-source-volume", &pactl_target, &vol_str])
         .output()
         .map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 /// Toggle mute for an input source.
 pub fn toggle_source_mute(id: u32) -> Result<(), String> {
-    let target = if id == u32::MAX { "@DEFAULT_SOURCE@".to_string() } else { id.to_string() };
+    let target = if id == u32::MAX {
+        "@DEFAULT_SOURCE@".to_string()
+    } else {
+        id.to_string()
+    };
     let ok = Command::new("wpctl")
         .args(["set-mute", &target, "toggle"])
         .status()
@@ -300,12 +378,20 @@ pub fn toggle_source_mute(id: u32) -> Result<(), String> {
     if ok {
         return Ok(());
     }
-    let pactl_target = if id == u32::MAX { "@DEFAULT_SOURCE@".to_string() } else { id.to_string() };
+    let pactl_target = if id == u32::MAX {
+        "@DEFAULT_SOURCE@".to_string()
+    } else {
+        id.to_string()
+    };
     let out = Command::new("pactl")
         .args(["set-source-mute", &pactl_target, "toggle"])
         .output()
         .map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 /// Set the default sink by name (for PipeWire/WirePlumber).
@@ -315,7 +401,11 @@ pub fn set_default_sink(name: &str) -> Result<(), String> {
         .args(["set-default-sink", name])
         .output()
         .map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
 }
 
 // ── wpctl parsers ─────────────────────────────────────────────────────────────
@@ -378,7 +468,8 @@ fn parse_wpctl_section(text: &str, section: &str) -> Option<Vec<WpctlEntry>> {
     let mut in_section = false;
     let mut entries = Vec::new();
     for line in text.lines() {
-        let body = line.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '├' | '└' | '─'));
+        let body = line
+            .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '├' | '└' | '─'));
         let is_branch = line.contains("├─")
             || line.contains("└─")
             || (!line.starts_with(' ') && !line.trim().is_empty());
@@ -397,7 +488,9 @@ fn parse_wpctl_section(text: &str, section: &str) -> Option<Vec<WpctlEntry>> {
         let is_default = body.starts_with('*');
         let rest = body.trim_start_matches('*').trim();
         let Some(dot) = rest.find('.') else { continue };
-        let Ok(id) = rest[..dot].trim().parse::<u32>() else { continue };
+        let Ok(id) = rest[..dot].trim().parse::<u32>() else {
+            continue;
+        };
         let after_dot = rest[dot + 1..].trim();
         let (name, vol_part) = match after_dot.rfind('[') {
             Some(bi) => (after_dot[..bi].trim(), &after_dot[bi..]),
@@ -409,9 +502,19 @@ fn parse_wpctl_section(text: &str, section: &str) -> Option<Vec<WpctlEntry>> {
             .split_whitespace()
             .find_map(|w| w.trim_matches(|c| c == '[' || c == ']').parse::<f32>().ok())
             .map_or(0, |f| (f * 100.0).round().min(100.0) as u8);
-        entries.push(WpctlEntry { id, name: name.to_string(), volume, muted, default: is_default });
+        entries.push(WpctlEntry {
+            id,
+            name: name.to_string(),
+            volume,
+            muted,
+            default: is_default,
+        });
     }
-    if entries.is_empty() { None } else { Some(entries) }
+    if entries.is_empty() {
+        None
+    } else {
+        Some(entries)
+    }
 }
 
 // ── pactl fallback ────────────────────────────────────────────────────────────
@@ -426,7 +529,13 @@ fn pactl_sinks() -> Vec<AudioSink> {
     let default_name = pactl_default_sink();
     parse_pactl_devices(&text, &default_name)
         .into_iter()
-        .map(|d| AudioSink { id: d.id, name: d.name, volume: d.volume, muted: d.muted, default: d.default })
+        .map(|d| AudioSink {
+            id: d.id,
+            name: d.name,
+            volume: d.volume,
+            muted: d.muted,
+            default: d.default,
+        })
         .collect()
 }
 
@@ -441,7 +550,13 @@ fn pactl_sources() -> Vec<AudioSource> {
         .into_iter()
         // Skip monitor sources (they mirror sinks).
         .filter(|d| !d.name.contains(".monitor"))
-        .map(|d| AudioSource { id: d.id, name: d.name, volume: d.volume, muted: d.muted, default: d.default })
+        .map(|d| AudioSource {
+            id: d.id,
+            name: d.name,
+            volume: d.volume,
+            muted: d.muted,
+            default: d.default,
+        })
         .collect()
 }
 
@@ -482,11 +597,22 @@ fn parse_pactl_devices(text: &str, default_name: &str) -> Vec<PactlDevice> {
     let mut volume: u8 = 0;
     let mut muted = false;
 
-    let flush = |id: &mut Option<u32>, name: &mut String, volume: &mut u8, muted: &mut bool, devices: &mut Vec<PactlDevice>, default_name: &str| {
+    let flush = |id: &mut Option<u32>,
+                 name: &mut String,
+                 volume: &mut u8,
+                 muted: &mut bool,
+                 devices: &mut Vec<PactlDevice>,
+                 default_name: &str| {
         if let Some(i) = id.take() {
             let n = std::mem::take(name);
             let is_default = n == default_name || n.contains(default_name);
-            devices.push(PactlDevice { id: i, name: n, volume: *volume, muted: *muted, default: is_default });
+            devices.push(PactlDevice {
+                id: i,
+                name: n,
+                volume: *volume,
+                muted: *muted,
+                default: is_default,
+            });
             *volume = 0;
             *muted = false;
         }
@@ -495,8 +621,17 @@ fn parse_pactl_devices(text: &str, default_name: &str) -> Vec<PactlDevice> {
     for line in text.lines() {
         let trimmed = line.trim();
         // "Sink #42" / "Source #42"
-        if (trimmed.starts_with("Sink #") || trimmed.starts_with("Source #")) && trimmed.ends_with(|c: char| c.is_ascii_digit()) {
-            flush(&mut id, &mut name, &mut volume, &mut muted, &mut devices, default_name);
+        if (trimmed.starts_with("Sink #") || trimmed.starts_with("Source #"))
+            && trimmed.ends_with(|c: char| c.is_ascii_digit())
+        {
+            flush(
+                &mut id,
+                &mut name,
+                &mut volume,
+                &mut muted,
+                &mut devices,
+                default_name,
+            );
             if let Some(n) = trimmed.split('#').nth(1).and_then(|s| s.parse().ok()) {
                 id = Some(n);
             }
@@ -512,7 +647,14 @@ fn parse_pactl_devices(text: &str, default_name: &str) -> Vec<PactlDevice> {
             }
         }
     }
-    flush(&mut id, &mut name, &mut volume, &mut muted, &mut devices, default_name);
+    flush(
+        &mut id,
+        &mut name,
+        &mut volume,
+        &mut muted,
+        &mut devices,
+        default_name,
+    );
     devices
 }
 
@@ -521,23 +663,44 @@ fn parse_pactl_devices(text: &str, default_name: &str) -> Vec<PactlDevice> {
 /// Work for the worker thread. The UI queues these and never waits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Job {
-    WifiScan { rescan: bool },
-    WifiConnect { ssid: String, password: Option<String> },
+    WifiScan {
+        rescan: bool,
+    },
+    WifiConnect {
+        ssid: String,
+        password: Option<String>,
+    },
     WifiDisconnect,
     AudioRefresh,
-    SinkVolume { id: u32, volume: u8 },
-    SinkMute { id: u32 },
-    SourceVolume { id: u32, volume: u8 },
-    SourceMute { id: u32 },
+    SinkVolume {
+        id: u32,
+        volume: u8,
+    },
+    SinkMute {
+        id: u32,
+    },
+    SourceVolume {
+        id: u32,
+        volume: u8,
+    },
+    SourceMute {
+        id: u32,
+    },
 }
 
 /// What the worker hands back; the UI applies it on its next tick.
 #[derive(Debug)]
 pub enum Done {
     WifiList(Vec<WifiNetwork>),
-    WifiConnected { ssid: String, result: Result<(), String> },
+    WifiConnected {
+        ssid: String,
+        result: Result<(), String>,
+    },
     WifiDisconnected(Result<(), String>),
-    Audio { sinks: Vec<AudioSink>, sources: Vec<AudioSource> },
+    Audio {
+        sinks: Vec<AudioSink>,
+        sources: Vec<AudioSource>,
+    },
     /// A volume/mute change failed. Success is silent; an `Audio` snapshot follows.
     AudioError(String),
 }
@@ -547,54 +710,56 @@ pub type Jobs = Sender<Job>;
 pub fn spawn_worker() -> (Jobs, Receiver<Done>) {
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     let (done_tx, done_rx) = mpsc::channel::<Done>();
-    let _ = std::thread::Builder::new().name("veil-settings-worker".into()).spawn(move || {
-        while let Ok(first) = job_rx.recv() {
-            let mut batch = vec![first];
-            batch.extend(job_rx.try_iter());
-            let mut audio_dirty = false;
-            for job in coalesce(batch) {
-                let msg = match job {
-                    Job::WifiScan { rescan } => Some(Done::WifiList(wifi_scan(rescan))),
-                    Job::WifiConnect { ssid, password } => {
-                        let result = wifi_connect(&ssid, password.as_deref());
-                        Some(Done::WifiConnected { ssid, result })
+    let _ = std::thread::Builder::new()
+        .name("veil-settings-worker".into())
+        .spawn(move || {
+            while let Ok(first) = job_rx.recv() {
+                let mut batch = vec![first];
+                batch.extend(job_rx.try_iter());
+                let mut audio_dirty = false;
+                for job in coalesce(batch) {
+                    let msg = match job {
+                        Job::WifiScan { rescan } => Some(Done::WifiList(wifi_scan(rescan))),
+                        Job::WifiConnect { ssid, password } => {
+                            let result = wifi_connect(&ssid, password.as_deref());
+                            Some(Done::WifiConnected { ssid, result })
+                        }
+                        Job::WifiDisconnect => Some(Done::WifiDisconnected(wifi_disconnect())),
+                        Job::AudioRefresh => {
+                            audio_dirty = true;
+                            None
+                        }
+                        Job::SinkVolume { id, volume } => {
+                            audio_dirty = true;
+                            set_sink_volume(id, volume).err().map(Done::AudioError)
+                        }
+                        Job::SinkMute { id } => {
+                            audio_dirty = true;
+                            toggle_sink_mute(id).err().map(Done::AudioError)
+                        }
+                        Job::SourceVolume { id, volume } => {
+                            audio_dirty = true;
+                            set_source_volume(id, volume).err().map(Done::AudioError)
+                        }
+                        Job::SourceMute { id } => {
+                            audio_dirty = true;
+                            toggle_source_mute(id).err().map(Done::AudioError)
+                        }
+                    };
+                    if let Some(m) = msg {
+                        if done_tx.send(m).is_err() {
+                            return; // settings window is gone
+                        }
                     }
-                    Job::WifiDisconnect => Some(Done::WifiDisconnected(wifi_disconnect())),
-                    Job::AudioRefresh => {
-                        audio_dirty = true;
-                        None
-                    }
-                    Job::SinkVolume { id, volume } => {
-                        audio_dirty = true;
-                        set_sink_volume(id, volume).err().map(Done::AudioError)
-                    }
-                    Job::SinkMute { id } => {
-                        audio_dirty = true;
-                        toggle_sink_mute(id).err().map(Done::AudioError)
-                    }
-                    Job::SourceVolume { id, volume } => {
-                        audio_dirty = true;
-                        set_source_volume(id, volume).err().map(Done::AudioError)
-                    }
-                    Job::SourceMute { id } => {
-                        audio_dirty = true;
-                        toggle_source_mute(id).err().map(Done::AudioError)
-                    }
-                };
-                if let Some(m) = msg {
-                    if done_tx.send(m).is_err() {
-                        return; // settings window is gone
+                }
+                if audio_dirty {
+                    let (sinks, sources) = audio_snapshot();
+                    if done_tx.send(Done::Audio { sinks, sources }).is_err() {
+                        return;
                     }
                 }
             }
-            if audio_dirty {
-                let (sinks, sources) = audio_snapshot();
-                if done_tx.send(Done::Audio { sinks, sources }).is_err() {
-                    return;
-                }
-            }
-        }
-    });
+        });
     (job_tx, done_rx)
 }
 
@@ -651,7 +816,11 @@ Video
         assert_eq!(sinks[0].name, "Built-in Audio Analog Stereo");
 
         let sources = parse_wpctl_section(WPCTL, "Sources").unwrap();
-        assert_eq!(sources.len(), 1, "the Video > Sources header must not be read");
+        assert_eq!(
+            sources.len(),
+            1,
+            "the Video > Sources header must not be read"
+        );
         assert_eq!(sources[0].volume, 75);
     }
 

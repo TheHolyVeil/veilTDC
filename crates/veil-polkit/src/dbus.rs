@@ -71,7 +71,9 @@ impl PolkitAgent {
 
         if !helper_available() {
             tracing::error!("no polkit helper: {HELPER_SOCKET} is missing and so is the binary");
-            return Err(PolkitError::Failed("polkit-agent-helper-1 not found on this system".into()));
+            return Err(PolkitError::Failed(
+                "polkit-agent-helper-1 not found on this system".into(),
+            ));
         }
 
         let user = resolve_identity(&identities);
@@ -79,7 +81,11 @@ impl PolkitAgent {
         let font_cfg = self.ctx.font_cfg.lock().unwrap().clone();
 
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.ctx.active.lock().unwrap().insert(cookie.clone(), cancelled.clone());
+        self.ctx
+            .active
+            .lock()
+            .unwrap()
+            .insert(cookie.clone(), cancelled.clone());
         let authenticated = Arc::new(AtomicBool::new(false));
 
         // Channels between UI and PAM helper thread. Outcomes are unbounded so
@@ -89,7 +95,9 @@ impl PolkitAgent {
 
         let helper_thread = {
             let (user, cookie, cancelled) = (user.clone(), cookie.clone(), cancelled.clone());
-            std::thread::spawn(move || run_helper_loop(user, cookie, cancelled, rx_pass, tx_outcome))
+            std::thread::spawn(move || {
+                run_helper_loop(user, cookie, cancelled, rx_pass, tx_outcome);
+            })
         };
 
         let ui_msg = if message.trim().is_empty() {
@@ -102,7 +110,11 @@ impl PolkitAgent {
             let (ui_cancelled, ui_auth) = (cancelled.clone(), authenticated.clone());
             std::thread::spawn(move || {
                 let app = PolkitApp::new(
-                    AuthRequest { action_id: ui_action, message: ui_msg, user: ui_user },
+                    AuthRequest {
+                        action_id: ui_action,
+                        message: ui_msg,
+                        user: ui_user,
+                    },
                     tokens,
                     font_cfg.as_ref(),
                     AuthChannels {
@@ -114,7 +126,9 @@ impl PolkitAgent {
                 );
                 if let Err(e) = veil_ui::modal::run(
                     Box::new(app),
-                    veil_ui::modal::Options { namespace: "veil-polkit" },
+                    veil_ui::modal::Options {
+                        namespace: "veil-polkit",
+                    },
                 ) {
                     tracing::warn!("Modal run error: {e}");
                 }
@@ -174,7 +188,9 @@ fn run_helper_loop(
         let (mut session, events) = match HelperSession::start(&user, &cookie) {
             Ok(v) => v,
             Err(e) => {
-                let _ = tx_outcome.send(AuthOutcome::Fatal(format!("Could not start the polkit helper: {e}")));
+                let _ = tx_outcome.send(AuthOutcome::Fatal(format!(
+                    "Could not start the polkit helper: {e}"
+                )));
                 return;
             }
         };
@@ -227,7 +243,8 @@ fn run_helper_loop(
         if !got_prompt {
             // The helper never asked for a password. That is a broken helper,
             // not a wrong password, so don't retry (pam_faillock counts tries).
-            let why = last_error.unwrap_or_else(|| "the polkit helper exited without asking for a password".into());
+            let why = last_error
+                .unwrap_or_else(|| "the polkit helper exited without asking for a password".into());
             let _ = tx_outcome.send(AuthOutcome::Fatal(why));
             return;
         }
@@ -253,7 +270,8 @@ fn resolve_identity(identities: &[(String, HashMap<String, OwnedVariant>)]) -> S
             }
         }
     }
-    uzers::get_current_username().map_or_else(|| "root".to_string(), |s| s.to_string_lossy().to_string())
+    uzers::get_current_username()
+        .map_or_else(|| "root".to_string(), |s| s.to_string_lossy().to_string())
 }
 
 /// The `(sa{sv})` subject PolicyKit wants for a login session.
@@ -288,8 +306,10 @@ pub async fn resolve_session(conn: &zbus::Connection) -> Option<String> {
     )
     .await
     .ok()?;
-    let path: zbus::OwnedObjectPath =
-        manager.call("GetSessionByPID", &(std::process::id(),)).await.ok()?;
+    let path: zbus::OwnedObjectPath = manager
+        .call("GetSessionByPID", &(std::process::id(),))
+        .await
+        .ok()?;
     let session = zbus::Proxy::new(
         conn,
         "org.freedesktop.login1",
@@ -304,7 +324,9 @@ pub async fn resolve_session(conn: &zbus::Connection) -> Option<String> {
 /// PolicyKit refuses a second agent for a session with this message; another
 /// agent (DankMaterialShell's, polkit-gnome, ...) is already doing the job.
 pub fn is_already_registered(err: &zbus::Error) -> bool {
-    err.to_string().to_ascii_lowercase().contains("already exists")
+    err.to_string()
+        .to_ascii_lowercase()
+        .contains("already exists")
 }
 
 /// Register agent with PolicyKit authority.
@@ -363,7 +385,10 @@ mod tests {
         let (kind, details) = session_subject("c2");
         assert_eq!(kind, "unix-session");
         assert_eq!(details.len(), 1);
-        assert_eq!(String::try_from(details["session-id"].clone()).unwrap(), "c2");
+        assert_eq!(
+            String::try_from(details["session-id"].clone()).unwrap(),
+            "c2"
+        );
     }
 
     #[test]
@@ -372,7 +397,8 @@ mod tests {
             "org.freedesktop.PolicyKit1.Error.Failed: An authentication agent already exists for the given subject".into(),
         );
         assert!(is_already_registered(&e));
-        let other = zbus::Error::Failure("Passed session and the session the caller is in differs".into());
+        let other =
+            zbus::Error::Failure("Passed session and the session the caller is in differs".into());
         assert!(!is_already_registered(&other));
     }
 

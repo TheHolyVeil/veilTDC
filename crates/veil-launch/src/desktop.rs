@@ -65,8 +65,10 @@ pub struct ScanEnv {
 impl ScanEnv {
     pub fn from_env() -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
-        let data_home = non_empty_env("XDG_DATA_HOME").unwrap_or_else(|| format!("{home}/.local/share"));
-        let data_dirs = non_empty_env("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let data_home =
+            non_empty_env("XDG_DATA_HOME").unwrap_or_else(|| format!("{home}/.local/share"));
+        let data_dirs =
+            non_empty_env("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
         let mut dirs: Vec<PathBuf> = Vec::new();
         for base in std::iter::once(data_home.as_str()).chain(data_dirs.split(':')) {
             if base.is_empty() {
@@ -78,9 +80,18 @@ impl ScanEnv {
             }
         }
         let desktops = non_empty_env("XDG_CURRENT_DESKTOP")
-            .map(|v| v.split(':').filter(|s| !s.is_empty()).map(str::to_string).collect())
+            .map(|v| {
+                v.split(':')
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
-        ScanEnv { dirs, desktops, terminal: find_terminal() }
+        ScanEnv {
+            dirs,
+            desktops,
+            terminal: find_terminal(),
+        }
     }
 }
 
@@ -114,7 +125,9 @@ pub fn scan(env: &ScanEnv) -> Vec<App> {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            let Ok(content) = std::fs::read_to_string(&path) else { continue };
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             if let Some(app) = parse(&id, &path, &content, env) {
                 apps.push(app);
             }
@@ -125,7 +138,9 @@ pub fn scan(env: &ScanEnv) -> Vec<App> {
 }
 
 fn collect(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in rd.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -162,7 +177,9 @@ pub fn parse(id: &str, path: &Path, content: &str, env: &ScanEnv) -> Option<App>
         if !in_entry {
             continue;
         }
-        let Some((key, val)) = line.split_once('=') else { continue };
+        let Some((key, val)) = line.split_once('=') else {
+            continue;
+        };
         let (key, val) = (key.trim(), val.trim());
         match key {
             "Type" => f.kind = val.to_string(),
@@ -203,7 +220,10 @@ pub fn parse(id: &str, path: &Path, content: &str, env: &ScanEnv) -> Option<App>
     }
 
     let mut argv = exec_argv(&f.exec, &f.name, &f.icon, path)?;
-    let program = argv.first().map(|a| basename(a).to_string()).unwrap_or_default();
+    let program = argv
+        .first()
+        .map(|a| basename(a).to_string())
+        .unwrap_or_default();
     if f.terminal {
         let mut prefixed = env.terminal.clone()?;
         prefixed.extend(argv);
@@ -377,7 +397,9 @@ fn exec_argv(exec: &str, name: &str, icon: &str, path: &Path) -> Option<Vec<Stri
                 Some('%') => resolved.push('%'),
                 Some('c') => resolved.push_str(name),
                 Some('k') => resolved.push_str(&path.to_string_lossy()),
-                Some('f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm' | 'i') => drop_arg = true,
+                Some('f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm' | 'i') => {
+                    drop_arg = true;
+                }
                 Some(_) | None => {} // unknown code: ignore it
             }
         }
@@ -392,11 +414,16 @@ fn exec_argv(exec: &str, name: &str, icon: &str, path: &Path) -> Option<Vec<Stri
 
 /// Quote for POSIX `sh`: leave safe words alone, single-quote the rest.
 pub fn shell_join(argv: &[String]) -> String {
-    argv.iter().map(|a| shell_quote(a)).collect::<Vec<_>>().join(" ")
+    argv.iter()
+        .map(|a| shell_quote(a))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn shell_quote(a: &str) -> String {
-    let safe = !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    let safe = !a.is_empty()
+        && a.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
     if safe {
         a.to_string()
     } else {
@@ -410,11 +437,15 @@ fn basename(p: &str) -> &str {
 
 /// Is `prog` an executable file, either as given (absolute) or on `PATH`?
 pub fn in_path(prog: &str) -> bool {
-    let is_exe = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let is_exe = |p: &Path| {
+        p.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
     if prog.contains('/') {
         return is_exe(Path::new(prog));
     }
-    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| is_exe(&d.join(prog))))
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|d| is_exe(&d.join(prog))))
 }
 
 #[cfg(test)]
@@ -423,11 +454,20 @@ mod tests {
     use std::process::Command;
 
     fn env() -> ScanEnv {
-        ScanEnv { dirs: vec![], desktops: vec!["Veil".into()], terminal: Some(vec!["foot".into(), "-e".into()]) }
+        ScanEnv {
+            dirs: vec![],
+            desktops: vec!["Veil".into()],
+            terminal: Some(vec!["foot".into(), "-e".into()]),
+        }
     }
 
     fn parse_str(content: &str) -> Option<App> {
-        parse("x.desktop", Path::new("/usr/share/applications/x.desktop"), content, &env())
+        parse(
+            "x.desktop",
+            Path::new("/usr/share/applications/x.desktop"),
+            content,
+            &env(),
+        )
     }
 
     fn entry(extra: &str) -> String {
@@ -453,7 +493,10 @@ mod tests {
 
     #[test]
     fn only_the_main_group_counts() {
-        let app = parse_str("[Desktop Entry]\nName=A\nExec=a\n[Desktop Action new]\nName=New\nExec=a --new\n").unwrap();
+        let app = parse_str(
+            "[Desktop Entry]\nName=A\nExec=a\n[Desktop Action new]\nName=New\nExec=a --new\n",
+        )
+        .unwrap();
         assert_eq!((app.name.as_str(), app.exec.as_str()), ("A", "a"));
         assert!(parse_str("[Other]\nName=A\nExec=a\n").is_none());
     }
@@ -495,14 +538,29 @@ mod tests {
     #[test]
     fn exec_quoting_and_field_codes() {
         let argv = |e: &str| exec_argv(e, "My App", "myicon", Path::new("/a/b.desktop"));
-        assert_eq!(argv(r#"env FOO="a b" app --file=%f %U"#).unwrap(), ["env", "FOO=a b", "app"]);
-        assert_eq!(argv("app %i %c").unwrap(), ["app", "--icon", "myicon", "My App"]);
+        assert_eq!(
+            argv(r#"env FOO="a b" app --file=%f %U"#).unwrap(),
+            ["env", "FOO=a b", "app"]
+        );
+        assert_eq!(
+            argv("app %i %c").unwrap(),
+            ["app", "--icon", "myicon", "My App"]
+        );
         assert_eq!(argv("app %i").unwrap(), ["app", "--icon", "myicon"]);
-        assert_eq!(argv("app --name=%c --path=%k").unwrap(), ["app", "--name=My App", "--path=/a/b.desktop"]);
+        assert_eq!(
+            argv("app --name=%c --path=%k").unwrap(),
+            ["app", "--name=My App", "--path=/a/b.desktop"]
+        );
         assert_eq!(argv("app 100%%").unwrap(), ["app", "100%"]);
-        assert_eq!(argv(r#"sh -c "echo \"hi\" \$HOME \\ done""#).unwrap(), ["sh", "-c", r#"echo "hi" $HOME \ done"#]);
+        assert_eq!(
+            argv(r#"sh -c "echo \"hi\" \$HOME \\ done""#).unwrap(),
+            ["sh", "-c", r#"echo "hi" $HOME \ done"#]
+        );
         assert_eq!(argv(r#"app "" x"#).unwrap(), ["app", "", "x"]);
-        assert_eq!(exec_argv("app %i", "A", "", Path::new("/x")).unwrap(), ["app"]);
+        assert_eq!(
+            exec_argv("app %i", "A", "", Path::new("/x")).unwrap(),
+            ["app"]
+        );
         assert!(argv("%U").is_none());
         assert!(argv("").is_none());
         assert!(argv(r#"app "unterminated"#).is_none());
@@ -520,10 +578,20 @@ mod tests {
 
     #[test]
     fn shell_quoting_survives_a_real_shell() {
-        let argv: Vec<String> = ["it's", "a b", "$HOME", "`id`", "x;y", "", "naïve ✓", "--k=v w", "plain-1.2/x"]
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect();
+        let argv: Vec<String> = [
+            "it's",
+            "a b",
+            "$HOME",
+            "`id`",
+            "x;y",
+            "",
+            "naïve ✓",
+            "--k=v w",
+            "plain-1.2/x",
+        ]
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
         let out = Command::new("sh")
             .arg("-c")
             .arg(format!("printf '%s\\n' {}", shell_join(&argv)))
@@ -543,21 +611,58 @@ mod tests {
     fn earlier_directories_win_and_hidden_shadows() {
         let tmp = tempfile::tempdir().unwrap();
         let (user, sys) = (tmp.path().join("user"), tmp.path().join("sys"));
-        write(&user, "browser.desktop", "[Desktop Entry]\nName=Mine\nExec=mine\n");
-        write(&sys, "browser.desktop", "[Desktop Entry]\nName=Theirs\nExec=theirs\n");
-        write(&user, "gone.desktop", "[Desktop Entry]\nName=Gone\nExec=g\nHidden=true\n");
+        write(
+            &user,
+            "browser.desktop",
+            "[Desktop Entry]\nName=Mine\nExec=mine\n",
+        );
+        write(
+            &sys,
+            "browser.desktop",
+            "[Desktop Entry]\nName=Theirs\nExec=theirs\n",
+        );
+        write(
+            &user,
+            "gone.desktop",
+            "[Desktop Entry]\nName=Gone\nExec=g\nHidden=true\n",
+        );
         write(&sys, "gone.desktop", "[Desktop Entry]\nName=Gone\nExec=g\n");
-        write(&sys, "only-sys.desktop", "[Desktop Entry]\nName=Sys\nExec=s\n");
-        write(&sys, "kde/foo.desktop", "[Desktop Entry]\nName=Foo\nExec=f\n");
+        write(
+            &sys,
+            "only-sys.desktop",
+            "[Desktop Entry]\nName=Sys\nExec=s\n",
+        );
+        write(
+            &sys,
+            "kde/foo.desktop",
+            "[Desktop Entry]\nName=Foo\nExec=f\n",
+        );
         write(&sys, "notes.txt", "not an entry");
-        let apps = scan(&ScanEnv { dirs: vec![user, sys], ..env() });
-        let names: Vec<(&str, &str)> = apps.iter().map(|a| (a.name.as_str(), a.id.as_str())).collect();
-        assert_eq!(names, [("Foo", "kde-foo.desktop"), ("Mine", "browser.desktop"), ("Sys", "only-sys.desktop")]);
+        let apps = scan(&ScanEnv {
+            dirs: vec![user, sys],
+            ..env()
+        });
+        let names: Vec<(&str, &str)> = apps
+            .iter()
+            .map(|a| (a.name.as_str(), a.id.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Foo", "kde-foo.desktop"),
+                ("Mine", "browser.desktop"),
+                ("Sys", "only-sys.desktop")
+            ]
+        );
     }
 
     #[test]
     fn a_missing_directory_is_not_an_error() {
-        assert!(scan(&ScanEnv { dirs: vec![PathBuf::from("/definitely/not/here")], ..env() }).is_empty());
+        assert!(scan(&ScanEnv {
+            dirs: vec![PathBuf::from("/definitely/not/here")],
+            ..env()
+        })
+        .is_empty());
     }
 
     #[test]

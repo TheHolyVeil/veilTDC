@@ -103,7 +103,9 @@ impl LockController {
     }
 
     fn client_alive(&self) -> bool {
-        self.lock_res.as_ref().is_some_and(wayland_server::Resource::is_alive)
+        self.lock_res
+            .as_ref()
+            .is_some_and(wayland_server::Resource::is_alive)
     }
 
     fn owns(&self, lock: &ExtSessionLockV1) -> bool {
@@ -111,7 +113,10 @@ impl LockController {
     }
 
     fn surface_for(&self, idx: usize) -> Option<&LockSurface> {
-        self.surfaces.iter().find(|e| e.idx == idx && e.surface.alive()).map(|e| &e.surface)
+        self.surfaces
+            .iter()
+            .find(|e| e.idx == idx && e.surface.alive())
+            .map(|e| &e.surface)
     }
 }
 
@@ -162,9 +167,16 @@ impl Dispatch<ExtSessionLockV1, SessionLockState> for State {
         dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if matches!(request, ext_session_lock_v1::Request::UnlockAndDestroy) && !state.lock.owns(lock) {
-            tracing::warn!("session-lock: unlock from a client that does not hold the lock; refused");
-            lock.post_error(ext_session_lock_v1::Error::InvalidUnlock, "This client does not hold the lock.");
+        if matches!(request, ext_session_lock_v1::Request::UnlockAndDestroy)
+            && !state.lock.owns(lock)
+        {
+            tracing::warn!(
+                "session-lock: unlock from a client that does not hold the lock; refused"
+            );
+            lock.post_error(
+                ext_session_lock_v1::Error::InvalidUnlock,
+                "This client does not hold the lock.",
+            );
             return;
         }
         <SessionLockManagerState as Dispatch<ExtSessionLockV1, SessionLockState, State>>::request(
@@ -224,7 +236,8 @@ fn on_unlock(state: &mut State) {
 }
 
 fn on_new_surface(state: &mut State, surface: LockSurface, output: WlOutput) {
-    let idx = Output::from_resource(&output).and_then(|o| state.layer_outputs.iter().position(|x| *x == o));
+    let idx = Output::from_resource(&output)
+        .and_then(|o| state.layer_outputs.iter().position(|x| *x == o));
     let Some(idx) = idx else {
         tracing::warn!("session-lock: lock surface for an unknown output");
         return;
@@ -242,7 +255,10 @@ fn on_new_surface(state: &mut State, surface: LockSurface, output: WlOutput) {
 /// Is there a lock client this build can start? Without one, covering the
 /// screen would be a lockout.
 pub fn available(state: &State) -> bool {
-    state.supervisor.get("lock").is_some_and(|r| r.state != SupervisorState::Disabled)
+    state
+        .supervisor
+        .get("lock")
+        .is_some_and(|r| r.state != SupervisorState::Disabled)
 }
 
 /// Lock the session now. Returns false when it cannot (no lock client);
@@ -309,16 +325,22 @@ pub enum Spawn {
 }
 
 /// What to do about the lock client, given the supervisor's view of it.
-pub fn spawn_decision(needs_client: bool, comp: Option<&SupervisorState>, since_last: Option<Duration>) -> Spawn {
+pub fn spawn_decision(
+    needs_client: bool,
+    comp: Option<&SupervisorState>,
+    since_last: Option<Duration>,
+) -> Spawn {
     if !needs_client {
         return Spawn::No;
     }
     match comp {
         None | Some(SupervisorState::Disabled) => Spawn::No,
         // On its way, or about to be: the supervisor owns it.
-        Some(SupervisorState::Starting { .. } | SupervisorState::Running { .. } | SupervisorState::Backoff { .. }) => {
-            Spawn::No
-        }
+        Some(
+            SupervisorState::Starting { .. }
+            | SupervisorState::Running { .. }
+            | SupervisorState::Backoff { .. },
+        ) => Spawn::No,
         Some(SupervisorState::Stopped) => {
             if since_last.is_none_or(|d| d >= SPAWN_GAP) {
                 Spawn::Start
@@ -363,7 +385,10 @@ pub fn tick(state: &mut State, now: Instant) {
     // Keep a lock client running for as long as the session is locked.
     let needs_client = !state.lock.client_alive() && !matches!(state.lock.phase, Phase::Locking(_));
     let comp = state.supervisor.get("lock").map(|r| r.state.clone());
-    let since = state.lock.last_spawn.map(|t| now.saturating_duration_since(t));
+    let since = state
+        .lock
+        .last_spawn
+        .map(|t| now.saturating_duration_since(t));
     match spawn_decision(needs_client, comp.as_ref(), since) {
         Spawn::No => {}
         Spawn::Start => {
@@ -385,7 +410,9 @@ pub fn tick(state: &mut State, now: Instant) {
     state.lock.surfaces.retain(|e| e.surface.alive());
     let mut resized = false;
     for e in &mut state.lock.surfaces {
-        let Some(m) = state.monitors.get(e.idx) else { continue };
+        let Some(m) = state.monitors.get(e.idx) else {
+            continue;
+        };
         let size = (m.output_w, m.output_h);
         if e.size != size {
             e.surface.with_pending_state(|s| s.size = Some(size.into()));
@@ -405,7 +432,10 @@ pub fn tick(state: &mut State, now: Instant) {
     }
 
     if state.lock.suspend_when_locked {
-        let age = state.lock.cover_since.map(|t| now.saturating_duration_since(t));
+        let age = state
+            .lock
+            .cover_since
+            .map(|t| now.saturating_duration_since(t));
         if suspend_due(state.lock.is_locked(), age) {
             state.lock.suspend_when_locked = false;
             state.request_suspend();
@@ -419,24 +449,57 @@ pub fn tick(state: &mut State, now: Instant) {
 /// the lock surface if there is one. Nothing else is ever drawn.
 pub fn paint(state: &mut State, idx: usize, w: u32, h: u32, clip: Rect) {
     let client_alive = state.lock.client_alive();
-    let State { monitors, surface_buffers, text, background, lock, .. } = state;
+    let State {
+        monitors,
+        surface_buffers,
+        text,
+        background,
+        lock,
+        ..
+    } = state;
     let m = &mut monitors[idx];
-    server::fill_background(&mut m.composite_buf, m.wallpaper.as_deref(), *background, w, clip);
+    server::fill_background(
+        &mut m.composite_buf,
+        m.wallpaper.as_deref(),
+        *background,
+        w,
+        clip,
+    );
     server::blend_rect(&mut m.composite_buf, w, clip, [0, 0, 0, 255], 0.6);
 
-    let buf = lock.surface_for(idx).and_then(|s| surface_buffers.get(&s.wl_surface().id()));
+    let buf = lock
+        .surface_for(idx)
+        .and_then(|s| surface_buffers.get(&s.wl_surface().id()));
     match buf {
         Some(b) if (b.w, b.h) == (w, h) => server::blit(&mut m.composite_buf, w, h, b, 0, 0, clip),
         _ if !client_alive => {
             let lines = [
                 ("Session locked", 30.0, [235, 235, 235, 255]),
-                ("The lock screen is not running. Restarting it...", 18.0, [200, 200, 200, 255]),
-                ("From a TTY: veil ctl restart lock", 16.0, [160, 160, 160, 255]),
+                (
+                    "The lock screen is not running. Restarting it...",
+                    18.0,
+                    [200, 200, 200, 255],
+                ),
+                (
+                    "From a TTY: veil ctl restart lock",
+                    16.0,
+                    [160, 160, 160, 255],
+                ),
             ];
             let mut y = h as f32 * 0.42;
             for (line, size, color) in lines {
                 let (tw, th) = text.measure(line, Role::UI, size);
-                text.draw_rgba(&mut m.composite_buf, w, h, line, (w as f32 - tw) / 2.0, y, Role::UI, size, color);
+                text.draw_rgba(
+                    &mut m.composite_buf,
+                    w,
+                    h,
+                    line,
+                    (w as f32 - tw) / 2.0,
+                    y,
+                    Role::UI,
+                    size,
+                    color,
+                );
                 y += th + 10.0;
             }
         }
@@ -458,7 +521,13 @@ pub fn after_composite(state: &mut State) {
 
 /// Lock surfaces need frame callbacks like any other surface.
 pub fn surfaces(state: &State) -> Vec<WlSurface> {
-    state.lock.surfaces.iter().filter(|e| e.surface.alive()).map(|e| e.surface.wl_surface().clone()).collect()
+    state
+        .lock
+        .surfaces
+        .iter()
+        .filter(|e| e.surface.alive())
+        .map(|e| e.surface.wl_surface().clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -467,26 +536,43 @@ mod tests {
 
     fn running() -> SupervisorState {
         let now = Instant::now();
-        SupervisorState::Running { started_at: now, last_pong: now }
+        SupervisorState::Running {
+            started_at: now,
+            last_pong: now,
+        }
     }
 
     #[test]
     fn no_client_needed_means_no_spawn() {
-        assert_eq!(spawn_decision(false, Some(&SupervisorState::Stopped), None), Spawn::No);
+        assert_eq!(
+            spawn_decision(false, Some(&SupervisorState::Stopped), None),
+            Spawn::No
+        );
     }
 
     #[test]
     fn a_stopped_client_is_started_but_not_hammered() {
         let s = SupervisorState::Stopped;
         assert_eq!(spawn_decision(true, Some(&s), None), Spawn::Start);
-        assert_eq!(spawn_decision(true, Some(&s), Some(Duration::from_millis(500))), Spawn::No);
-        assert_eq!(spawn_decision(true, Some(&s), Some(SPAWN_GAP)), Spawn::Start);
+        assert_eq!(
+            spawn_decision(true, Some(&s), Some(Duration::from_millis(500))),
+            Spawn::No
+        );
+        assert_eq!(
+            spawn_decision(true, Some(&s), Some(SPAWN_GAP)),
+            Spawn::Start
+        );
     }
 
     #[test]
     fn a_client_the_supervisor_is_handling_is_left_alone() {
-        let starting = SupervisorState::Starting { spawned_at: Instant::now() };
-        let backoff = SupervisorState::Backoff { attempt: 1, until: Instant::now() };
+        let starting = SupervisorState::Starting {
+            spawned_at: Instant::now(),
+        };
+        let backoff = SupervisorState::Backoff {
+            attempt: 1,
+            until: Instant::now(),
+        };
         for s in [starting, running(), backoff] {
             assert_eq!(spawn_decision(true, Some(&s), None), Spawn::No);
         }
@@ -496,14 +582,23 @@ mod tests {
     fn a_crash_looped_client_is_retried_slowly_never_abandoned() {
         let s = SupervisorState::Failed { reason: "x".into() };
         assert_eq!(spawn_decision(true, Some(&s), None), Spawn::Restart);
-        assert_eq!(spawn_decision(true, Some(&s), Some(Duration::from_secs(10))), Spawn::No);
-        assert_eq!(spawn_decision(true, Some(&s), Some(FAILED_RETRY)), Spawn::Restart);
+        assert_eq!(
+            spawn_decision(true, Some(&s), Some(Duration::from_secs(10))),
+            Spawn::No
+        );
+        assert_eq!(
+            spawn_decision(true, Some(&s), Some(FAILED_RETRY)),
+            Spawn::Restart
+        );
     }
 
     #[test]
     fn a_missing_or_disabled_client_is_never_spawned() {
         assert_eq!(spawn_decision(true, None, None), Spawn::No);
-        assert_eq!(spawn_decision(true, Some(&SupervisorState::Disabled), None), Spawn::No);
+        assert_eq!(
+            spawn_decision(true, Some(&SupervisorState::Disabled), None),
+            Spawn::No
+        );
     }
 
     #[test]

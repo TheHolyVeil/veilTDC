@@ -82,8 +82,14 @@ impl WlrLayerShellHandler for State {
                 ) {
                     (Some(rect), true, Some(fade)) => {
                         fade.begin_unmap(now);
-                        self.layer_dying
-                            .insert(id.clone(), DyingLayer { monitor: idx, layer: l.layer(), rect });
+                        self.layer_dying.insert(
+                            id.clone(),
+                            DyingLayer {
+                                monitor: idx,
+                                layer: l.layer(),
+                                rect,
+                            },
+                        );
                         true
                     }
                     _ => false,
@@ -126,8 +132,12 @@ pub(super) fn layer_commit(state: &mut State, surface: &WlSurface) -> Option<usi
     with_states(surface, |s| {
         let mut g = s.cached_state.get::<LayerSurfaceCachedState>();
         let cur = g.current();
-        let (l, mut k) =
-            policy.sanitize(trusted, layer.namespace(), cur.layer, cur.keyboard_interactivity);
+        let (l, mut k) = policy.sanitize(
+            trusted,
+            layer.namespace(),
+            cur.layer,
+            cur.keyboard_interactivity,
+        );
         if revoked && k == WlrKbd::Exclusive {
             k = WlrKbd::OnDemand;
         }
@@ -234,7 +244,12 @@ pub(super) fn update_layer_keyboard(state: &mut State) {
     match exclusive_grab_surface(state) {
         Some(s) => {
             let id = s.id();
-            if state.layer_shell.active_watchdog.as_ref().is_none_or(|w| w.key != id) {
+            if state
+                .layer_shell
+                .active_watchdog
+                .as_ref()
+                .is_none_or(|w| w.key != id)
+            {
                 state.layer_shell.active_watchdog =
                     Some(KeyboardGrabWatchdog::new(id, Instant::now()));
             }
@@ -274,7 +289,9 @@ pub(super) fn layer_keyboard_tick(state: &mut State, now: Instant) {
             let ns = find_layer_by_id(state, &id)
                 .map(|l| l.namespace().to_string())
                 .unwrap_or_default();
-            tracing::warn!("layer-shell: '{ns}' stopped answering; exclusive keyboard grab revoked");
+            tracing::warn!(
+                "layer-shell: '{ns}' stopped answering; exclusive keyboard grab revoked"
+            );
             state.layer_shell.revoked.insert(id.clone());
             state.layer_shell.active_watchdog = None;
             // Downgrade now rather than at its next commit (it may never commit).
@@ -291,7 +308,10 @@ pub(super) fn layer_keyboard_tick(state: &mut State, now: Instant) {
             update_layer_keyboard(state);
             state.show_osd(
                 "SHELL",
-                format!("{} STOPPED ANSWERING", ns.trim_start_matches("veil-").to_uppercase()),
+                format!(
+                    "{} STOPPED ANSWERING",
+                    ns.trim_start_matches("veil-").to_uppercase()
+                ),
                 None,
                 Duration::from_secs(4),
             );
@@ -338,14 +358,22 @@ pub(super) fn layers_json(state: &State) -> serde_json::Value {
     let focus = state.keyboard.current_focus();
     let grab = exclusive_grab_surface(state).map(|s| s.id());
     let pointer = state.pointer.current_focus();
-    let (mut focus_ns, mut grab_ns, mut pointer_ns): (Option<String>, Option<String>, Option<String>) =
-        (None, None, None);
+    let (mut focus_ns, mut grab_ns, mut pointer_ns): (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = (None, None, None);
     let mut outputs = Vec::new();
     for (i, o) in state.layer_outputs.iter().enumerate() {
         let map = layer_map_for_output(o);
         let z = map.non_exclusive_zone();
         let mut layers = Vec::new();
-        for layer in [WlrLayer::Background, WlrLayer::Bottom, WlrLayer::Top, WlrLayer::Overlay] {
+        for layer in [
+            WlrLayer::Background,
+            WlrLayer::Bottom,
+            WlrLayer::Top,
+            WlrLayer::Overlay,
+        ] {
             for ls in map.layers_on(layer) {
                 let cs = ls.cached_state();
                 let id = ls.wl_surface().id();
@@ -459,13 +487,33 @@ pub(super) fn blit_layers_animated(
                 continue;
             };
             let id = ls.wl_surface().id();
-            let alpha = fades
-                .get(&id)
-                .map_or(1.0, |f| f.alpha.value(now));
-                if let Some(b) = blur.as_deref_mut().filter(|b| b.cfg.layer_allowed(ls.namespace())) {
-                blur_behind(back, w, h, b, ls.wl_surface(), (g.loc.x, g.loc.y), layer_bounds(cache, ls.wl_surface(), (g.loc.x, g.loc.y)), clip, alpha);
+            let alpha = fades.get(&id).map_or(1.0, |f| f.alpha.value(now));
+            if let Some(b) = blur
+                .as_deref_mut()
+                .filter(|b| b.cfg.layer_allowed(ls.namespace()))
+            {
+                blur_behind(
+                    back,
+                    w,
+                    h,
+                    b,
+                    ls.wl_surface(),
+                    (g.loc.x, g.loc.y),
+                    layer_bounds(cache, ls.wl_surface(), (g.loc.x, g.loc.y)),
+                    clip,
+                    alpha,
+                );
             }
-            blit_with_global_alpha_subtree(back, w, h, cache, ls.wl_surface(), (g.loc.x, g.loc.y), clip, alpha);
+            blit_with_global_alpha_subtree(
+                back,
+                w,
+                h,
+                cache,
+                ls.wl_surface(),
+                (g.loc.x, g.loc.y),
+                clip,
+                alpha,
+            );
         }
     }
 }
@@ -480,9 +528,18 @@ pub(super) struct BlurCtx<'a> {
 /// Where a layer surface is drawn: its place in the layer map plus the size of
 /// its buffer. (`layer_geometry`'s own size is empty here, and the requested
 /// size is 0 on a stretched axis, so the buffer is the one reliable size.)
-pub(super) fn layer_bounds(cache: &HashMap<ObjectId, SurfaceBuf>, surface: &WlSurface, loc: (i32, i32)) -> Rect {
+pub(super) fn layer_bounds(
+    cache: &HashMap<ObjectId, SurfaceBuf>,
+    surface: &WlSurface,
+    loc: (i32, i32),
+) -> Rect {
     let (w, h) = cache.get(&surface.id()).map_or((0, 0), |b| (b.w, b.h));
-    Rect { x: loc.0, y: loc.1, w, h }
+    Rect {
+        x: loc.0,
+        y: loc.1,
+        w,
+        h,
+    }
 }
 
 /// Blur the pixels under `surface`'s blur region before it is drawn.
@@ -524,8 +581,16 @@ pub(super) fn blur_footprints(state: &State, idx: usize) -> Vec<Rect> {
             if !cfg.layer_allowed(ls.namespace()) {
                 continue;
             }
-            let Some(g) = map.layer_geometry(ls) else { continue };
-            out.extend(fx.rects_in(ls.wl_surface(), (g.loc.x, g.loc.y), layer_bounds(&state.surface_buffers, ls.wl_surface(), (g.loc.x, g.loc.y)), w, h));
+            let Some(g) = map.layer_geometry(ls) else {
+                continue;
+            };
+            out.extend(fx.rects_in(
+                ls.wl_surface(),
+                (g.loc.x, g.loc.y),
+                layer_bounds(&state.surface_buffers, ls.wl_surface(), (g.loc.x, g.loc.y)),
+                w,
+                h,
+            ));
         }
     }
     if cfg.windows {
@@ -536,7 +601,11 @@ pub(super) fn blur_footprints(state: &State, idx: usize) -> Vec<Rect> {
             .map(super::types::Window::wl_surface);
         for (i, surf) in surfs.enumerate() {
             let Some(surf) = surf else { continue };
-            let r = m.layout_rects.get(i).copied().unwrap_or(Rect { x: 0, y: 0, w, h });
+            let r = m
+                .layout_rects
+                .get(i)
+                .copied()
+                .unwrap_or(Rect { x: 0, y: 0, w, h });
             let (gx, gy) = geometry_origin(&surf);
             out.extend(fx.rects_in(&surf, (r.x - gx, r.y - gy), r, w, h));
         }
@@ -607,7 +676,16 @@ pub(super) fn blit_dying_layers(
         let (Some(fade), Some(buf)) = (fades.get(id), cache.get(id)) else {
             continue;
         };
-        blit_with_global_alpha(back, w, h, buf, d.rect.x, d.rect.y, clip, fade.alpha.value(now));
+        blit_with_global_alpha(
+            back,
+            w,
+            h,
+            buf,
+            d.rect.x,
+            d.rect.y,
+            clip,
+            fade.alpha.value(now),
+        );
     }
 }
 
@@ -715,4 +793,3 @@ delegate_drm_syncobj!(State);
 delegate_xwayland_shell!(State);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-

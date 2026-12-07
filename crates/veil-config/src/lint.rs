@@ -1,15 +1,40 @@
 use crate::*;
 
 pub(super) const TOP_KEYS: &[&str] = &[
-    "quality", "fps", "clipboard_sync", "refresh", "cage_timeout_secs", "input",
-    "gpu_render", "gpu_power", "default_layout", "screenshot", "output", "background", "theme", "theme_mode",
-    "keybinds", "apps", "font", "bar", "notify", "windows", "osd", "polkit", "wallpaper", "blur", "idle",
-    "keyboard", "touchpad", "display",
+    "quality",
+    "fps",
+    "clipboard_sync",
+    "refresh",
+    "cage_timeout_secs",
+    "input",
+    "gpu_render",
+    "gpu_power",
+    "default_layout",
+    "screenshot",
+    "output",
+    "background",
+    "theme",
+    "theme_mode",
+    "keybinds",
+    "apps",
+    "font",
+    "bar",
+    "notify",
+    "windows",
+    "osd",
+    "polkit",
+    "wallpaper",
+    "blur",
+    "idle",
+    "keyboard",
+    "touchpad",
+    "display",
 ];
 pub(super) const DISPLAY_KEYS: &[&str] = &["x", "y", "mode"];
 pub(super) const WINDOWS_KEYS: &[&str] = &["float", "float_defaults"];
 pub(super) const FONT_KEYS: &[&str] = &["family", "mono", "icons", "fallback", "size", "weight"];
-pub(super) const WALLPAPER_KEYS: &[&str] = &["engine", "paths", "path", "interval", "shuffle", "fit"];
+pub(super) const WALLPAPER_KEYS: &[&str] =
+    &["engine", "paths", "path", "interval", "shuffle", "fit"];
 pub(super) const BAR_KEYS: &[&str] = &[
     "enabled", "position", "shell", "height", "left", "center", "right", "widgets",
 ];
@@ -18,9 +43,27 @@ pub(super) const NOTIFY_KEYS: &[&str] = &["shell", "timeout", "max_visible", "dn
 pub(super) const OSD_KEYS: &[&str] = &["shell"];
 pub(super) const POLKIT_KEYS: &[&str] = &["shell"];
 pub(super) const BLUR_KEYS: &[&str] = &["enabled", "radius", "windows", "namespaces"];
-pub(super) const IDLE_KEYS: &[&str] = &["enabled", "lock_timeout", "dpms_timeout", "suspend_timeout", "lid_action"];
-pub(super) const KEYBOARD_KEYS: &[&str] = &["layout", "variant", "options", "repeat_delay", "repeat_rate"];
-pub(super) const TOUCHPAD_KEYS: &[&str] = &["dwt", "dwt_timeout", "natural_scroll", "tap_to_click", "pointer_speed"];
+pub(super) const IDLE_KEYS: &[&str] = &[
+    "enabled",
+    "lock_timeout",
+    "dpms_timeout",
+    "suspend_timeout",
+    "lid_action",
+];
+pub(super) const KEYBOARD_KEYS: &[&str] = &[
+    "layout",
+    "variant",
+    "options",
+    "repeat_delay",
+    "repeat_rate",
+];
+pub(super) const TOUCHPAD_KEYS: &[&str] = &[
+    "dwt",
+    "dwt_timeout",
+    "natural_scroll",
+    "tap_to_click",
+    "pointer_speed",
+];
 pub(super) const SCREENSHOT_KEYS: &[&str] = &["shell", "dir", "notify", "full", "area", "window"];
 pub(super) const SCREENSHOT_MODE_KEYS: &[&str] = &["keys", "save", "copy"];
 
@@ -66,7 +109,11 @@ pub(super) fn dead_key_hint(full: &str) -> Option<&'static str> {
 }
 
 pub(super) fn unknown_key_message(path: &str, name: &str, known: &[&str]) -> String {
-    let full = if path.is_empty() { name.to_string() } else { format!("{path}.{name}") };
+    let full = if path.is_empty() {
+        name.to_string()
+    } else {
+        format!("{path}.{name}")
+    };
     if let Some(hint) = dead_key_hint(&full) {
         return format!("[config] `{full}` is not read: {hint}");
     }
@@ -129,7 +176,9 @@ pub(super) fn lint_config(root: &Table) -> Vec<String> {
                         }
                     }
                 }
-                None => out.push(format!("display.{name}: expected a table, e.g. [display.\"{name}\"]")),
+                None => out.push(format!(
+                    "display.{name}: expected a table, e.g. [display.\"{name}\"]"
+                )),
             }
         }
     }
@@ -137,7 +186,12 @@ pub(super) fn lint_config(root: &Table) -> Vec<String> {
         lint_table("screenshot", t, SCREENSHOT_KEYS, &mut out);
         for kind in ScreenshotKind::ALL {
             if let Some(m) = tbl(t, kind.as_str()) {
-                lint_table(&format!("screenshot.{}", kind.as_str()), m, SCREENSHOT_MODE_KEYS, &mut out);
+                lint_table(
+                    &format!("screenshot.{}", kind.as_str()),
+                    m,
+                    SCREENSHOT_MODE_KEYS,
+                    &mut out,
+                );
             }
         }
     }
@@ -170,4 +224,3 @@ pub(super) fn lint_config(root: &Table) -> Vec<String> {
     }
     out
 }
-

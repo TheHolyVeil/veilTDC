@@ -276,7 +276,11 @@ impl Touchscreen {
                     .as_secs_f32()
                     .max(0.001);
                 let inst = dy / dt;
-                self.vel = if dt > 0.1 { inst } else { 0.5 * self.vel + 0.5 * inst };
+                self.vel = if dt > 0.1 {
+                    inst
+                } else {
+                    0.5 * self.vel + 0.5 * inst
+                };
                 self.scroll(-dy * V120_PER_PX, out);
                 self.last_px = px;
                 self.last_move = Some(now);
@@ -288,7 +292,9 @@ impl Touchscreen {
     fn release(&mut self, now: Instant, out: &mut Vec<Out>) {
         // Robust against a late timer: held long enough is a long press.
         if self.phase == Phase::Pending
-            && self.down_at.is_some_and(|t| now.saturating_duration_since(t) >= LONG_PRESS)
+            && self
+                .down_at
+                .is_some_and(|t| now.saturating_duration_since(t) >= LONG_PRESS)
         {
             self.phase = Phase::Held;
         }
@@ -306,7 +312,10 @@ impl Touchscreen {
                     .is_some_and(|t| now.saturating_duration_since(t) <= FLING_STALE);
                 if fresh && self.vel.abs() >= FLING_MIN_PX_S {
                     let v = self.vel.clamp(-FLING_MAX_PX_S, FLING_MAX_PX_S);
-                    self.fling = Some(Fling { v120_s: -v * V120_PER_PX, last: now });
+                    self.fling = Some(Fling {
+                        v120_s: -v * V120_PER_PX,
+                        last: now,
+                    });
                 }
             }
             Phase::Dragging => out.push(Out::Release),
@@ -320,7 +329,9 @@ impl Touchscreen {
     /// Advance timers: arm a long press, and move a gliding page along.
     pub fn tick(&mut self, now: Instant, out: &mut Vec<Out>) {
         if self.phase == Phase::Pending
-            && self.down_at.is_some_and(|t| now.saturating_duration_since(t) >= LONG_PRESS)
+            && self
+                .down_at
+                .is_some_and(|t| now.saturating_duration_since(t) >= LONG_PRESS)
         {
             self.phase = Phase::Held;
         }
@@ -335,7 +346,10 @@ impl Touchscreen {
                     self.fling = None;
                     self.accum = 0.0;
                 } else {
-                    self.fling = Some(Fling { v120_s: v, last: now });
+                    self.fling = Some(Fling {
+                        v120_s: v,
+                        last: now,
+                    });
                 }
             }
         }
@@ -413,7 +427,10 @@ mod tests {
     fn touching_moves_the_pointer_but_does_not_click_yet() {
         let mut ts = screen();
         let t = Instant::now();
-        assert_eq!(touch_down(&mut ts, t, 500, 250), vec![Out::MoveTo(0.5, 0.5)]);
+        assert_eq!(
+            touch_down(&mut ts, t, 500, 250),
+            vec![Out::MoveTo(0.5, 0.5)]
+        );
         assert!(!ts.is_down());
     }
 
@@ -516,7 +533,10 @@ mod tests {
                 first_chunk = scrolled(&out);
             }
         }
-        assert!(total < -120, "the page should travel several notches, got {total}");
+        assert!(
+            total < -120,
+            "the page should travel several notches, got {total}"
+        );
         assert!(first_chunk <= 0, "gliding continues the drag direction");
         // After a few seconds it has slowed to a halt and needs no more ticks.
         assert!(ts.next_deadline(now).is_none());
@@ -559,7 +579,10 @@ mod tests {
 
         let t2 = t + ms(120);
         touch_down(&mut ts, t2, 400, 300);
-        assert!(ts.next_deadline(t2 + ms(1)).is_none_or(|d| d > FLING_TICK), "glide stopped");
+        assert!(
+            ts.next_deadline(t2 + ms(1)).is_none_or(|d| d > FLING_TICK),
+            "glide stopped"
+        );
         assert!(tick(&mut ts, t2 + ms(16)).is_empty());
         // That tap only stopped the page.
         assert!(lift(&mut ts, t2 + ms(60)).is_empty());
@@ -603,7 +626,10 @@ mod tests {
             vec![Out::MoveTo(0.1, 0.2), Out::Press, Out::MoveTo(0.16, 0.2)]
         );
         assert!(ts.is_down());
-        assert_eq!(move_to(&mut ts, t + ms(560), 200, 120), vec![Out::MoveTo(0.2, 0.24)]);
+        assert_eq!(
+            move_to(&mut ts, t + ms(560), 200, 120),
+            vec![Out::MoveTo(0.2, 0.24)]
+        );
         assert_eq!(lift(&mut ts, t + ms(600)), vec![Out::Release]);
         assert!(!ts.is_down());
     }

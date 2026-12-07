@@ -33,7 +33,13 @@ impl WorkspacesWidget {
 
     /// Display up to the highest occupied or active workspace, at least 4.
     fn shown(&self) -> usize {
-        self.occupied.iter().copied().max().unwrap_or(1).max(self.active).max(4)
+        self.occupied
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(1)
+            .max(self.active)
+            .max(4)
     }
 
     /// Which workspace a click `x` px into the widget lands on.
@@ -108,7 +114,10 @@ impl Widget for WorkspacesWidget {
 
     fn on_click(&mut self, x: f32) -> Option<Action> {
         let n = self.workspace_at(x)?;
-        Some(Action::Ipc { cmd: "workspace.switch".into(), args: serde_json::json!({ "n": n }) })
+        Some(Action::Ipc {
+            cmd: "workspace.switch".into(),
+            args: serde_json::json!({ "n": n }),
+        })
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
@@ -136,7 +145,10 @@ mod tests {
         let mut w = WorkspacesWidget::new();
         assert_eq!(
             w.on_click(35.0),
-            Some(Action::Ipc { cmd: "workspace.switch".into(), args: serde_json::json!({ "n": 2 }) })
+            Some(Action::Ipc {
+                cmd: "workspace.switch".into(),
+                args: serde_json::json!({ "n": 2 })
+            })
         );
     }
 

@@ -30,12 +30,19 @@ pub struct TimerConfig {
 
 impl Default for TimerConfig {
     fn default() -> Self {
-        TimerConfig { default_timeout: Some(Duration::from_secs(5)), max_visible: 5 }
+        TimerConfig {
+            default_timeout: Some(Duration::from_secs(5)),
+            max_visible: 5,
+        }
     }
 }
 
 /// How long a toast lives, or `None` if it stays until dismissed.
-pub fn effective_timeout(urgency: Urgency, timeout_ms: i32, default: Option<Duration>) -> Option<Duration> {
+pub fn effective_timeout(
+    urgency: Urgency,
+    timeout_ms: i32,
+    default: Option<Duration>,
+) -> Option<Duration> {
     if urgency == Urgency::Critical {
         return None;
     }
@@ -63,7 +70,16 @@ pub struct ToastTimers {
 
 impl ToastTimers {
     pub fn new(cfg: TimerConfig, now: Instant) -> ToastTimers {
-        ToastTimers { cfg: TimerConfig { max_visible: cfg.max_visible.max(1), ..cfg }, entries: Vec::new(), hovered: false, last: now, expired: Vec::new() }
+        ToastTimers {
+            cfg: TimerConfig {
+                max_visible: cfg.max_visible.max(1),
+                ..cfg
+            },
+            entries: Vec::new(),
+            hovered: false,
+            last: now,
+            expired: Vec::new(),
+        }
     }
 
     /// Switch settings on a running clock (a config reload). Toasts already
@@ -71,7 +87,10 @@ impl ToastTimers {
     /// default for later toasts change.
     pub fn set_config(&mut self, cfg: TimerConfig, now: Instant) {
         self.advance_to(now);
-        self.cfg = TimerConfig { max_visible: cfg.max_visible.max(1), ..cfg };
+        self.cfg = TimerConfig {
+            max_visible: cfg.max_visible.max(1),
+            ..cfg
+        };
     }
 
     fn first_visible(&self) -> usize {
@@ -89,9 +108,18 @@ impl ToastTimers {
         self.last = now;
         while !self.hovered {
             let first = self.first_visible();
-            let Some(min) = self.entries[first..].iter().filter_map(|e| e.remaining).min() else { break };
+            let Some(min) = self.entries[first..]
+                .iter()
+                .filter_map(|e| e.remaining)
+                .min()
+            else {
+                break;
+            };
             let step = min.min(left);
-            for r in self.entries[first..].iter_mut().filter_map(|e| e.remaining.as_mut()) {
+            for r in self.entries[first..]
+                .iter_mut()
+                .filter_map(|e| e.remaining.as_mut())
+            {
                 *r -= step;
             }
             if min > left {
@@ -150,13 +178,20 @@ impl ToastTimers {
         if self.hovered {
             return None;
         }
-        let min = self.entries[self.first_visible()..].iter().filter_map(|e| e.remaining).min()?;
+        let min = self.entries[self.first_visible()..]
+            .iter()
+            .filter_map(|e| e.remaining)
+            .min()?;
         Some(self.last + min)
     }
 
     /// Visible toast ids, newest first (the on-screen order, top to bottom).
     pub fn visible_ids(&self) -> Vec<u32> {
-        self.entries[self.first_visible()..].iter().rev().map(|e| e.id).collect()
+        self.entries[self.first_visible()..]
+            .iter()
+            .rev()
+            .map(|e| e.id)
+            .collect()
     }
 
     /// How many older toasts are waiting off screen.
@@ -192,7 +227,13 @@ mod tests {
     }
 
     fn timers(max_visible: usize, t0: Instant) -> ToastTimers {
-        ToastTimers::new(TimerConfig { default_timeout: Some(S5), max_visible }, t0)
+        ToastTimers::new(
+            TimerConfig {
+                default_timeout: Some(S5),
+                max_visible,
+            },
+            t0,
+        )
     }
 
     #[test]
@@ -203,9 +244,15 @@ mod tests {
         assert_eq!(effective_timeout(Urgency::Normal, 0, d), None);
         assert_eq!(effective_timeout(Urgency::Critical, 3000, d), None);
         assert_eq!(effective_timeout(Urgency::Critical, -1, d), None);
-        assert_eq!(effective_timeout(Urgency::Low, 3000, d), Some(Duration::from_secs(3)));
+        assert_eq!(
+            effective_timeout(Urgency::Low, 3000, d),
+            Some(Duration::from_secs(3))
+        );
         assert_eq!(effective_timeout(Urgency::Normal, 1, d), Some(MIN_TIMEOUT));
-        assert_eq!(effective_timeout(Urgency::Normal, i32::MAX, d), Some(MAX_TIMEOUT));
+        assert_eq!(
+            effective_timeout(Urgency::Normal, i32::MAX, d),
+            Some(MAX_TIMEOUT)
+        );
     }
 
     #[test]
@@ -278,7 +325,10 @@ mod tests {
         t.add(2, Urgency::Normal, -1, t0);
         // 2 is shown from 0 and expires at 5 s; 1 was paused with its full 5 s.
         assert_eq!(t.poll(at(t0, 7000)), vec![2]);
-        assert_eq!(t.next_deadline(), Some(at(t0, 7000) + Duration::from_millis(3000)));
+        assert_eq!(
+            t.next_deadline(),
+            Some(at(t0, 7000) + Duration::from_millis(3000))
+        );
         assert_eq!(t.poll(at(t0, 10_000)), vec![1]);
     }
 

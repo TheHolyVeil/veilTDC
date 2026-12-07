@@ -223,8 +223,22 @@ pub(super) fn shm_to_rgba_into(
 /// Alpha-over blit `src` onto `back` at `(x, y)`, limited to `clip` (and to
 /// the back buffer, whatever `clip` says). Damage-limited compositing passes
 /// the frame's damage rect here, so pixels outside it are never touched.
-pub(crate) fn blit(back: &mut [u8], back_w: u32, back_h: u32, src: &SurfaceBuf, x: i32, y: i32, clip: Rect) {
-    let r = Rect { x, y, w: src.w, h: src.h }.intersect(&clip.clamp_to(back_w, back_h));
+pub(crate) fn blit(
+    back: &mut [u8],
+    back_w: u32,
+    back_h: u32,
+    src: &SurfaceBuf,
+    x: i32,
+    y: i32,
+    clip: Rect,
+) {
+    let r = Rect {
+        x,
+        y,
+        w: src.w,
+        h: src.h,
+    }
+    .intersect(&clip.clamp_to(back_w, back_h));
     if r.is_empty() {
         return;
     }
@@ -234,7 +248,12 @@ pub(crate) fn blit(back: &mut [u8], back_w: u32, back_h: u32, src: &SurfaceBuf, 
         let sy = (dy - y) as usize;
         let s = &src.rgba[(sy * sw + sx0) * 4..][..rw * 4];
         let d = &mut back[(dy as usize * bw + r.x as usize) * 4..][..rw * 4];
-        for (dp, sp) in d.as_chunks_mut::<4>().0.iter_mut().zip(s.as_chunks::<4>().0) {
+        for (dp, sp) in d
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(s.as_chunks::<4>().0)
+        {
             let a = sp[3] as u32;
             if a == 255 {
                 dp.copy_from_slice(sp);
@@ -282,7 +301,13 @@ pub(super) fn blit_with_global_alpha(
         blit(back, back_w, back_h, src, x, y, clip);
         return;
     }
-    let r = Rect { x, y, w: src.w, h: src.h }.intersect(&clip.clamp_to(back_w, back_h));
+    let r = Rect {
+        x,
+        y,
+        w: src.w,
+        h: src.h,
+    }
+    .intersect(&clip.clamp_to(back_w, back_h));
     if r.is_empty() {
         return;
     }
@@ -293,7 +318,12 @@ pub(super) fn blit_with_global_alpha(
         let sy = (dy - y) as usize;
         let s = &src.rgba[(sy * sw + sx0) * 4..][..rw * 4];
         let d = &mut back[(dy as usize * bw + r.x as usize) * 4..][..rw * 4];
-        for (dp, sp) in d.as_chunks_mut::<4>().0.iter_mut().zip(s.as_chunks::<4>().0) {
+        for (dp, sp) in d
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(s.as_chunks::<4>().0)
+        {
             let src_a = sp[3] as f32 * ga;
             let eff_a = src_a as u32;
             if eff_a == 0 {
@@ -314,7 +344,13 @@ pub(super) fn blit_with_global_alpha(
 /// wrong size mid-resize) into `buf`, inside `r` only. `r` must already be
 /// clamped to the `w`-wide buffer. A full-output `r` is the old whole-buffer
 /// fill; a smaller one restores just the damaged region.
-pub(crate) fn fill_background(buf: &mut [u8], wallpaper: Option<&[u8]>, bg: [u8; 4], w: u32, r: Rect) {
+pub(crate) fn fill_background(
+    buf: &mut [u8],
+    wallpaper: Option<&[u8]>,
+    bg: [u8; 4],
+    w: u32,
+    r: Rect,
+) {
     if r.is_empty() {
         return;
     }
@@ -351,7 +387,14 @@ pub(super) const ARROW: &[&[u8; 12]; 16] = &[
     b"     ####   ",
 ];
 
-pub(super) fn draw_fallback_cursor(back: &mut [u8], back_w: u32, back_h: u32, x: i32, y: i32, clip: Rect) {
+pub(super) fn draw_fallback_cursor(
+    back: &mut [u8],
+    back_w: u32,
+    back_h: u32,
+    x: i32,
+    y: i32,
+    clip: Rect,
+) {
     let clip = clip.clamp_to(back_w, back_h);
     for (dy, row) in ARROW.iter().enumerate() {
         let py = y + dy as i32;
@@ -410,4 +453,3 @@ pub(super) fn blit_subtree(
         |_, _, _| true,
     );
 }
-

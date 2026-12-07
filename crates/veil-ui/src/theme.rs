@@ -1,8 +1,8 @@
 //! Palette tokens and dynamic theme synchronization.
 
+use crate::draw::hex_color;
 use serde::{Deserialize, Serialize};
 use tiny_skia::Color;
-use crate::draw::hex_color;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThemeTokens {
@@ -66,7 +66,11 @@ impl Theme {
     pub fn from_palette(p: &veil_palette::Tokens) -> Self {
         let entries = p.hex_entries();
         let get = |name: &str| {
-            entries.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone()).unwrap_or_default()
+            entries
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
         };
         Self::from_tokens(ThemeTokens {
             bg: get("bg"),

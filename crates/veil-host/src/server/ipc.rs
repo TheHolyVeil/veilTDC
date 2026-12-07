@@ -47,7 +47,10 @@ pub(super) fn ipc_command(
                 .get("n")
                 .and_then(serde_json::Value::as_u64)
                 .ok_or("workspace.switch needs {\"n\": 1..9}")?;
-            dispatch_action(state, veil_config::Action::SwitchWorkspace(n.min(255) as u8));
+            dispatch_action(
+                state,
+                veil_config::Action::SwitchWorkspace(n.min(255) as u8),
+            );
             Ok(None)
         }
         c::LAUNCH => {
@@ -57,7 +60,11 @@ pub(super) fn ipc_command(
         }
         c::VOLUME_STEP => {
             use crate::media::MediaCmd;
-            if args.get("mute").and_then(serde_json::Value::as_bool).unwrap_or(false) {
+            if args
+                .get("mute")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+            {
                 state.media.send(MediaCmd::VolumeMute);
             } else {
                 let delta = args
@@ -66,7 +73,11 @@ pub(super) fn ipc_command(
                     .ok_or("volume.step needs {\"delta\": n} or {\"mute\": true}")?;
                 // The worker steps by 5%; a delta of 10 is two steps.
                 let steps = (delta.unsigned_abs() / 5).clamp(1, 4);
-                let cmd = if delta >= 0 { MediaCmd::VolumeUp } else { MediaCmd::VolumeDown };
+                let cmd = if delta >= 0 {
+                    MediaCmd::VolumeUp
+                } else {
+                    MediaCmd::VolumeDown
+                };
                 for _ in 0..steps {
                     state.media.send(cmd);
                 }
@@ -74,7 +85,9 @@ pub(super) fn ipc_command(
             Ok(None)
         }
         c::COMPONENT_TOGGLE => {
-            let name = str_arg("name").filter(|n| !n.is_empty()).ok_or("toggle needs a component name")?;
+            let name = str_arg("name")
+                .filter(|n| !n.is_empty())
+                .ok_or("toggle needs a component name")?;
             // The launcher and power menu are supervised components with the
             // built-in overlays as the fallback. Anything else does not exist yet.
             match name {
@@ -107,9 +120,13 @@ pub(super) fn ipc_command(
             }
         }
         // Bell state in, control events out; see IpcServer::notify_command.
-        c::NOTIFICATIONS_SET | c::NOTIFY_DND | c::NOTIFY_PANEL => state.ipc.notify_command(cmd, args).unwrap_or(Ok(None)),
+        c::NOTIFICATIONS_SET | c::NOTIFY_DND | c::NOTIFY_PANEL => {
+            state.ipc.notify_command(cmd, args).unwrap_or(Ok(None))
+        }
         c::COMPONENT_RESTART => {
-            let name = str_arg("name").filter(|n| !n.is_empty()).ok_or("restart needs a component name")?;
+            let name = str_arg("name")
+                .filter(|n| !n.is_empty())
+                .ok_or("restart needs a component name")?;
             state.supervisor.restart_component(name, Instant::now())?;
             Ok(None)
         }
@@ -161,7 +178,9 @@ pub(super) fn ipc_command(
         "palette.get" => Ok(Some(crate::palette::to_json(&state.palette))),
         // Outputs, their listed modes and where they sit: what the settings
         // app's Displays tab shows. Empty on the terminal backend.
-        "display.list" => Ok(Some(crate::output_management::displays_json(state.output_mgmt.heads()))),
+        "display.list" => Ok(Some(crate::output_management::displays_json(
+            state.output_mgmt.heads(),
+        ))),
         // Focused window's rectangle in global pixels (layout rects are
         // monitor-local, so add the monitor's origin). Used by
         // `veil shell screenshot window`.
@@ -267,7 +286,8 @@ pub(super) fn ipc_pump(state: &mut State) -> bool {
             }
             _ => {}
         }
-        if matches!(msg, ClientMessage::Subscribe { ref topics } if topics.iter().any(|t| t == veil_ipc::topics::VOLUME)) {
+        if matches!(msg, ClientMessage::Subscribe { ref topics } if topics.iter().any(|t| t == veil_ipc::topics::VOLUME))
+        {
             state.media.send(crate::media::MediaCmd::VolumeQuery);
         }
         let palette = crate::palette::to_json(&state.palette);
@@ -280,8 +300,18 @@ pub(super) fn ipc_pump(state: &mut State) -> bool {
             state.ipc.process_message(cid, msg, palette, config)
         {
             let reply = match ipc_command(state, &cmd, &args) {
-                Ok(data) => ServerMessage::Reply { id, ok: true, error: None, data },
-                Err(e) => ServerMessage::Reply { id, ok: false, error: Some(e), data: None },
+                Ok(data) => ServerMessage::Reply {
+                    id,
+                    ok: true,
+                    error: None,
+                    data,
+                },
+                Err(e) => ServerMessage::Reply {
+                    id,
+                    ok: false,
+                    error: Some(e),
+                    data: None,
+                },
             };
             let _ = state.ipc.send_to(cid, &reply);
         }
@@ -314,7 +344,9 @@ pub(super) fn ipc_pump(state: &mut State) -> bool {
             tracing::warn!("palette.json not written: {e}");
         }
         tracing::debug!("ipc: palette changed, broadcasting");
-        state.ipc.broadcast(topics::PALETTE, crate::palette::to_json(&state.palette));
+        state
+            .ipc
+            .broadcast(topics::PALETTE, crate::palette::to_json(&state.palette));
         busy = true;
     }
 
@@ -388,4 +420,3 @@ pub(super) fn ipc_pump(state: &mut State) -> bool {
     state.ipc.flush_outgoing();
     busy
 }
-

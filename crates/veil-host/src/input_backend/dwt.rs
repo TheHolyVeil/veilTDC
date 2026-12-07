@@ -41,7 +41,11 @@ static CONFIG_TIMEOUT_MS: AtomicU32 = AtomicU32::new(DEFAULT_TIMEOUT.as_millis()
 
 /// Publish the `[touchpad]` config for the input thread.
 pub fn set_config(enabled: bool, timeout_ms: u32) {
-    let ms = if enabled { timeout_ms.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS) } else { 0 };
+    let ms = if enabled {
+        timeout_ms.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+    } else {
+        0
+    };
     CONFIG_TIMEOUT_MS.store(ms, Ordering::Relaxed);
 }
 
@@ -89,12 +93,12 @@ enum Class {
 
 fn classify(code: u16) -> Class {
     match code {
-        29 => Class::Chord(1),   // left ctrl
-        97 => Class::Chord(2),   // right ctrl
-        56 => Class::Chord(4),   // left alt
-        100 => Class::Chord(8),  // right alt
-        125 => Class::Chord(16), // left meta
-        126 => Class::Chord(32), // right meta
+        29 => Class::Chord(1),            // left ctrl
+        97 => Class::Chord(2),            // right ctrl
+        56 => Class::Chord(4),            // left alt
+        100 => Class::Chord(8),           // right alt
+        125 => Class::Chord(16),          // left meta
+        126 => Class::Chord(32),          // right meta
         16..=19 | 30..=33 => Class::Game, // Q W E R, A S D F
         2..=6 | 15 | 57 | 103 | 105 | 106 | 108 => Class::Neutral,
         // 1..0 - = backspace, tab QWERTYUIOP [ ] enter, ASDFGHJKL ; ' `,
@@ -186,7 +190,11 @@ impl Dwt {
 
     /// Forget everything (session went inactive).
     pub fn reset(&mut self) {
-        *self = Self { env: self.env, debug: self.debug, ..Self::new(self.timeout) };
+        *self = Self {
+            env: self.env,
+            debug: self.debug,
+            ..Self::new(self.timeout)
+        };
     }
 
     fn trace(&self, what: &str) {
@@ -219,7 +227,10 @@ impl Dwt {
         if self.debug {
             let lag = Instant::now().saturating_duration_since(now);
             if lag >= LAG_WARN {
-                self.trace(&format!("key {code} was read {} ms after the kernel stamped it: input thread stalled", lag.as_millis()));
+                self.trace(&format!(
+                    "key {code} was read {} ms after the kernel stamped it: input thread stalled",
+                    lag.as_millis()
+                ));
             }
         }
         if class == Class::Text {
@@ -229,7 +240,8 @@ impl Dwt {
             }
             self.held.retain(|h| h.1 != Class::Game);
         }
-        self.held.retain(|&(c, _, t)| c != code && now.saturating_duration_since(t) < HELD_STALE);
+        self.held
+            .retain(|&(c, _, t)| c != code && now.saturating_duration_since(t) < HELD_STALE);
         self.held.push((code, class, now));
         self.recent.push_back((class, now));
         while self.recent.len() > GAME_STREAK {
@@ -246,7 +258,11 @@ impl Dwt {
         }
         self.last_press = Some(now);
         if let Some(long) = self.timeout {
-            let span = if underway { long } else { long.min(SHORT_TIMEOUT) };
+            let span = if underway {
+                long
+            } else {
+                long.min(SHORT_TIMEOUT)
+            };
             let until = now + span;
             if self.block_until.is_none_or(|u| until > u) {
                 self.block_until = Some(until);
@@ -278,7 +294,12 @@ impl Dwt {
                 matches!(c, Class::Game | Class::Neutral)
                     && now.saturating_duration_since(t) <= GAME_WINDOW
             })
-            && self.recent.iter().filter(|(c, _)| *c == Class::Game).count() >= GAME_STREAK_MIN_GAME
+            && self
+                .recent
+                .iter()
+                .filter(|(c, _)| *c == Class::Game)
+                .count()
+                >= GAME_STREAK_MIN_GAME
     }
 
     /// Should the touchpad be ignored right now?
@@ -317,9 +338,18 @@ impl Dwt {
 fn parse_setting(v: Option<&str>) -> Option<Duration> {
     match v.map(str::trim) {
         None | Some("") => Some(DEFAULT_TIMEOUT),
-        Some(s) if matches!(s.to_ascii_lowercase().as_str(), "off" | "false" | "no" | "0") => None,
+        Some(s)
+            if matches!(
+                s.to_ascii_lowercase().as_str(),
+                "off" | "false" | "no" | "0"
+            ) =>
+        {
+            None
+        }
         Some(s) => match s.parse::<u64>() {
-            Ok(ms) => Some(Duration::from_millis(ms.clamp(u64::from(MIN_TIMEOUT_MS), u64::from(MAX_TIMEOUT_MS)))),
+            Ok(ms) => Some(Duration::from_millis(
+                ms.clamp(u64::from(MIN_TIMEOUT_MS), u64::from(MAX_TIMEOUT_MS)),
+            )),
             Err(_) => Some(DEFAULT_TIMEOUT),
         },
     }
@@ -369,7 +399,10 @@ mod tests {
         tap(&mut d, KEY_H, t);
         assert!(d.blocks(t + ms(100)));
         assert!(d.blocks(t + ms(190)));
-        assert!(!d.blocks(t + ms(200)), "a lone key only silences the pad 200 ms");
+        assert!(
+            !d.blocks(t + ms(200)),
+            "a lone key only silences the pad 200 ms"
+        );
         assert!(!d.blocks(t + ms(2000)));
     }
 
@@ -379,7 +412,10 @@ mod tests {
         let t = Instant::now();
         tap(&mut d, KEY_H, t);
         tap(&mut d, KEY_I, t + ms(150)); // pressed while still silenced
-        assert!(d.blocks(t + ms(600)), "second key renewed it for the full timeout");
+        assert!(
+            d.blocks(t + ms(600)),
+            "second key renewed it for the full timeout"
+        );
         assert!(!d.blocks(t + ms(650)));
     }
 
@@ -399,7 +435,10 @@ mod tests {
         d.key(KEY_H, true, t);
         assert!(d.blocks(t + ms(2000)), "still down: still typing");
         d.key(KEY_H, false, t + ms(2100));
-        assert!(!d.blocks(t + ms(2400)), "only the short timeout after release");
+        assert!(
+            !d.blocks(t + ms(2400)),
+            "only the short timeout after release"
+        );
     }
 
     #[test]
@@ -472,7 +511,10 @@ mod tests {
         assert!(!d.blocks(t + ms(350)), "held for movement");
         assert!(!d.blocks(t + ms(2000)));
         d.key(KEY_W, false, t + ms(2100));
-        assert!(!d.blocks(t + ms(2200)), "a gap in movement does not switch it back on");
+        assert!(
+            !d.blocks(t + ms(2200)),
+            "a gap in movement does not switch it back on"
+        );
         assert!(!d.blocks(t + ms(4000)));
     }
 
@@ -493,11 +535,16 @@ mod tests {
     fn a_long_run_of_game_keys_is_gaming() {
         let mut d = dwt();
         let t = Instant::now();
-        let seq = [KEY_W, KEY_A, KEY_S, KEY_D, KEY_W, KEY_D, KEY_W, KEY_A, KEY_S, KEY_D];
+        let seq = [
+            KEY_W, KEY_A, KEY_S, KEY_D, KEY_W, KEY_D, KEY_W, KEY_A, KEY_S, KEY_D,
+        ];
         for (i, k) in seq.iter().enumerate() {
             tap(&mut d, *k, t + ms(150 * i as u64));
         }
-        assert!(!d.blocks(t + ms(150 * 9 + 60)), "ten game presses in a row: pad is live");
+        assert!(
+            !d.blocks(t + ms(150 * 9 + 60)),
+            "ten game presses in a row: pad is live"
+        );
         // Short words made of game keys do not trip it.
         let mut d = dwt();
         tap(&mut d, KEY_W, t);
@@ -511,7 +558,9 @@ mod tests {
         // "dress was" is nine presses, all game or neutral keys.
         let mut d = dwt();
         let t = Instant::now();
-        let seq = [KEY_D, KEY_R, KEY_E, KEY_S, KEY_S, KEY_SPACE, KEY_W, KEY_A, KEY_S];
+        let seq = [
+            KEY_D, KEY_R, KEY_E, KEY_S, KEY_S, KEY_SPACE, KEY_W, KEY_A, KEY_S,
+        ];
         for (i, k) in seq.iter().enumerate() {
             tap(&mut d, *k, t + ms(110 * i as u64));
         }
@@ -600,7 +649,9 @@ mod config_tests {
 
     #[test]
     fn refresh_follows_the_published_config() {
-        let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         set_config(true, 500);
         let mut dwt = Dwt::new(config_timeout());
         assert_eq!(dwt.timeout, Some(Duration::from_millis(500)));
@@ -622,7 +673,9 @@ mod config_tests {
 
     #[test]
     fn the_env_override_is_never_refreshed_away() {
-        let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         set_config(true, 500);
         let mut dwt = Dwt::new(Some(Duration::from_millis(900)));
         dwt.env = Some(Some(Duration::from_millis(900)));
@@ -630,7 +683,11 @@ mod config_tests {
         dwt.refresh();
         assert_eq!(dwt.timeout, Some(Duration::from_millis(900)));
         dwt.reset();
-        assert_eq!(dwt.env, Some(Some(Duration::from_millis(900))), "reset keeps the override");
+        assert_eq!(
+            dwt.env,
+            Some(Some(Duration::from_millis(900))),
+            "reset keeps the override"
+        );
         set_config(true, 500);
     }
 }

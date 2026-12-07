@@ -405,8 +405,8 @@ pub fn launch(
     // before the shell's own profile has run.
     let local_bin = format!("{}/.local/bin", home.to_string_lossy());
     if let Some(path) = env.get_mut(b"PATH".as_slice()) {
-        let has_local = std::str::from_utf8(path)
-            .is_ok_and(|p| p.split(':').any(|d| d == local_bin));
+        let has_local =
+            std::str::from_utf8(path).is_ok_and(|p| p.split(':').any(|d| d == local_bin));
         if !has_local {
             path.extend(format!(":{local_bin}").into_bytes());
         }

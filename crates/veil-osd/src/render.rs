@@ -23,7 +23,15 @@ pub fn geometry(m: &Metrics) -> Geometry {
 
 /// Render the pill at `alpha` (0.0 to 1.0). The whole pixmap fades together,
 /// so the border and the text never pop in separately.
-pub fn render(ts: &mut TextSystem, theme: &Theme, m: &Metrics, ev: &OsdEvent, w: u32, h: u32, alpha: f32) -> Vec<u8> {
+pub fn render(
+    ts: &mut TextSystem,
+    theme: &Theme,
+    m: &Metrics,
+    ev: &OsdEvent,
+    w: u32,
+    h: u32,
+    alpha: f32,
+) -> Vec<u8> {
     let Some(mut pm) = Pixmap::new(w.max(1), h.max(1)) else {
         return Vec::new();
     };
@@ -34,7 +42,11 @@ pub fn render(ts: &mut TextSystem, theme: &Theme, m: &Metrics, ev: &OsdEvent, w:
     let r = m.px(14.0);
     let pad = m.px(16.0);
 
-    let border = if ev.kind == OsdKind::Error { theme.err } else { theme.border };
+    let border = if ev.kind == OsdKind::Error {
+        theme.err
+    } else {
+        theme.border
+    };
     fill_rounded_rect(&mut pm, 0.0, 0.0, wf, hf, r, theme.surface);
     stroke_rounded_rect(&mut pm, 0.5, 0.5, wf - 1.0, hf - 1.0, r, border, 1.0);
 
@@ -54,14 +66,32 @@ pub fn render(ts: &mut TextSystem, theme: &Theme, m: &Metrics, ev: &OsdEvent, w:
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_level(ts: &mut TextSystem, theme: &Theme, m: &Metrics, ev: &OsdEvent, p: u8, pm: &mut Pixmap, w: f32, h: f32, pad: f32) {
+fn draw_level(
+    ts: &mut TextSystem,
+    theme: &Theme,
+    m: &Metrics,
+    ev: &OsdEvent,
+    p: u8,
+    pm: &mut Pixmap,
+    w: f32,
+    h: f32,
+    pad: f32,
+) {
     let pct = format!("{p}%");
     let (pct_w, _) = ts.measure(&pct, Role::UI, m.font);
     let title_max = (w - pad * 2.0 - pct_w - m.gap).max(0.0);
     let title = ts.ellipsize(&ev.title, Role::UI, m.font, title_max);
     let top = m.px(12.0);
     ts.draw(pm, &title, pad, top, Role::UI, m.font, theme.text);
-    ts.draw(pm, &pct, w - pad - pct_w, top, Role::UI, m.font, theme.text_dim);
+    ts.draw(
+        pm,
+        &pct,
+        w - pad - pct_w,
+        top,
+        Role::UI,
+        m.font,
+        theme.text_dim,
+    );
 
     let bar_h = m.px(6.0);
     let bar_y = h - m.px(18.0) - bar_h / 2.0;
@@ -69,23 +99,56 @@ fn draw_level(ts: &mut TextSystem, theme: &Theme, m: &Metrics, ev: &OsdEvent, p:
     fill_rounded_rect(pm, pad, bar_y, bar_w, bar_h, bar_h / 2.0, theme.surface_hi);
     let fill = bar_w * f32::from(p.min(100)) / 100.0;
     if fill >= 1.0 {
-        let color = if ev.kind == OsdKind::Error { theme.err } else { theme.accent };
+        let color = if ev.kind == OsdKind::Error {
+            theme.err
+        } else {
+            theme.accent
+        };
         fill_rounded_rect(pm, pad, bar_y, fill, bar_h, bar_h / 2.0, color);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_message(ts: &mut TextSystem, theme: &Theme, m: &Metrics, ev: &OsdEvent, pm: &mut Pixmap, w: f32, h: f32, pad: f32) {
+fn draw_message(
+    ts: &mut TextSystem,
+    theme: &Theme,
+    m: &Metrics,
+    ev: &OsdEvent,
+    pm: &mut Pixmap,
+    w: f32,
+    h: f32,
+    pad: f32,
+) {
     let max = (w - pad * 2.0).max(0.0);
-    let title_color = if ev.kind == OsdKind::Error { theme.err } else { theme.text };
+    let title_color = if ev.kind == OsdKind::Error {
+        theme.err
+    } else {
+        theme.text
+    };
     let title = ts.ellipsize(&ev.title, Role::UI, m.font, max);
     if ev.body.is_empty() {
-        ts.draw(pm, &title, pad, (h - m.font) / 2.0, Role::UI, m.font, title_color);
+        ts.draw(
+            pm,
+            &title,
+            pad,
+            (h - m.font) / 2.0,
+            Role::UI,
+            m.font,
+            title_color,
+        );
         return;
     }
     ts.draw(pm, &title, pad, m.px(12.0), Role::UI, m.font, title_color);
     let body = ts.ellipsize(&ev.body, Role::UI, m.small, max);
-    ts.draw(pm, &body, pad, m.px(34.0), Role::UI, m.small, theme.text_dim);
+    ts.draw(
+        pm,
+        &body,
+        pad,
+        m.px(34.0),
+        Role::UI,
+        m.small,
+        theme.text_dim,
+    );
 }
 
 #[cfg(test)]
@@ -93,7 +156,11 @@ mod tests {
     use super::*;
 
     fn setup() -> (TextSystem, Theme, Metrics) {
-        (TextSystem::bitmap_only(), Theme::default(), Metrics::default())
+        (
+            TextSystem::bitmap_only(),
+            Theme::default(),
+            Metrics::default(),
+        )
     }
 
     fn px(bytes: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {

@@ -258,7 +258,10 @@ impl Monitor {
     /// the old flat `State` defaults did. Every workspace begins in
     /// `mode` (the `default_layout` config key).
     pub(super) fn new(width: u32, height: u32, origin_x: i32, mode: LayoutMode) -> Self {
-        let layout = Layout { mode, ..Layout::default() };
+        let layout = Layout {
+            mode,
+            ..Layout::default()
+        };
         Self {
             rect: Rect {
                 x: origin_x,

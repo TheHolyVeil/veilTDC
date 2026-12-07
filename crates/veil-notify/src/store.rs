@@ -56,7 +56,13 @@ pub struct Store {
 
 impl Store {
     pub fn new(cap: usize) -> Store {
-        Store { items: VecDeque::new(), dnd: false, cap: cap.max(1), dirty: false, rev: 0 }
+        Store {
+            items: VecDeque::new(),
+            dnd: false,
+            cap: cap.max(1),
+            dirty: false,
+            rev: 0,
+        }
     }
 
     /// Add `n`, replacing any entry with the same id (the replacement counts as
@@ -92,7 +98,7 @@ impl Store {
             Some(n) => {
                 n.read = true;
                 self.dirty = true;
-        self.rev += 1;
+                self.rev += 1;
                 true
             }
             None => false,
@@ -105,7 +111,7 @@ impl Store {
         if n > 0 {
             self.items.clear();
             self.dirty = true;
-        self.rev += 1;
+            self.rev += 1;
         }
         n
     }
@@ -156,7 +162,10 @@ impl Store {
     }
 
     pub fn summary(&self) -> Summary {
-        Summary { count: self.unread(), dnd: self.dnd }
+        Summary {
+            count: self.unread(),
+            dnd: self.dnd,
+        }
     }
 
     /// A counter that changes whenever the history or DND does.
@@ -177,14 +186,29 @@ impl Store {
     /// Write atomically: temp file (0600) in the same directory, then rename.
     /// `next_id` is the id counter to persist, from [`crate::ids::IdGen::peek`].
     pub fn save(&self, path: &Path, next_id: u32) -> io::Result<()> {
-        let dir = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
+        let dir = path
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
         DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-        let json = serde_json::to_vec(&DiskRef { version: VERSION, next_id, dnd: self.dnd, items: &self.items })
-            .map_err(io::Error::other)?;
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("notify-history.json");
+        let json = serde_json::to_vec(&DiskRef {
+            version: VERSION,
+            next_id,
+            dnd: self.dnd,
+            items: &self.items,
+        })
+        .map_err(io::Error::other)?;
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("notify-history.json");
         let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
         let written = (|| {
-            let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+            let mut f = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
             f.set_permissions(Permissions::from_mode(0o600))?;
             f.write_all(&json)?;
             f.flush()
@@ -203,10 +227,16 @@ impl Store {
     pub fn load(path: &Path, limits: &Limits) -> Loaded {
         match Self::try_load(path, limits) {
             Ok(Some(loaded)) => loaded,
-            Ok(None) => Loaded { store: Store::new(limits.history), next_id: 1 },
+            Ok(None) => Loaded {
+                store: Store::new(limits.history),
+                next_id: 1,
+            },
             Err(e) => {
                 tracing::warn!("ignoring notification history at {}: {e}", path.display());
-                Loaded { store: Store::new(limits.history), next_id: 1 }
+                Loaded {
+                    store: Store::new(limits.history),
+                    next_id: 1,
+                }
             }
         }
     }
@@ -268,10 +298,16 @@ mod tests {
             assert!(s.push(n(id, "x")).is_empty());
         }
         assert_eq!(s.push(n(4, "x")), vec![1]);
-        assert_eq!(s.newest_first().map(|n| n.id).collect::<Vec<_>>(), vec![4, 3, 2]);
+        assert_eq!(
+            s.newest_first().map(|n| n.id).collect::<Vec<_>>(),
+            vec![4, 3, 2]
+        );
         // replacing id 2 moves it to the newest slot without evicting
         assert!(s.push(n(2, "new")).is_empty());
-        assert_eq!(s.newest_first().map(|n| n.id).collect::<Vec<_>>(), vec![2, 4, 3]);
+        assert_eq!(
+            s.newest_first().map(|n| n.id).collect::<Vec<_>>(),
+            vec![2, 4, 3]
+        );
         assert_eq!(s.get(2).unwrap().summary, "new");
         assert_eq!(s.len(), 3);
     }
@@ -281,7 +317,13 @@ mod tests {
         let mut s = Store::new(10);
         s.push(n(1, "a"));
         s.push(n(2, "b"));
-        assert_eq!(s.summary(), Summary { count: 2, dnd: false });
+        assert_eq!(
+            s.summary(),
+            Summary {
+                count: 2,
+                dnd: false
+            }
+        );
         assert!(s.mark_all_read());
         assert!(!s.mark_all_read(), "second call changes nothing");
         assert_eq!(s.unread(), 0);
@@ -310,7 +352,11 @@ mod tests {
         let mut s = Store::new(100);
         for id in 1..=3 {
             let mut note = n(id, &format!("note {id}"));
-            note.image = Some(crate::model::Image { width: 1, height: 1, rgba: vec![1, 2, 3, 4] });
+            note.image = Some(crate::model::Image {
+                width: 1,
+                height: 1,
+                rgba: vec![1, 2, 3, 4],
+            });
             s.push(note);
         }
         s.mark_all_read();
@@ -324,7 +370,10 @@ mod tests {
         assert!(back.dnd());
         assert_eq!(back.unread(), 0);
         assert_eq!(back.get(2).unwrap().summary, "note 2");
-        assert!(back.get(2).unwrap().image.is_none(), "images are not persisted");
+        assert!(
+            back.get(2).unwrap().image.is_none(),
+            "images are not persisted"
+        );
     }
 
     #[test]
@@ -347,7 +396,11 @@ mod tests {
         assert!(Store::load(&path, &lim).store.is_empty(), "missing");
         std::fs::write(&path, b"{ not json").unwrap();
         assert!(Store::load(&path, &lim).store.is_empty(), "corrupt");
-        std::fs::write(&path, br#"{"version":99,"next_id":5,"dnd":true,"items":[]}"#).unwrap();
+        std::fs::write(
+            &path,
+            br#"{"version":99,"next_id":5,"dnd":true,"items":[]}"#,
+        )
+        .unwrap();
         let loaded = Store::load(&path, &lim);
         assert!(!loaded.store.dnd(), "wrong version is ignored whole");
         assert_eq!(loaded.next_id, 1);
@@ -365,10 +418,20 @@ mod tests {
         }
         // a file claiming a counter below its own entries
         s.save(&path, 2).unwrap();
-        assert_eq!(Store::load(&path, &Limits::default()).next_id, 10, "counter jumps past the highest id");
+        assert_eq!(
+            Store::load(&path, &Limits::default()).next_id,
+            10,
+            "counter jumps past the highest id"
+        );
 
-        let lim = Limits { history: 2, ..Limits::default() };
+        let lim = Limits {
+            history: 2,
+            ..Limits::default()
+        };
         let capped = Store::load(&path, &lim).store;
-        assert_eq!(capped.newest_first().map(|n| n.id).collect::<Vec<_>>(), vec![9, 3]);
+        assert_eq!(
+            capped.newest_first().map(|n| n.id).collect::<Vec<_>>(),
+            vec![9, 3]
+        );
     }
 }

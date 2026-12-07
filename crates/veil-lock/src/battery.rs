@@ -45,8 +45,8 @@ impl Reading {
             return '\u{f0084}'; // battery-charging
         }
         match (usize::from(self.pct) + 5) / 10 {
-            0 => '\u{f0083}',  // battery-alert
-            10 => '\u{f0079}', // battery
+            0 => '\u{f0083}',                                               // battery-alert
+            10 => '\u{f0079}',                                              // battery
             n => char::from_u32(0xF0079 + n as u32).unwrap_or('\u{f0079}'), // battery-10 .. battery-90
         }
     }
@@ -86,7 +86,12 @@ impl Battery {
     }
 
     fn at(base: impl Into<PathBuf>, now: Instant) -> Self {
-        let mut b = Battery { base: base.into(), next_poll: now, smoothed: None, reading: None };
+        let mut b = Battery {
+            base: base.into(),
+            next_poll: now,
+            smoothed: None,
+            reading: None,
+        };
         b.poll(now);
         b
     }
@@ -121,7 +126,11 @@ impl Battery {
                         _ => u.rate,
                     };
                     self.smoothed = Some((charging, rate));
-                    let hours = if charging { (u.full - u.now).max(0.0) / rate } else { u.now / rate };
+                    let hours = if charging {
+                        (u.full - u.now).max(0.0) / rate
+                    } else {
+                        u.now / rate
+                    };
                     if hours > 0.0 && hours < 100.0 {
                         minutes = Some((hours * 60.0).round() as u32);
                     }
@@ -129,7 +138,11 @@ impl Battery {
             }
             _ => self.smoothed = None,
         }
-        Reading { pct: s.pct, state: s.state, minutes }
+        Reading {
+            pct: s.pct,
+            state: s.state,
+            minutes,
+        }
     }
 }
 
@@ -167,10 +180,23 @@ fn sample(base: &Path) -> Option<Sample> {
     };
     // Energy (µWh, µW) or charge (µAh, µA): only the ratios are used, so the
     // unit does not matter. Some drivers report the current as negative.
-    let units = [("energy_now", "energy_full", "power_now"), ("charge_now", "charge_full", "current_now")]
-        .into_iter()
-        .find_map(|(n, f, r)| Some(Units { now: num(&dir, n)?, full: num(&dir, f)?, rate: num(&dir, r)?.abs() }));
-    Some(Sample { pct: pct.clamp(0.0, 100.0).round() as u8, state, units })
+    let units = [
+        ("energy_now", "energy_full", "power_now"),
+        ("charge_now", "charge_full", "current_now"),
+    ]
+    .into_iter()
+    .find_map(|(n, f, r)| {
+        Some(Units {
+            now: num(&dir, n)?,
+            full: num(&dir, f)?,
+            rate: num(&dir, r)?.abs(),
+        })
+    });
+    Some(Sample {
+        pct: pct.clamp(0.0, 100.0).round() as u8,
+        state,
+        units,
+    })
 }
 
 fn text(dir: &Path, name: &str) -> Option<String> {
@@ -188,7 +214,8 @@ mod tests {
     /// A fake `power_supply` directory with one `BAT1`, in the shape of a
     /// Framework 12 (charge and current, not energy and power).
     fn fake(name: &str, status: &str) -> PathBuf {
-        let base = std::env::temp_dir().join(format!("veil-lock-battery-{}-{name}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("veil-lock-battery-{}-{name}", std::process::id()));
         let bat = base.join("BAT1");
         fs::create_dir_all(&bat).unwrap();
         for (f, v) in [
@@ -204,13 +231,18 @@ mod tests {
     }
 
     fn read(base: &Path) -> Reading {
-        Battery::at(base, Instant::now()).reading().expect("a battery")
+        Battery::at(base, Instant::now())
+            .reading()
+            .expect("a battery")
     }
 
     #[test]
     fn discharging_gives_time_to_empty() {
         let r = read(&fake("dis", "Discharging"));
-        assert_eq!((r.pct, r.state, r.minutes), (88, State::Discharging, Some(454)));
+        assert_eq!(
+            (r.pct, r.state, r.minutes),
+            (88, State::Discharging, Some(454))
+        );
         assert_eq!(r.label(), "88% · 7h 34m left");
         assert!(!r.plugged_in());
     }
@@ -238,10 +270,13 @@ mod tests {
 
     #[test]
     fn no_battery_gives_no_reading() {
-        let base = std::env::temp_dir().join(format!("veil-lock-battery-{}-none", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("veil-lock-battery-{}-none", std::process::id()));
         fs::create_dir_all(base.join("ACAD")).unwrap();
         assert!(Battery::at(&base, Instant::now()).reading().is_none());
-        assert!(Battery::at("/definitely/not/a/dir", Instant::now()).reading().is_none());
+        assert!(Battery::at("/definitely/not/a/dir", Instant::now())
+            .reading()
+            .is_none());
     }
 
     #[test]
@@ -267,7 +302,14 @@ mod tests {
 
     #[test]
     fn the_icon_follows_the_level_in_steps_of_ten() {
-        let at = |pct, state| Reading { pct, state, minutes: None }.icon();
+        let at = |pct, state| {
+            Reading {
+                pct,
+                state,
+                minutes: None,
+            }
+            .icon()
+        };
         assert_eq!(at(100, State::Discharging), '\u{f0079}');
         assert_eq!(at(88, State::Discharging), '\u{f0082}'); // 90
         assert_eq!(at(12, State::Discharging), '\u{f007a}'); // 10

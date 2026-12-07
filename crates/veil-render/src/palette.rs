@@ -107,9 +107,7 @@ mod tests {
 
     #[test]
     fn bayer_is_zero_centred_and_tiles() {
-        let sum: i16 = (0..4)
-            .flat_map(|y| (0..4).map(move |x| bayer4(x, y)))
-            .sum();
+        let sum: i16 = (0..4).flat_map(|y| (0..4).map(move |x| bayer4(x, y))).sum();
         assert_eq!(sum, -8 * 16 + 120);
         assert_eq!(bayer4(1, 2), bayer4(5, 6));
     }

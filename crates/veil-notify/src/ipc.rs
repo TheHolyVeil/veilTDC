@@ -35,7 +35,10 @@ pub const COMPONENT_NAME: &str = "notify";
 pub enum Incoming {
     /// The compositor said hello; the palette and config it sent are for the
     /// toast and panel theme and font (step 5).
-    Connected { palette: Value, config: Value },
+    Connected {
+        palette: Value,
+        config: Value,
+    },
     /// A `notify.dnd` or `notify.panel` request.
     Control(Control),
     Palette(Value),
@@ -56,8 +59,15 @@ pub struct IpcConfig {
 
 impl Default for IpcConfig {
     fn default() -> Self {
-        let socket = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
-        IpcConfig { socket, ping: Duration::from_secs(3), retry_min: Duration::from_secs(1), retry_max: Duration::from_secs(10), waker: None }
+        let socket = std::env::var("VEIL_IPC_SOCKET")
+            .map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
+        IpcConfig {
+            socket,
+            ping: Duration::from_secs(3),
+            retry_min: Duration::from_secs(1),
+            retry_max: Duration::from_secs(10),
+            waker: None,
+        }
     }
 }
 
@@ -83,8 +93,14 @@ impl Ipc {
         let (in_tx, incoming) = crossbeam_channel::bounded(256);
         let (tx, rx) = crossbeam_channel::unbounded();
         let own_tx = tx.clone();
-        let thread = std::thread::Builder::new().name("veil-notify-ipc".into()).spawn(move || run(cfg, rx, own_tx, in_tx))?;
-        Ok(Ipc { incoming, tx, thread: Some(thread) })
+        let thread = std::thread::Builder::new()
+            .name("veil-notify-ipc".into())
+            .spawn(move || run(cfg, rx, own_tx, in_tx))?;
+        Ok(Ipc {
+            incoming,
+            tx,
+            thread: Some(thread),
+        })
     }
 
     /// Tell the compositor what the bell should show. Sending the same state
@@ -116,7 +132,10 @@ fn run(cfg: IpcConfig, rx: Receiver<Msg>, tx: Sender<Msg>, incoming: Sender<Inco
         let stream = match UnixStream::connect(&cfg.socket) {
             Ok(s) => s,
             Err(e) => {
-                tracing::debug!("notify: no compositor at {} ({e}); retrying in {backoff:?}", cfg.socket.display());
+                tracing::debug!(
+                    "notify: no compositor at {} ({e}); retrying in {backoff:?}",
+                    cfg.socket.display()
+                );
                 if idle(&rx, backoff, &mut wanted) {
                     return;
                 }
@@ -172,7 +191,11 @@ impl Conn {
         let id = self.next_id;
         self.next_id += 1;
         let args = serde_json::to_value(state).unwrap_or_default();
-        self.send(&ClientMessage::Cmd { id, cmd: commands::NOTIFICATIONS_SET.into(), args })?;
+        self.send(&ClientMessage::Cmd {
+            id,
+            cmd: commands::NOTIFICATIONS_SET.into(),
+            args,
+        })?;
         self.sent = Some(state);
         Ok(())
     }
@@ -195,18 +218,32 @@ fn session(
             return Ended::Lost;
         }
     };
-    let reader = std::thread::Builder::new().name("veil-notify-ipc-rx".into()).spawn({
-        let tx = tx.clone();
-        move || read_frames(reader_stream, generation, tx)
-    });
-    let Ok(reader) = reader else { return Ended::Lost };
+    let reader = std::thread::Builder::new()
+        .name("veil-notify-ipc-rx".into())
+        .spawn({
+            let tx = tx.clone();
+            move || read_frames(reader_stream, generation, tx)
+        });
+    let Ok(reader) = reader else {
+        return Ended::Lost;
+    };
 
-    let mut conn = Conn { w: stream, next_id: 1, sent: None };
+    let mut conn = Conn {
+        w: stream,
+        next_id: 1,
+        sent: None,
+    };
     let greeted = conn
-        .send(&ClientMessage::Hello { version: PROTOCOL_VERSION, name: COMPONENT_NAME.into() })
+        .send(&ClientMessage::Hello {
+            version: PROTOCOL_VERSION,
+            name: COMPONENT_NAME.into(),
+        })
         .and_then(|()| {
             conn.send(&ClientMessage::Subscribe {
-                topics: [topics::NOTIFY_CONTROL, topics::PALETTE, topics::CONFIG].iter().map(std::string::ToString::to_string).collect(),
+                topics: [topics::NOTIFY_CONTROL, topics::PALETTE, topics::CONFIG]
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             })
         })
         .and_then(|()| wanted.map_or(Ok(()), |s| conn.publish(s)));
@@ -224,7 +261,9 @@ fn session(
                         break Ended::Lost;
                     }
                 }
-                Ok(Msg::Frame(g, frame)) if g == generation => handle_frame(frame, incoming, cfg.waker.as_deref()),
+                Ok(Msg::Frame(g, frame)) if g == generation => {
+                    handle_frame(frame, incoming, cfg.waker.as_deref());
+                }
                 Ok(Msg::Closed(g)) if g == generation => break Ended::Lost,
                 Ok(Msg::Frame(..) | Msg::Closed(_)) => {} // from a previous connection
                 Ok(Msg::Shutdown) | Err(RecvTimeoutError::Disconnected) => break Ended::Shutdown,
@@ -277,7 +316,9 @@ fn read_frames(mut stream: UnixStream, generation: u64, tx: Sender<Msg>) {
 
 fn handle_frame(frame: ServerMessage, incoming: &Sender<Incoming>, waker: Option<&Waker>) {
     match frame {
-        ServerMessage::Hello { palette, config, .. } => emit(incoming, waker, Incoming::Connected { palette, config }),
+        ServerMessage::Hello {
+            palette, config, ..
+        } => emit(incoming, waker, Incoming::Connected { palette, config }),
         ServerMessage::Event { topic, data } => match topic.as_str() {
             topics::NOTIFY_CONTROL => match serde_json::from_value::<Control>(data) {
                 Ok(control) => emit(incoming, waker, Incoming::Control(control)),
@@ -287,8 +328,13 @@ fn handle_frame(frame: ServerMessage, incoming: &Sender<Incoming>, waker: Option
             topics::CONFIG => emit(incoming, waker, Incoming::Config(data)),
             _ => {}
         },
-        ServerMessage::Reply { ok: false, error, .. } => {
-            tracing::warn!("notify: the compositor refused a command: {}", error.unwrap_or_default());
+        ServerMessage::Reply {
+            ok: false, error, ..
+        } => {
+            tracing::warn!(
+                "notify: the compositor refused a command: {}",
+                error.unwrap_or_default()
+            );
         }
         ServerMessage::Reply { .. } | ServerMessage::Pong => {}
     }
@@ -302,7 +348,9 @@ fn emit(incoming: &Sender<Incoming>, waker: Option<&Waker>, ev: Incoming) {
             }
         }
         Err(TrySendError::Disconnected(_)) => {}
-        Err(TrySendError::Full(_)) => tracing::warn!("notify: IPC event queue full, dropping an event"),
+        Err(TrySendError::Full(_)) => {
+            tracing::warn!("notify: IPC event queue full, dropping an event");
+        }
     }
 }
 
@@ -343,8 +391,13 @@ mod tests {
                 match self.listener.accept() {
                     Ok((stream, _)) => {
                         stream.set_nonblocking(false).unwrap();
-                        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-                        return Peer { stream, frames: FrameBuffer::new() };
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(2)))
+                            .unwrap();
+                        return Peer {
+                            stream,
+                            frames: FrameBuffer::new(),
+                        };
                     }
                     Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(5)),
                     Err(e) => panic!("the client never connected: {e}"),
@@ -384,7 +437,9 @@ mod tests {
         }
 
         fn send(&mut self, msg: &ServerMessage) {
-            self.stream.write_all(&veil_ipc::encode(msg).unwrap()).unwrap();
+            self.stream
+                .write_all(&veil_ipc::encode(msg).unwrap())
+                .unwrap();
         }
     }
 
@@ -397,7 +452,9 @@ mod tests {
     }
 
     fn recv(ipc: &Ipc) -> Incoming {
-        ipc.incoming.recv_timeout(Duration::from_secs(2)).expect("no event within 2 s")
+        ipc.incoming
+            .recv_timeout(Duration::from_secs(2))
+            .expect("no event within 2 s")
     }
 
     fn set_args(count: u32, dnd: bool) -> Value {
@@ -408,13 +465,25 @@ mod tests {
     fn says_hello_subscribes_and_publishes_only_changes() {
         let (_dir, server, ipc) = setup();
         let mut peer = server.accept();
-        assert_eq!(peer.next(), Some(ClientMessage::Hello { version: PROTOCOL_VERSION, name: "notify".into() }));
+        assert_eq!(
+            peer.next(),
+            Some(ClientMessage::Hello {
+                version: PROTOCOL_VERSION,
+                name: "notify".into()
+            })
+        );
         match peer.next() {
             Some(ClientMessage::Subscribe { topics }) => {
                 for want in ["notify.control", "palette", "config"] {
-                    assert!(topics.iter().any(|t| t == want), "missing {want} in {topics:?}");
+                    assert!(
+                        topics.iter().any(|t| t == want),
+                        "missing {want} in {topics:?}"
+                    );
                 }
-                assert!(!topics.iter().any(|t| t == "notifications"), "notify publishes that topic, it does not read it");
+                assert!(
+                    !topics.iter().any(|t| t == "notifications"),
+                    "notify publishes that topic, it does not read it"
+                );
             }
             other => panic!("expected a subscribe, got {other:?}"),
         }
@@ -422,8 +491,15 @@ mod tests {
         ipc.publish(state(2, false));
         ipc.publish(state(2, false)); // unchanged: must not go out
         ipc.publish(state(0, true));
-        assert_eq!(peer.next_cmd(), Some(("notifications.set".into(), set_args(2, false))));
-        assert_eq!(peer.next_cmd(), Some(("notifications.set".into(), set_args(0, true))), "the duplicate was skipped");
+        assert_eq!(
+            peer.next_cmd(),
+            Some(("notifications.set".into(), set_args(2, false)))
+        );
+        assert_eq!(
+            peer.next_cmd(),
+            Some(("notifications.set".into(), set_args(0, true))),
+            "the duplicate was skipped"
+        );
     }
 
     #[test]
@@ -442,7 +518,9 @@ mod tests {
         };
         let (mut pings, mut cmds) = (0, 0);
         let end = Instant::now() + Duration::from_millis(600);
-        peer.stream.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        peer.stream
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
         while Instant::now() < end {
             match peer.next() {
                 Some(ClientMessage::Ping) => pings += 1,
@@ -452,26 +530,68 @@ mod tests {
         }
         spammer.join().unwrap();
         assert!(cmds >= 30, "updates kept flowing ({cmds})");
-        assert!(pings >= 3, "the heartbeat was starved by traffic ({pings} pings)");
+        assert!(
+            pings >= 3,
+            "the heartbeat was starved by traffic ({pings} pings)"
+        );
     }
 
     #[test]
     fn delivers_control_palette_and_config_and_ignores_the_rest() {
         let (_dir, server, ipc) = setup();
         let mut peer = server.accept();
-        peer.send(&ServerMessage::Hello { version: 1, palette: serde_json::json!({"a": 1}), config: serde_json::json!({"b": 2}) });
-        let event = |topic: &str, data: Value| ServerMessage::Event { topic: topic.into(), data };
-        peer.send(&event("notify.control", serde_json::json!({"dnd": "toggle"})));
-        peer.send(&event("notify.control", serde_json::json!({"dnd": "banana"}))); // malformed: dropped
+        peer.send(&ServerMessage::Hello {
+            version: 1,
+            palette: serde_json::json!({"a": 1}),
+            config: serde_json::json!({"b": 2}),
+        });
+        let event = |topic: &str, data: Value| ServerMessage::Event {
+            topic: topic.into(),
+            data,
+        };
+        peer.send(&event(
+            "notify.control",
+            serde_json::json!({"dnd": "toggle"}),
+        ));
+        peer.send(&event(
+            "notify.control",
+            serde_json::json!({"dnd": "banana"}),
+        )); // malformed: dropped
         peer.send(&event("workspaces", serde_json::json!({}))); // not ours
-        peer.send(&event("notify.control", serde_json::json!({"panel": "open"})));
+        peer.send(&event(
+            "notify.control",
+            serde_json::json!({"panel": "open"}),
+        ));
         peer.send(&event("palette", serde_json::json!({"c": 3})));
         peer.send(&event("config", serde_json::json!({"d": 4})));
-        peer.send(&ServerMessage::Reply { id: 1, ok: false, error: Some("nope".into()), data: None }); // logged only
+        peer.send(&ServerMessage::Reply {
+            id: 1,
+            ok: false,
+            error: Some("nope".into()),
+            data: None,
+        }); // logged only
 
-        assert_eq!(recv(&ipc), Incoming::Connected { palette: serde_json::json!({"a": 1}), config: serde_json::json!({"b": 2}) });
-        assert_eq!(recv(&ipc), Incoming::Control(Control { dnd: Some(DndMode::Toggle), panel: None }));
-        assert!(matches!(recv(&ipc), Incoming::Control(Control { dnd: None, panel: Some(_) })));
+        assert_eq!(
+            recv(&ipc),
+            Incoming::Connected {
+                palette: serde_json::json!({"a": 1}),
+                config: serde_json::json!({"b": 2})
+            }
+        );
+        assert_eq!(
+            recv(&ipc),
+            Incoming::Control(Control {
+                dnd: Some(DndMode::Toggle),
+                panel: None
+            })
+        );
+        assert!(matches!(
+            recv(&ipc),
+            Incoming::Control(Control {
+                dnd: None,
+                panel: Some(_)
+            })
+        ));
         assert_eq!(recv(&ipc), Incoming::Palette(serde_json::json!({"c": 3})));
         assert_eq!(recv(&ipc), Incoming::Config(serde_json::json!({"d": 4})));
     }
@@ -482,9 +602,17 @@ mod tests {
         let mut peer = server.accept();
         ipc.publish(state(1, false));
         assert!(peer.next_cmd().is_some());
-        peer.send(&ServerMessage::Reply { id: 1, ok: false, error: Some("nope".into()), data: None });
+        peer.send(&ServerMessage::Reply {
+            id: 1,
+            ok: false,
+            error: Some("nope".into()),
+            data: None,
+        });
         ipc.publish(state(2, false));
-        assert_eq!(peer.next_cmd(), Some(("notifications.set".into(), set_args(2, false))));
+        assert_eq!(
+            peer.next_cmd(),
+            Some(("notifications.set".into(), set_args(2, false)))
+        );
     }
 
     #[test]
@@ -492,7 +620,10 @@ mod tests {
         let (_dir, server, ipc) = setup();
         let mut first = server.accept();
         ipc.publish(state(5, false));
-        assert_eq!(first.next_cmd(), Some(("notifications.set".into(), set_args(5, false))));
+        assert_eq!(
+            first.next_cmd(),
+            Some(("notifications.set".into(), set_args(5, false)))
+        );
         drop(first); // the compositor goes away
 
         let mut seen_disconnect = false;
@@ -506,8 +637,15 @@ mod tests {
 
         let mut second = server.accept();
         assert!(matches!(second.next(), Some(ClientMessage::Hello { .. })));
-        assert!(matches!(second.next(), Some(ClientMessage::Subscribe { .. })));
-        assert_eq!(second.next_cmd(), Some(("notifications.set".into(), set_args(5, false))), "the new compositor learns the bell state");
+        assert!(matches!(
+            second.next(),
+            Some(ClientMessage::Subscribe { .. })
+        ));
+        assert_eq!(
+            second.next_cmd(),
+            Some(("notifications.set".into(), set_args(5, false))),
+            "the new compositor learns the bell state"
+        );
     }
 
     #[test]
@@ -520,7 +658,11 @@ mod tests {
         std::thread::sleep(Duration::from_millis(250));
         let server = FakeServer::bind(&path);
         let mut peer = server.accept();
-        assert_eq!(peer.next_cmd(), Some(("notifications.set".into(), set_args(4, true))), "only the latest, once");
+        assert_eq!(
+            peer.next_cmd(),
+            Some(("notifications.set".into(), set_args(4, true))),
+            "only the latest, once"
+        );
     }
 
     #[test]
@@ -531,6 +673,10 @@ mod tests {
         let (_d, server, ipc) = setup();
         let _peer = server.accept();
         drop(ipc);
-        assert!(t.elapsed() < Duration::from_secs(1), "took {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "took {:?}",
+            t.elapsed()
+        );
     }
 }

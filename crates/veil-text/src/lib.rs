@@ -79,7 +79,12 @@ impl FontConfig {
     /// Inverse of [`to_json`](Self::to_json). Missing or mistyped fields keep
     /// their defaults.
     pub fn from_json(v: &serde_json::Value) -> Self {
-        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).filter(|x| !x.is_empty()).map(String::from);
+        let s = |k: &str| {
+            v.get(k)
+                .and_then(|x| x.as_str())
+                .filter(|x| !x.is_empty())
+                .map(String::from)
+        };
         Self {
             family: s("family"),
             mono: s("mono"),
@@ -87,9 +92,16 @@ impl FontConfig {
             fallback: v
                 .get("fallback")
                 .and_then(|x| x.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default(),
-            size: v.get("size").and_then(serde_json::Value::as_f64).map_or(0.0, |x| x as f32),
+            size: v
+                .get("size")
+                .and_then(serde_json::Value::as_f64)
+                .map_or(0.0, |x| x as f32),
             bold: v.get("weight").and_then(|x| x.as_str()) == Some("bold"),
         }
     }
@@ -164,7 +176,12 @@ const UI_PATHS: &[&str] = &[
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ];
-const MONO_PREFS: &[&str] = &["JetBrains Mono", "Inconsolata", "DejaVu Sans Mono", "Liberation Mono"];
+const MONO_PREFS: &[&str] = &[
+    "JetBrains Mono",
+    "Inconsolata",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+];
 const MONO_PATHS: &[&str] = &[
     "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
     "/usr/share/fonts/TTF/JetBrainsMonoNLNerdFont-Regular.ttf",
@@ -277,7 +294,9 @@ impl TextSystem {
     /// Install a finished background font scan. Returns true if that changed
     /// which fonts are in use (the caller should then redraw).
     pub fn poll(&mut self) -> bool {
-        let Some(rx) = &self.pending else { return false };
+        let Some(rx) = &self.pending else {
+            return false;
+        };
         match rx.try_recv() {
             Ok(index) => {
                 self.pending = None;
@@ -302,7 +321,10 @@ impl TextSystem {
             .cfg
             .fallback
             .iter()
-            .map(|n| FallbackSlot { name: n.clone(), font: None })
+            .map(|n| FallbackSlot {
+                name: n.clone(),
+                font: None,
+            })
             .collect();
         if self.bitmap_only {
             self.ui.set(None);
@@ -337,7 +359,13 @@ impl TextSystem {
     }
 
     /// Pick the file for a role without reading it (see [`LazyFont`]).
-    fn resolve_role(&self, spec: Option<&str>, prefs: &[&str], paths: &[&str], bold: bool) -> Option<PathBuf> {
+    fn resolve_role(
+        &self,
+        spec: Option<&str>,
+        prefs: &[&str],
+        paths: &[&str],
+        bold: bool,
+    ) -> Option<PathBuf> {
         if let Some(spec) = spec {
             if let Some(found) = self.spec_path(spec, bold) {
                 return Some(found);
@@ -351,7 +379,11 @@ impl TextSystem {
                 }
             }
         }
-        paths.iter().map(Path::new).find(|p| p.is_file()).map(Path::to_path_buf)
+        paths
+            .iter()
+            .map(Path::new)
+            .find(|p| p.is_file())
+            .map(Path::to_path_buf)
     }
 
     /// A user-supplied font: absolute path, installed family, or (only if it
@@ -361,7 +393,12 @@ impl TextSystem {
         if p.is_absolute() {
             return p.is_file().then(|| p.to_path_buf());
         }
-        if let Some(e) = self.index.as_ref().and_then(|i| i.find(spec, bold)).filter(|e| e.path.is_file()) {
+        if let Some(e) = self
+            .index
+            .as_ref()
+            .and_then(|i| i.find(spec, bold))
+            .filter(|e| e.path.is_file())
+        {
             return Some(e.path.clone());
         }
         fc_match(spec).filter(|p| p.is_file())
@@ -387,7 +424,8 @@ impl TextSystem {
     /// glyph, then the configured fallbacks, then the icon font, then
     /// whatever else is loaded. `None` means "use the bitmap font".
     fn select_font(&mut self, ch: char, role: Role) -> Option<Arc<Font>> {
-        let is_icon = matches!(ch as u32, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD);
+        let is_icon =
+            matches!(ch as u32, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD);
         if is_icon {
             if let Some(f) = self.icons.get().filter(|f| has_glyph(f, ch)) {
                 return Some(f);
@@ -587,7 +625,9 @@ impl TextSystem {
                         continue;
                     }
                     let i = (py as usize * buf_w as usize + px as usize) * 4;
-                    let Some(dst) = buf.get_mut(i..i + 4) else { continue };
+                    let Some(dst) = buf.get_mut(i..i + 4) else {
+                        continue;
+                    };
                     over_straight(dst, color, cov * color[3] as u32 / 255);
                 }
             }
@@ -620,7 +660,15 @@ fn bitmap_glyph(ch: char, size: f32) -> CachedGlyph {
             }
         }
     }
-    CachedGlyph { width: w, height: h, left: 0, top: 0, advance: 6.0 * s as f32, bitmap, fixed: true }
+    CachedGlyph {
+        width: w,
+        height: h,
+        left: 0,
+        top: 0,
+        advance: 6.0 * s as f32,
+        bitmap,
+        fixed: true,
+    }
 }
 
 fn load_file(p: &Path) -> Option<(Arc<Font>, PathBuf)> {
@@ -725,7 +773,12 @@ mod tests {
     }
 
     fn entry(path: &Path, family: &str) -> Entry {
-        Entry { path: path.to_path_buf(), mtime: 1, family: family.into(), style: "regular".into() }
+        Entry {
+            path: path.to_path_buf(),
+            mtime: 1,
+            family: family.into(),
+            style: "regular".into(),
+        }
     }
 
     #[test]
@@ -735,7 +788,12 @@ mod tests {
         assert!(w > 0.0);
         assert!(h > 0.0);
 
-        let ell = ts.ellipsize("Long window title that exceeds bounds", Role::UI, 14.0, 50.0);
+        let ell = ts.ellipsize(
+            "Long window title that exceeds bounds",
+            Role::UI,
+            14.0,
+            50.0,
+        );
         assert!(ell.ends_with('…'));
     }
 
@@ -745,9 +803,20 @@ mod tests {
         let mut pixmap = Pixmap::new(200, 40).unwrap();
         pixmap.fill(Color::BLACK);
 
-        let advance = ts.draw(&mut pixmap, "Veil", 10.0, 10.0, Role::UI, 14.0, Color::WHITE);
+        let advance = ts.draw(
+            &mut pixmap,
+            "Veil",
+            10.0,
+            10.0,
+            Role::UI,
+            14.0,
+            Color::WHITE,
+        );
         assert!(advance > 0.0);
-        let drawn = pixmap.pixels().iter().any(|p| p.red() > 0 || p.green() > 0 || p.blue() > 0);
+        let drawn = pixmap
+            .pixels()
+            .iter()
+            .any(|p| p.red() > 0 || p.green() > 0 || p.blue() > 0);
         assert!(drawn);
     }
 
@@ -759,16 +828,49 @@ mod tests {
         for px in buf.as_chunks_mut::<4>().0 {
             px.copy_from_slice(&[0, 0, 0, 255]);
         }
-        let adv = ts.draw_rgba(&mut buf, w, h, "Hi", 4.0, 4.0, Role::UI, 14.0, [255, 255, 255, 255]);
+        let adv = ts.draw_rgba(
+            &mut buf,
+            w,
+            h,
+            "Hi",
+            4.0,
+            4.0,
+            Role::UI,
+            14.0,
+            [255, 255, 255, 255],
+        );
         assert!(adv > 0.0);
         let lit = buf.as_chunks::<4>().0.iter().filter(|p| p[0] > 200).count();
         assert!(lit > 10, "text should light some pixels, got {lit}");
-        assert!(buf.as_chunks::<4>().0.iter().all(|p| p[3] == 255), "an opaque target stays opaque");
+        assert!(
+            buf.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+            "an opaque target stays opaque"
+        );
 
         // Off every edge: must clip, not panic or write out of bounds.
         let before = buf.clone();
-        ts.draw_rgba(&mut buf, w, h, "clip me", -200.0, -50.0, Role::UI, 14.0, [255, 0, 0, 255]);
-        ts.draw_rgba(&mut buf, w, h, "clip me", 5000.0, 5000.0, Role::UI, 14.0, [255, 0, 0, 255]);
+        ts.draw_rgba(
+            &mut buf,
+            w,
+            h,
+            "clip me",
+            -200.0,
+            -50.0,
+            Role::UI,
+            14.0,
+            [255, 0, 0, 255],
+        );
+        ts.draw_rgba(
+            &mut buf,
+            w,
+            h,
+            "clip me",
+            5000.0,
+            5000.0,
+            Role::UI,
+            14.0,
+            [255, 0, 0, 255],
+        );
         assert_eq!(buf, before);
     }
 
@@ -776,10 +878,30 @@ mod tests {
     fn half_transparent_text_mixes_with_the_background() {
         let mut ts = TextSystem::bitmap_only();
         let (w, h) = (40u32, 20u32);
-        let mut buf: Vec<u8> = std::iter::repeat_n([0u8, 0, 100, 255], (w * h) as usize).flatten().collect();
-        ts.draw_rgba(&mut buf, w, h, "I", 2.0, 2.0, Role::UI, 14.0, [200, 0, 0, 128]);
-        let mixed = buf.as_chunks::<4>().0.iter().find(|p| p[0] > 50 && p[0] < 150).expect("a blended pixel");
-        assert!(mixed[2] > 20 && mixed[2] < 100, "blue background partly shows through: {mixed:?}");
+        let mut buf: Vec<u8> = std::iter::repeat_n([0u8, 0, 100, 255], (w * h) as usize)
+            .flatten()
+            .collect();
+        ts.draw_rgba(
+            &mut buf,
+            w,
+            h,
+            "I",
+            2.0,
+            2.0,
+            Role::UI,
+            14.0,
+            [200, 0, 0, 128],
+        );
+        let mixed = buf
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .find(|p| p[0] > 50 && p[0] < 150)
+            .expect("a blended pixel");
+        assert!(
+            mixed[2] > 20 && mixed[2] < 100,
+            "blue background partly shows through: {mixed:?}"
+        );
     }
 
     #[test]
@@ -789,7 +911,10 @@ mod tests {
             return;
         };
         let idx = FontIndex::from_entries(vec![entry(&font, "Test Family")]);
-        let cfg = FontConfig { family: Some("test family".into()), ..Default::default() };
+        let cfg = FontConfig {
+            family: Some("test family".into()),
+            ..Default::default()
+        };
         let ts = TextSystem::with_index(&cfg, Some(idx));
         assert_eq!(ts.resolved_paths()[0].as_deref(), Some(font.as_path()));
     }
@@ -800,14 +925,20 @@ mod tests {
             eprintln!("skip: no system font installed");
             return;
         };
-        let cfg = FontConfig { family: Some(font.to_string_lossy().into()), ..Default::default() };
+        let cfg = FontConfig {
+            family: Some(font.to_string_lossy().into()),
+            ..Default::default()
+        };
         let ts = TextSystem::with_index(&cfg, Some(FontIndex::default()));
         assert_eq!(ts.resolved_paths()[0].as_deref(), Some(font.as_path()));
     }
 
     #[test]
     fn an_unknown_family_falls_back_instead_of_failing() {
-        let cfg = FontConfig { family: Some("No Such Family Anywhere 12345".into()), ..Default::default() };
+        let cfg = FontConfig {
+            family: Some("No Such Family Anywhere 12345".into()),
+            ..Default::default()
+        };
         let mut ts = TextSystem::with_index(&cfg, Some(FontIndex::default()));
         // Whatever it resolved to (a default font or the bitmap font), text works.
         let (w, _) = ts.measure("still renders", Role::UI, 14.0);
@@ -829,9 +960,15 @@ mod tests {
         assert!(!ts.reload(&same), "an unchanged config is a no-op");
         assert!(!ts.glyphs.is_empty(), "and keeps the warm cache");
 
-        let next = FontConfig { family: Some(font.to_string_lossy().into()), ..Default::default() };
+        let next = FontConfig {
+            family: Some(font.to_string_lossy().into()),
+            ..Default::default()
+        };
         assert!(ts.reload(&next));
-        assert!(ts.glyphs.is_empty(), "stale glyphs from the old font must go");
+        assert!(
+            ts.glyphs.is_empty(),
+            "stale glyphs from the old font must go"
+        );
         assert_eq!(ts.resolved_paths()[0].as_deref(), Some(font.as_path()));
     }
 
@@ -842,11 +979,28 @@ mod tests {
             return;
         };
         let spec = Some(font.to_string_lossy().to_string());
-        let mut small = TextSystem::with_index(&FontConfig { family: spec.clone(), size: 14.0, ..Default::default() }, None);
-        let mut big = TextSystem::with_index(&FontConfig { family: spec, size: 28.0, ..Default::default() }, None);
+        let mut small = TextSystem::with_index(
+            &FontConfig {
+                family: spec.clone(),
+                size: 14.0,
+                ..Default::default()
+            },
+            None,
+        );
+        let mut big = TextSystem::with_index(
+            &FontConfig {
+                family: spec,
+                size: 28.0,
+                ..Default::default()
+            },
+            None,
+        );
         let (ws, _) = small.measure("Veil Desktop", Role::UI, 14.0);
         let (wb, _) = big.measure("Veil Desktop", Role::UI, 14.0);
-        assert!((wb / ws - 2.0).abs() < 0.1, "28px base should be about twice 14px: {ws} vs {wb}");
+        assert!(
+            (wb / ws - 2.0).abs() < 0.1,
+            "28px base should be about twice 14px: {ws} vs {wb}"
+        );
     }
 
     #[test]
@@ -855,23 +1009,40 @@ mod tests {
             eprintln!("skip: no system font installed");
             return;
         };
-        let cfg = FontConfig { family: Some(font.to_string_lossy().into()), ..Default::default() };
+        let cfg = FontConfig {
+            family: Some(font.to_string_lossy().into()),
+            ..Default::default()
+        };
         let mut ts = TextSystem::with_index(&cfg, None);
         let (w, _) = ts.measure("\u{10FFFE}", Role::UI, 14.0);
         assert!(w >= 0.0);
         let mut pm = Pixmap::new(40, 30).unwrap();
-        ts.draw(&mut pm, "\u{10FFFE}", 2.0, 2.0, Role::UI, 14.0, Color::WHITE);
+        ts.draw(
+            &mut pm,
+            "\u{10FFFE}",
+            2.0,
+            2.0,
+            Role::UI,
+            14.0,
+            Color::WHITE,
+        );
     }
 
     #[test]
     fn a_finished_background_scan_is_picked_up_by_poll() {
-        let cfg = FontConfig { family: Some("Late Arrival".into()), ..Default::default() };
+        let cfg = FontConfig {
+            family: Some("Late Arrival".into()),
+            ..Default::default()
+        };
         let mut ts = TextSystem::with_index(&cfg, None);
         let before = ts.resolved_paths().clone();
 
         // The new index must point at a font *different* from whatever the
         // default fallback already picked, or there is nothing to observe.
-        let Some(font) = all_fonts().into_iter().find(|p| Some(p) != before[0].as_ref()) else {
+        let Some(font) = all_fonts()
+            .into_iter()
+            .find(|p| Some(p) != before[0].as_ref())
+        else {
             eprintln!("skip: need two different system fonts");
             return;
         };
@@ -880,7 +1051,8 @@ mod tests {
         ts.pending = Some(rx);
         assert!(!ts.poll(), "nothing has arrived yet");
 
-        tx.send(FontIndex::from_entries(vec![entry(&font, "Late Arrival")])).unwrap();
+        tx.send(FontIndex::from_entries(vec![entry(&font, "Late Arrival")]))
+            .unwrap();
         assert!(ts.poll(), "the new index changes which font is used");
         assert_eq!(ts.resolved_paths()[0].as_deref(), Some(font.as_path()));
         assert_ne!(*ts.resolved_paths(), before);
@@ -895,14 +1067,22 @@ mod tests {
             return;
         }
         let name = |i: usize| Some(fonts[i].display().to_string());
-        let cfg = FontConfig { family: name(0), mono: name(1), icons: name(1), ..Default::default() };
+        let cfg = FontConfig {
+            family: name(0),
+            mono: name(1),
+            icons: name(1),
+            ..Default::default()
+        };
         let mut ts = TextSystem::with_index(&cfg, None);
         // Resolved by path, nothing parsed yet.
         assert_eq!(ts.resolved_paths()[1].as_deref(), Some(fonts[1].as_path()));
         assert!(ts.ui.font.is_none() && ts.mono.font.is_none() && ts.icons.font.is_none());
         ts.measure("Volume 50%", Role::UI, 13.0);
         assert!(ts.ui.font.is_some());
-        assert!(ts.mono.font.is_none() && ts.icons.font.is_none(), "UI text must not parse the mono or icon font");
+        assert!(
+            ts.mono.font.is_none() && ts.icons.font.is_none(),
+            "UI text must not parse the mono or icon font"
+        );
         ts.measure("1:23", Role::Mono, 13.0);
         assert!(ts.mono.font.is_some() && ts.icons.font.is_none());
     }
@@ -918,7 +1098,13 @@ mod tests {
             bold: true,
         };
         assert_eq!(FontConfig::from_json(&cfg.to_json()), cfg);
-        assert_eq!(FontConfig::from_json(&serde_json::json!({})), FontConfig::default());
-        assert_eq!(FontConfig::from_json(&serde_json::json!("junk")), FontConfig::default());
+        assert_eq!(
+            FontConfig::from_json(&serde_json::json!({})),
+            FontConfig::default()
+        );
+        assert_eq!(
+            FontConfig::from_json(&serde_json::json!("junk")),
+            FontConfig::default()
+        );
     }
 }

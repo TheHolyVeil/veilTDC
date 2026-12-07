@@ -44,11 +44,25 @@ impl Widget for ControlCenterWidget {
         h: f32,
     ) -> f32 {
         // nf-md-cog
-        button(pixmap, text, theme, m, x, y, h, "\u{f0493}", theme.text, true)
+        button(
+            pixmap,
+            text,
+            theme,
+            m,
+            x,
+            y,
+            h,
+            "\u{f0493}",
+            theme.text,
+            true,
+        )
     }
 
     fn on_click(&mut self, _x: f32) -> Option<Action> {
-        Some(Action::Ipc { cmd: "component.toggle".into(), args: serde_json::json!({ "name": "settings" }) })
+        Some(Action::Ipc {
+            cmd: "component.toggle".into(),
+            args: serde_json::json!({ "name": "settings" }),
+        })
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
@@ -65,7 +79,10 @@ mod tests {
         let mut w = ControlCenterWidget::new();
         assert_eq!(
             w.on_click(0.0),
-            Some(Action::Ipc { cmd: "component.toggle".into(), args: serde_json::json!({ "name": "settings" }) })
+            Some(Action::Ipc {
+                cmd: "component.toggle".into(),
+                args: serde_json::json!({ "name": "settings" })
+            })
         );
     }
 }

@@ -25,7 +25,12 @@ pub(super) fn tiling_area(state: &State, idx: usize) -> Rect {
     } else {
         (zone_h, zone_y)
     };
-    Rect { x: zone_x, y: tile_y, w: zone_w, h: tile_h }
+    Rect {
+        x: zone_x,
+        y: tile_y,
+        w: zone_w,
+        h: tile_h,
+    }
 }
 
 /// The size a window wants to be: its window geometry when it set one, else
@@ -35,7 +40,10 @@ pub(super) fn natural_size(state: &State, tl: &Window) -> Option<(u32, u32)> {
         WindowSurface::Xdg(t) => {
             let wl = t.wl_surface();
             let geo = with_states(wl, |s| {
-                s.cached_state.get::<SurfaceCachedState>().current().geometry
+                s.cached_state
+                    .get::<SurfaceCachedState>()
+                    .current()
+                    .geometry
             });
             if let Some(g) = geo.filter(|g| g.size.w > 0 && g.size.h > 0) {
                 return Some((g.size.w as u32, g.size.h as u32));
@@ -66,7 +74,9 @@ pub(super) fn place_new_floaters(state: &mut State, idx: usize, ws: u8, area: Re
         if !tl.floating || tl.float_rect.is_some() {
             continue;
         }
-        let Some(size) = natural_size(state, tl) else { continue };
+        let Some(size) = natural_size(state, tl) else {
+            continue;
+        };
         let parent = match &tl.surface {
             WindowSurface::Xdg(t) => t.parent(),
             WindowSurface::X11(_) => None,
@@ -78,7 +88,10 @@ pub(super) fn place_new_floaters(state: &mut State, idx: usize, ws: u8, area: Re
             state.monitors[idx].layout_rects.get(ppos).copied()
         });
         let r = crate::float::place(size, over, area);
-        tracing::info!("floating window placed at {r:?} (size {size:?}, over parent: {})", over.is_some());
+        tracing::info!(
+            "floating window placed at {r:?} (size {size:?}, over parent: {})",
+            over.is_some()
+        );
         placed.push((ti, r));
     }
     for (ti, r) in placed {
@@ -165,7 +178,11 @@ pub(super) fn relayout_monitor(state: &mut State, idx: usize) {
     let floating: Vec<bool> = alive.iter().map(|t| t.floating).collect();
     let tiled: Vec<usize> = (0..n).filter(|&i| !floating[i]).collect();
     let tiled_focus = tiled.iter().position(|&i| i == focused).unwrap_or_else(|| {
-        tiled.iter().take_while(|&&i| i < focused).count().min(tiled.len().saturating_sub(1))
+        tiled
+            .iter()
+            .take_while(|&&i| i < focused)
+            .count()
+            .min(tiled.len().saturating_sub(1))
     });
     state.monitors[idx].layout.focused = tiled_focus;
     state.monitors[idx].layout.sync_view(tiled.len(), lw);
@@ -182,7 +199,12 @@ pub(super) fn relayout_monitor(state: &mut State, idx: usize) {
                 crate::float::place(sz, None, area)
             })
         } else {
-            let mut r = next_tiled.next().unwrap_or(Rect { x: 0, y: 0, w: 1, h: 1 });
+            let mut r = next_tiled.next().unwrap_or(Rect {
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+            });
             r.x += zone_x + half;
             r.y += tile_y + half;
             r.inset(half)
@@ -243,7 +265,15 @@ pub(super) fn relayout_monitor(state: &mut State, idx: usize) {
 /// windows don't tint). Each strip is clipped to `clip`, so a border outside
 /// the frame's damage is left exactly as the previous frame drew it.
 #[cfg(test)]
-pub(super) fn draw_border(back: &mut [u8], w: u32, h: u32, r: Rect, t: u32, c: [u8; 4], clip: Rect) {
+pub(super) fn draw_border(
+    back: &mut [u8],
+    w: u32,
+    h: u32,
+    r: Rect,
+    t: u32,
+    c: [u8; 4],
+    clip: Rect,
+) {
     draw_border_alpha(back, w, h, r, t, c, clip, 1.0);
 }
 
@@ -289,10 +319,30 @@ pub(super) fn draw_border_alpha(
     }
     let clip = clip.clamp_to(w, h);
     let strips = [
-        Rect { x: r.x - ti, y: r.y - ti, w: r.w + 2 * t, h: t },
-        Rect { x: r.x - ti, y: r.y + r.h as i32, w: r.w + 2 * t, h: t },
-        Rect { x: r.x - ti, y: r.y, w: t, h: r.h },
-        Rect { x: r.x + r.w as i32, y: r.y, w: t, h: r.h },
+        Rect {
+            x: r.x - ti,
+            y: r.y - ti,
+            w: r.w + 2 * t,
+            h: t,
+        },
+        Rect {
+            x: r.x - ti,
+            y: r.y + r.h as i32,
+            w: r.w + 2 * t,
+            h: t,
+        },
+        Rect {
+            x: r.x - ti,
+            y: r.y,
+            w: t,
+            h: r.h,
+        },
+        Rect {
+            x: r.x + r.w as i32,
+            y: r.y,
+            w: t,
+            h: r.h,
+        },
     ];
     for s in strips {
         let s = s.intersect(&clip);
@@ -306,4 +356,3 @@ pub(super) fn draw_border_alpha(
         }
     }
 }
-

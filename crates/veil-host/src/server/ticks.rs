@@ -11,7 +11,11 @@ pub(super) fn set_wallpaper_config(state: &mut State, cfg: Option<veil_config::W
 /// configured this drops any layers so the solid background shows again.
 pub(super) fn request_wallpaper(state: &mut State) {
     if state.wallpaper.is_active() {
-        let sizes = state.monitors.iter().map(|m| (m.output_w, m.output_h)).collect();
+        let sizes = state
+            .monitors
+            .iter()
+            .map(|m| (m.output_w, m.output_h))
+            .collect();
         let bg = state.background;
         state.wallpaper.request(sizes, bg);
     } else {
@@ -230,4 +234,3 @@ pub(super) fn composite_interval_for(fps: u32, refresh_mhz: u32) -> Duration {
     };
     Duration::from_micros(1_000_000_000 / mhz * 9 / 10)
 }
-

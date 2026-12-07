@@ -81,7 +81,11 @@ pub(super) fn live_toplevel(state: &State, idx: usize, nth: usize) -> Option<usi
 /// first commit has been seen, so a window the user tiled by hand stays tiled.
 /// Returns whether the window started floating.
 pub(super) fn apply_float_rules(state: &mut State, wl: &WlSurface, first_commit: bool) -> bool {
-    let Some(tl) = state.toplevels.iter_mut().find(|t| t.wl_surface().as_ref() == Some(wl)) else {
+    let Some(tl) = state
+        .toplevels
+        .iter_mut()
+        .find(|t| t.wl_surface().as_ref() == Some(wl))
+    else {
         return false;
     };
     if tl.float_checked || tl.floating {
@@ -102,17 +106,31 @@ pub(super) fn apply_float_rules(state: &mut State, wl: &WlSurface, first_commit:
                     .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
                     .map(|d| {
                         let d = d.lock().unwrap();
-                        (d.app_id.clone().unwrap_or_default(), d.title.clone().unwrap_or_default())
+                        (
+                            d.app_id.clone().unwrap_or_default(),
+                            d.title.clone().unwrap_or_default(),
+                        )
                     })
                     .unwrap_or_default()
             });
-            (t.parent().is_some(), (min.w, min.h), (max.w, max.h), app_id, title)
+            (
+                t.parent().is_some(),
+                (min.w, min.h),
+                (max.w, max.h),
+                app_id,
+                title,
+            )
         }
-        WindowSurface::X11(x) => {
-            (x.is_transient_for().is_some(), (0, 0), (0, 0), x.class(), x.title())
-        }
+        WindowSurface::X11(x) => (
+            x.is_transient_for().is_some(),
+            (0, 0),
+            (0, 0),
+            x.class(),
+            x.title(),
+        ),
     };
-    let by_rule = crate::float::float_by_rule(&state.float_rules, state.float_defaults, &app_id, &title);
+    let by_rule =
+        crate::float::float_by_rule(&state.float_rules, state.float_defaults, &app_id, &title);
     if first_commit {
         tl.float_checked = true;
     }
@@ -159,14 +177,25 @@ pub(super) fn begin_window_drag(state: &mut State, idx: usize, button: u32) -> b
         return false;
     }
     let (px, py) = state.monitors[idx].pointer_pos;
-    let Some(t_idx) = toplevel_at(state, idx, px, py) else { return false };
-    let Some(ti) = live_toplevel(state, idx, t_idx) else { return false };
-    let Some(wl) = state.toplevels[ti].wl_surface() else { return false };
+    let Some(t_idx) = toplevel_at(state, idx, px, py) else {
+        return false;
+    };
+    let Some(ti) = live_toplevel(state, idx, t_idx) else {
+        return false;
+    };
+    let Some(wl) = state.toplevels[ti].wl_surface() else {
+        return false;
+    };
     if state.monitors[idx].fullscreen.as_ref() == Some(&wl) {
         return false;
     }
-    let Some(rect) = state.monitors[idx].layout_rects.get(t_idx).copied() else { return false };
-    let start = state.toplevels[ti].float_rect.filter(|_| state.toplevels[ti].floating).unwrap_or(rect);
+    let Some(rect) = state.monitors[idx].layout_rects.get(t_idx).copied() else {
+        return false;
+    };
+    let start = state.toplevels[ti]
+        .float_rect
+        .filter(|_| state.toplevels[ti].floating)
+        .unwrap_or(rect);
     state.drag = Some(WindowDrag {
         monitor: idx,
         surface: wl,
@@ -238,7 +267,9 @@ pub(super) fn drag_motion(state: &mut State) {
 /// that has floated before comes back where it was left.
 pub(super) fn toggle_floating(state: &mut State, idx: usize) {
     let focused = state.monitors[idx].layout.focused;
-    let Some(ti) = live_toplevel(state, idx, focused) else { return };
+    let Some(ti) = live_toplevel(state, idx, focused) else {
+        return;
+    };
     let area = tiling_area(state, idx);
     let was = state.monitors[idx].layout_rects.get(focused).copied();
     let tl = &mut state.toplevels[ti];
@@ -248,7 +279,11 @@ pub(super) fn toggle_floating(state: &mut State, idx: usize) {
     } else {
         tl.floating = true;
         if tl.float_rect.is_none() {
-            tl.float_rect = Some(crate::float::place(crate::float::default_size(area), was, area));
+            tl.float_rect = Some(crate::float::place(
+                crate::float::default_size(area),
+                was,
+                area,
+            ));
         }
         // Fake fullscreen belongs to the tiling; a floating window just floats.
         state.monitors[idx].layout.zoomed = false;
@@ -259,7 +294,9 @@ pub(super) fn toggle_floating(state: &mut State, idx: usize) {
 /// resize its split instead). Returns whether it did.
 pub(super) fn float_resize_focused(state: &mut State, idx: usize, by: i32) -> bool {
     let focused = state.monitors[idx].layout.focused;
-    let Some(ti) = live_toplevel(state, idx, focused) else { return false };
+    let Some(ti) = live_toplevel(state, idx, focused) else {
+        return false;
+    };
     let area = tiling_area(state, idx);
     let tl = &mut state.toplevels[ti];
     if !tl.floating {
@@ -270,4 +307,3 @@ pub(super) fn float_resize_focused(state: &mut State, idx: usize, by: i32) -> bo
     }
     true
 }
-

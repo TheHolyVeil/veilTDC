@@ -51,7 +51,10 @@ impl fmt::Display for WriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Invalid(m) => write!(f, "{m}"),
-            Self::Syntax(m) => write!(f, "config.toml has a syntax error, so it was left alone: {m}"),
+            Self::Syntax(m) => write!(
+                f,
+                "config.toml has a syntax error, so it was left alone: {m}"
+            ),
             Self::Shape(m) => write!(f, "{m}"),
             Self::Io(m) => write!(f, "{m}"),
         }
@@ -92,7 +95,10 @@ pub fn apply(edits: &[Edit]) -> Result<Report, WriteError> {
 /// [`apply`] against an explicit `target`, seeding from `seed` when `target`
 /// does not exist. Split out so tests can point it at a temp directory.
 pub fn apply_at(target: &Path, seed: Option<&Path>, edits: &[Edit]) -> Result<Report, WriteError> {
-    let report = Report { path: target.to_path_buf(), shadowed_by: None };
+    let report = Report {
+        path: target.to_path_buf(),
+        shadowed_by: None,
+    };
     for _ in 0..3 {
         let exists = target.exists();
         let (src, mtime) = if exists {
@@ -109,10 +115,14 @@ pub fn apply_at(target: &Path, seed: Option<&Path>, edits: &[Edit]) -> Result<Re
         if exists && mtime != self::mtime(target) {
             continue;
         }
-        write_atomic(target, &out).map_err(|e| WriteError::Io(format!("writing {}: {e}", target.display())))?;
+        write_atomic(target, &out)
+            .map_err(|e| WriteError::Io(format!("writing {}: {e}", target.display())))?;
         return Ok(report);
     }
-    Err(WriteError::Io(format!("{} kept changing while it was being edited; try again", target.display())))
+    Err(WriteError::Io(format!(
+        "{} kept changing while it was being edited; try again",
+        target.display()
+    )))
 }
 
 /// Apply `edits` to config text and return the new text. Pure: no I/O.
@@ -121,15 +131,21 @@ pub fn apply_edits(src: &str, edits: &[Edit]) -> Result<String, WriteError> {
     let mut checked = Vec::with_capacity(edits.len());
     for edit in edits {
         checked.push(match edit {
-            Edit::Set(path, value) => Edit::Set(path.clone(), schema::check(path, value).map_err(WriteError::Invalid)?),
+            Edit::Set(path, value) => Edit::Set(
+                path.clone(),
+                schema::check(path, value).map_err(WriteError::Invalid)?,
+            ),
             Edit::Unset(path) => {
-                schema::find(path).ok_or_else(|| WriteError::Invalid(format!("unknown setting `{path}`")))?;
+                schema::find(path)
+                    .ok_or_else(|| WriteError::Invalid(format!("unknown setting `{path}`")))?;
                 edit.clone()
             }
         });
     }
 
-    let mut doc: DocumentMut = src.parse().map_err(|e| WriteError::Syntax(format!("{e}")))?;
+    let mut doc: DocumentMut = src
+        .parse()
+        .map_err(|e| WriteError::Syntax(format!("{e}")))?;
     for edit in &checked {
         let (Edit::Set(path, _) | Edit::Unset(path)) = edit;
         drop_legacy_spellings(doc.as_table_mut(), path);
@@ -146,15 +162,18 @@ pub fn apply_edits(src: &str, edits: &[Edit]) -> Result<String, WriteError> {
     }
 
     let out = doc.to_string();
-    out.parse::<toml::Table>()
-        .map_err(|e| WriteError::Shape(format!("the edit would have produced invalid TOML: {e}")))?;
+    out.parse::<toml::Table>().map_err(|e| {
+        WriteError::Shape(format!("the edit would have produced invalid TOML: {e}"))
+    })?;
     Ok(out)
 }
 
 /// `keybinds.apps` is written in the ordered `[["t", "foot"], ...]` form, one
 /// launcher per line, so the order (which is the bar's tile order) is kept.
 fn apps_value(v: &EditValue) -> Value {
-    let EditValue::List(items) = v else { return to_value(v) };
+    let EditValue::List(items) = v else {
+        return to_value(v);
+    };
     let mut outer = Array::new();
     for item in items {
         let (key, command) = schema::split_launcher(item).unwrap_or((item.as_str(), ""));
@@ -177,8 +196,11 @@ fn apps_value(v: &EditValue) -> Value {
 /// `keybinds.*` spelling removes the other spellings of the same setting, so
 /// a reset really resets and a new value is not shadowed by an old copy.
 fn drop_legacy_spellings(root: &mut dyn TableLike, path: &str) {
-    let Some(field) = path.strip_prefix("keybinds.") else { return };
-    let known = field == "mod_key" || field == "apps" || KEYBIND_FIELDS.iter().any(|(f, _)| *f == field);
+    let Some(field) = path.strip_prefix("keybinds.") else {
+        return;
+    };
+    let known =
+        field == "mod_key" || field == "apps" || KEYBIND_FIELDS.iter().any(|(f, _)| *f == field);
     if !known {
         return;
     }
@@ -211,13 +233,22 @@ fn to_value(v: &EditValue) -> Value {
     }
 }
 
-fn set_in(tl: &mut dyn TableLike, path: &[&str], value: &EditValue, full: &str) -> Result<(), WriteError> {
+fn set_in(
+    tl: &mut dyn TableLike,
+    path: &[&str],
+    value: &EditValue,
+    full: &str,
+) -> Result<(), WriteError> {
     let Some((head, rest)) = path.split_first() else {
         return Ok(());
     };
 
     if rest.is_empty() {
-        let mut new = if full == "keybinds.apps" { apps_value(value) } else { to_value(value) };
+        let mut new = if full == "keybinds.apps" {
+            apps_value(value)
+        } else {
+            to_value(value)
+        };
         if let Some(item) = tl.get_mut(head) {
             return match item {
                 // Keep the old value's surrounding whitespace and trailing comment.
@@ -226,7 +257,9 @@ fn set_in(tl: &mut dyn TableLike, path: &[&str], value: &EditValue, full: &str) 
                     *old = new;
                     Ok(())
                 }
-                _ => Err(WriteError::Shape(format!("`{full}` is a table in config.toml, not a single value"))),
+                _ => Err(WriteError::Shape(format!(
+                    "`{full}` is a table in config.toml, not a single value"
+                ))),
             };
         }
         tl.insert(head, Item::Value(new));
@@ -247,7 +280,11 @@ fn set_in(tl: &mut dyn TableLike, path: &[&str], value: &EditValue, full: &str) 
     let child = tl
         .get_mut(head)
         .and_then(Item::as_table_like_mut)
-        .ok_or_else(|| WriteError::Shape(format!("`{head}` in config.toml is not a table, so `{full}` cannot be set")))?;
+        .ok_or_else(|| {
+            WriteError::Shape(format!(
+                "`{head}` in config.toml is not a table, so `{full}` cannot be set"
+            ))
+        })?;
     set_in(child, rest, value, full)
 }
 
@@ -258,13 +295,21 @@ fn promote_shorthand(tl: &mut dyn TableLike, head: &str, full: &str) -> Result<(
     let key = match head {
         "font" => "family",
         "wallpaper" => "path",
-        _ => return Err(WriteError::Shape(format!("`{head}` in config.toml is a plain value, so `{full}` cannot be set"))),
+        _ => {
+            return Err(WriteError::Shape(format!(
+                "`{head}` in config.toml is a plain value, so `{full}` cannot be set"
+            )))
+        }
     };
     let Some(Item::Value(old)) = tl.get_mut(head) else {
-        return Err(WriteError::Shape(format!("`{head}` in config.toml is not a plain value")));
+        return Err(WriteError::Shape(format!(
+            "`{head}` in config.toml is not a plain value"
+        )));
     };
     let Some(text) = old.as_str().map(str::to_owned) else {
-        return Err(WriteError::Shape(format!("`{head}` in config.toml is not text, so `{full}` cannot be set")));
+        return Err(WriteError::Shape(format!(
+            "`{head}` in config.toml is not text, so `{full}` cannot be set"
+        )));
     };
     let decor = old.decor().clone();
     let mut inline = InlineTable::new();
@@ -286,7 +331,10 @@ fn unset_in(tl: &mut dyn TableLike, path: &[&str]) {
         return;
     }
     // `font = "Inter"`: resetting `font.family` is removing the whole line.
-    let shorthand = matches!((*head, rest), ("font", ["family"]) | ("wallpaper", ["path"]));
+    let shorthand = matches!(
+        (*head, rest),
+        ("font", ["family"]) | ("wallpaper", ["path"])
+    );
     if shorthand && matches!(tl.get(head), Some(Item::Value(v)) if v.is_str()) {
         tl.remove(head);
         return;
@@ -310,8 +358,12 @@ fn mtime(path: &Path) -> Option<SystemTime> {
 /// replaces that file and leaves the link (a dotfile checkout) alone.
 fn resolve_symlink(path: &Path) -> Result<PathBuf, WriteError> {
     match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path)
-            .map_err(|e| WriteError::Io(format!("{} is a symlink to something that does not exist: {e}", path.display()))),
+        Ok(m) if m.file_type().is_symlink() => fs::canonicalize(path).map_err(|e| {
+            WriteError::Io(format!(
+                "{} is a symlink to something that does not exist: {e}",
+                path.display()
+            ))
+        }),
         _ => Ok(path.to_path_buf()),
     }
 }
@@ -324,14 +376,23 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 fn write_atomic(target: &Path, data: &str) -> std::io::Result<()> {
-    let dir = target.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = target
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
-    let name = target.file_name().map_or_else(|| "config.toml".into(), |n| n.to_string_lossy().into_owned());
+    let name = target.file_name().map_or_else(
+        || "config.toml".into(),
+        |n| n.to_string_lossy().into_owned(),
+    );
     let tmp = dir.join(format!(".{name}.veil-tmp-{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
 
     let result = (|| {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         f.write_all(data.as_bytes())?;
         f.sync_all()?;
         drop(f);
@@ -402,7 +463,11 @@ mod tests {
 
     #[test]
     fn font_shorthand_is_expanded_not_clobbered() {
-        let out = apply_edits("font = \"Inter\" # ui\n", &[set("font.size", EditValue::Float(16.0))]).unwrap();
+        let out = apply_edits(
+            "font = \"Inter\" # ui\n",
+            &[set("font.size", EditValue::Float(16.0))],
+        )
+        .unwrap();
         assert!(out.contains("# ui"), "{out}");
         let cfg = crate::parse_config(&out).unwrap();
         assert_eq!(cfg.font.family.as_deref(), Some("Inter"));
@@ -411,7 +476,11 @@ mod tests {
 
     #[test]
     fn wallpaper_shorthand_is_expanded() {
-        let out = apply_edits("wallpaper = \"/a.png\"\n", &[set("wallpaper.shuffle", EditValue::Bool(true))]).unwrap();
+        let out = apply_edits(
+            "wallpaper = \"/a.png\"\n",
+            &[set("wallpaper.shuffle", EditValue::Bool(true))],
+        )
+        .unwrap();
         let cfg = crate::parse_config(&out).unwrap();
         let wp = cfg.wallpaper.expect("wallpaper survives");
         assert_eq!(wp.paths, vec![PathBuf::from("/a.png")]);
@@ -421,7 +490,14 @@ mod tests {
     #[test]
     fn inline_tables_are_edited_in_place() {
         let src = "notify = { timeout = 4000 } # toasts\n";
-        let out = apply_edits(src, &[set("notify.max_visible", int(3)), set("notify.timeout", int(6000))]).unwrap();
+        let out = apply_edits(
+            src,
+            &[
+                set("notify.max_visible", int(3)),
+                set("notify.timeout", int(6000)),
+            ],
+        )
+        .unwrap();
         assert!(out.contains("# toasts"), "{out}");
         let cfg = crate::parse_config(&out).unwrap();
         assert_eq!(cfg.notify.max_visible, 3);
@@ -430,7 +506,11 @@ mod tests {
 
     #[test]
     fn new_table_inside_an_inline_table() {
-        let out = apply_edits("bar = { height = 30 }\n", &[set("bar.widgets.clock.format", text("%H:%M"))]).unwrap();
+        let out = apply_edits(
+            "bar = { height = 30 }\n",
+            &[set("bar.widgets.clock.format", text("%H:%M"))],
+        )
+        .unwrap();
         let cfg = crate::parse_config(&out).unwrap();
         assert_eq!(cfg.bar.height, 30);
         assert_eq!(cfg.bar.clock_format, "%H:%M");
@@ -438,14 +518,24 @@ mod tests {
 
     #[test]
     fn unset_removes_the_key_and_keeps_the_table() {
-        let out = apply_edits("[bar]\nheight = 40\nposition = \"top\"\n", &[Edit::Unset("bar.height".into())]).unwrap();
+        let out = apply_edits(
+            "[bar]\nheight = 40\nposition = \"top\"\n",
+            &[Edit::Unset("bar.height".into())],
+        )
+        .unwrap();
         assert_eq!(out, "[bar]\nposition = \"top\"\n");
         let out = apply_edits("[bar]\nheight = 40\n", &[Edit::Unset("bar.height".into())]).unwrap();
-        assert!(out.contains("[bar]"), "an empty table can still mean something: {out}");
+        assert!(
+            out.contains("[bar]"),
+            "an empty table can still mean something: {out}"
+        );
         let out = apply_edits("font = \"Inter\"\n", &[Edit::Unset("font.family".into())]).unwrap();
         assert!(!out.contains("font"), "{out}");
         // Unsetting something that is not there is fine.
-        assert_eq!(apply_edits("fps = 1\n", &[Edit::Unset("bar.height".into())]).unwrap(), "fps = 1\n");
+        assert_eq!(
+            apply_edits("fps = 1\n", &[Edit::Unset("bar.height".into())]).unwrap(),
+            "fps = 1\n"
+        );
     }
 
     #[test]
@@ -458,9 +548,18 @@ mod tests {
     fn a_bad_edit_rejects_the_whole_batch() {
         let src = "fps = 30\n";
         let edits = [set("fps", int(60)), set("bar.height", int(9999))];
-        assert!(matches!(apply_edits(src, &edits), Err(WriteError::Invalid(_))));
-        assert!(matches!(apply_edits(src, &[set("nope", int(1))]), Err(WriteError::Invalid(_))));
-        assert!(matches!(apply_edits(src, &[Edit::Unset("nope".into())]), Err(WriteError::Invalid(_))));
+        assert!(matches!(
+            apply_edits(src, &edits),
+            Err(WriteError::Invalid(_))
+        ));
+        assert!(matches!(
+            apply_edits(src, &[set("nope", int(1))]),
+            Err(WriteError::Invalid(_))
+        ));
+        assert!(matches!(
+            apply_edits(src, &[Edit::Unset("nope".into())]),
+            Err(WriteError::Invalid(_))
+        ));
     }
 
     #[test]
@@ -468,13 +567,19 @@ mod tests {
         let err = apply_edits("bar = 3\n", &[set("bar.height", int(30))]).unwrap_err();
         assert!(matches!(err, WriteError::Shape(_)), "{err:?}");
         let err = apply_edits("[font]\nfamily = \"x\"\n", &[set("font", text("y"))]).unwrap_err();
-        assert!(matches!(err, WriteError::Invalid(_)), "`font` itself is not a setting: {err:?}");
+        assert!(
+            matches!(err, WriteError::Invalid(_)),
+            "`font` itself is not a setting: {err:?}"
+        );
     }
 
     #[test]
     fn lists_and_choices_round_trip() {
         let edits = [
-            set("bar.left", EditValue::List(vec!["launcher".into(), "workspaces".into()])),
+            set(
+                "bar.left",
+                EditValue::List(vec!["launcher".into(), "workspaces".into()]),
+            ),
             set("theme", text("Nord")),
             set("background", text("1A2B3C")),
             set("keyboard.layout", text("us,de")),
@@ -497,10 +602,20 @@ mod tests {
 
     #[test]
     fn launchers_are_written_in_order_one_per_line_and_read_back() {
-        let out = apply_edits("# mine\nfps = 90\n", &[set("keybinds.apps", launchers(&["enter kitty", "b helium-browser"]))]).unwrap();
+        let out = apply_edits(
+            "# mine\nfps = 90\n",
+            &[set(
+                "keybinds.apps",
+                launchers(&["enter kitty", "b helium-browser"]),
+            )],
+        )
+        .unwrap();
         assert!(out.starts_with("# mine\nfps = 90\n"), "{out}");
         assert!(out.contains("[keybinds]"), "{out}");
-        assert!(out.contains("[\"enter\", \"kitty\"],\n"), "one per line: {out}");
+        assert!(
+            out.contains("[\"enter\", \"kitty\"],\n"),
+            "one per line: {out}"
+        );
         let cfg = crate::parse_config(&out).unwrap();
         assert_eq!(
             crate::schema::current(&cfg, "keybinds.apps"),
@@ -510,10 +625,18 @@ mod tests {
         let out = apply_edits(&out, &[set("keybinds.apps", launchers(&["t foot"]))]).unwrap();
         assert!(out.contains("# mine"), "{out}");
         let cfg = crate::parse_config(&out).unwrap();
-        assert_eq!(crate::schema::current(&cfg, "keybinds.apps"), Some(launchers(&["t foot"])));
+        assert_eq!(
+            crate::schema::current(&cfg, "keybinds.apps"),
+            Some(launchers(&["t foot"]))
+        );
         // An empty list is a list of no launchers, not a removal.
         let out = apply_edits(&out, &[set("keybinds.apps", launchers(&[]))]).unwrap();
-        assert!(crate::parse_config(&out).unwrap().keybinds.binds.iter().all(|(_, a)| !matches!(a, crate::Action::Launch(_))));
+        assert!(crate::parse_config(&out)
+            .unwrap()
+            .keybinds
+            .binds
+            .iter()
+            .all(|(_, a)| !matches!(a, crate::Action::Launch(_))));
     }
 
     #[test]
@@ -521,16 +644,29 @@ mod tests {
         let table = "[keybinds.apps]\nt = \"foot\"\n";
         let out = apply_edits(table, &[set("keybinds.apps", launchers(&["b firefox"]))]).unwrap();
         let cfg = crate::parse_config(&out).unwrap();
-        assert_eq!(crate::schema::current(&cfg, "keybinds.apps"), Some(launchers(&["b firefox"])), "{out}");
+        assert_eq!(
+            crate::schema::current(&cfg, "keybinds.apps"),
+            Some(launchers(&["b firefox"])),
+            "{out}"
+        );
 
         let bare = "apps = [[\"t\", \"foot\"]]\n";
         let out = apply_edits(bare, &[set("keybinds.apps", launchers(&["b firefox"]))]).unwrap();
-        assert!(!out.contains("foot"), "the bare copy is gone, not left to shadow or duplicate: {out}");
+        assert!(
+            !out.contains("foot"),
+            "the bare copy is gone, not left to shadow or duplicate: {out}"
+        );
         let cfg = crate::parse_config(&out).unwrap();
-        assert_eq!(crate::schema::current(&cfg, "keybinds.apps"), Some(launchers(&["b firefox"])));
+        assert_eq!(
+            crate::schema::current(&cfg, "keybinds.apps"),
+            Some(launchers(&["b firefox"]))
+        );
 
         let out = apply_edits(bare, &[Edit::Unset("keybinds.apps".into())]).unwrap();
-        assert!(!out.contains("foot"), "reset removes the bare copy too: {out}");
+        assert!(
+            !out.contains("foot"),
+            "reset removes the bare copy too: {out}"
+        );
         let out = apply_edits(table, &[Edit::Unset("keybinds.apps".into())]).unwrap();
         assert!(!out.contains("foot"), "and the table form: {out}");
     }
@@ -543,11 +679,19 @@ mod tests {
         assert!(out.contains("swap = \"z\""), "other bare binds stay: {out}");
         let cfg = crate::parse_config(&out).unwrap();
         assert_eq!(cfg.keybinds.action_for('y'), Some(crate::Action::Close));
-        assert_eq!(cfg.keybinds.action_for('z'), Some(crate::Action::Swap), "still bound, via the bare spelling");
+        assert_eq!(
+            cfg.keybinds.action_for('z'),
+            Some(crate::Action::Swap),
+            "still bound, via the bare spelling"
+        );
         // Reset: the bare copy must not come back as the "default".
         let out = apply_edits(src, &[Edit::Unset("keybinds.close".into())]).unwrap();
         let cfg = crate::parse_config(&out).unwrap();
-        assert_eq!(cfg.keybinds.action_for('q'), Some(crate::Action::Close), "{out}");
+        assert_eq!(
+            cfg.keybinds.action_for('q'),
+            Some(crate::Action::Close),
+            "{out}"
+        );
     }
 
     #[test]
@@ -557,8 +701,15 @@ mod tests {
         let report = apply_at(&target, None, &[set("fps", int(90))]).unwrap();
         assert_eq!(report.path, target);
         assert_eq!(fs::read_to_string(&target).unwrap(), "fps = 90\n");
-        let leftovers: Vec<_> = fs::read_dir(target.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(leftovers.len(), 1, "no temp file left behind: {leftovers:?}");
+        let leftovers: Vec<_> = fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            leftovers.len(),
+            1,
+            "no temp file left behind: {leftovers:?}"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -570,7 +721,12 @@ mod tests {
         let target = d.join("user/config.toml");
         apply_at(&target, Some(&system), &[set("fps", int(90))]).unwrap();
         let out = fs::read_to_string(&target).unwrap();
-        assert!(out.contains("# distro defaults") && out.contains("theme = \"nord\"") && out.contains("fps = 90"), "{out}");
+        assert!(
+            out.contains("# distro defaults")
+                && out.contains("theme = \"nord\"")
+                && out.contains("fps = 90"),
+            "{out}"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -587,7 +743,13 @@ mod tests {
         assert_eq!(target, fs::canonicalize(&real).unwrap());
         apply_at(&target, None, &[set("fps", int(60))]).unwrap();
 
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link must survive");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "the link must survive"
+        );
         assert_eq!(fs::read_to_string(&real).unwrap(), "fps = 60 # keep\n");
         let _ = fs::remove_dir_all(&d);
     }
@@ -609,7 +771,11 @@ mod tests {
         let before = mtime(&target);
         std::thread::sleep(std::time::Duration::from_millis(20));
         apply_at(&target, None, &[set("fps", int(60))]).unwrap();
-        assert_eq!(mtime(&target), before, "an unchanged file must not trigger a reload");
+        assert_eq!(
+            mtime(&target),
+            before,
+            "an unchanged file must not trigger a reload"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -618,7 +784,10 @@ mod tests {
         let d = tmpdir("syntax");
         let target = d.join("config.toml");
         fs::write(&target, "fps = = 3\n").unwrap();
-        assert!(matches!(apply_at(&target, None, &[set("fps", int(60))]), Err(WriteError::Syntax(_))));
+        assert!(matches!(
+            apply_at(&target, None, &[set("fps", int(60))]),
+            Err(WriteError::Syntax(_))
+        ));
         assert_eq!(fs::read_to_string(&target).unwrap(), "fps = = 3\n");
         let _ = fs::remove_dir_all(&d);
     }

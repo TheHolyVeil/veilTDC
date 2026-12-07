@@ -52,7 +52,14 @@ impl HalfblockEmitter {
                 // Top pixel is sub-row 2*row, bottom 2*row+1 of the dither matrix.
                 let bt = bayer4(col, row * 2) * 5;
                 let bb = bayer4(col, row * 2 + 1) * 5;
-                [rgb_to_ansi16(c.fg, 16, bt), rgb_to_ansi16(c.bg, 8, bb), 0, 0, 0, 0]
+                [
+                    rgb_to_ansi16(c.fg, 16, bt),
+                    rgb_to_ansi16(c.bg, 8, bb),
+                    0,
+                    0,
+                    0,
+                    0,
+                ]
             }
         }
     }
@@ -94,7 +101,8 @@ impl HalfblockEmitter {
         self.keys.clear();
         for row in 0..r {
             for col in 0..c {
-                self.keys.push(Self::key(&cells[row * c + col], depth, col, row));
+                self.keys
+                    .push(Self::key(&cells[row * c + col], depth, col, row));
             }
         }
 

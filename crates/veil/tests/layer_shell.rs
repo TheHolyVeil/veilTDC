@@ -88,7 +88,10 @@ fn start(shell_bar: bool, trusted: &[&str]) -> Option<Env> {
         shell: ShellOptions {
             ipc_socket: Some(ipc_path.clone()),
             shell_exe: Some(PathBuf::from(env!("CARGO_BIN_EXE_veil"))),
-            trusted_namespaces: trusted.iter().map(std::string::ToString::to_string).collect(),
+            trusted_namespaces: trusted
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
         },
         ..HostConfig::default()
     };
@@ -142,7 +145,9 @@ impl Env {
 
     fn layers(&self) -> Value {
         self.drain();
-        self.ipc().cmd("layers.list", json!({})).unwrap_or(Value::Null)
+        self.ipc()
+            .cmd("layers.list", json!({}))
+            .unwrap_or(Value::Null)
     }
 
     /// The (single) output's layer entry for `namespace`, if any.
@@ -309,7 +314,11 @@ impl TestClient {
     }
 
     /// Like `spawn`, and once the surface is up, limits its input to `region`.
-    fn spawn_with(socket: &Path, opts: LayerOptions, region: Option<Vec<(i32, i32, i32, i32)>>) -> Self {
+    fn spawn_with(
+        socket: &Path,
+        opts: LayerOptions,
+        region: Option<Vec<(i32, i32, i32, i32)>>,
+    ) -> Self {
         let stream = UnixStream::connect(socket).expect("connect to compositor");
         let stall = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
@@ -496,15 +505,24 @@ fn exclusive_zone_arithmetic_matches_the_model() {
                 }
                 1 => {
                     bottom += zone;
-                    (Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, (0, zone as u32))
+                    (
+                        Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+                        (0, zone as u32),
+                    )
                 }
                 2 => {
                     left += zone;
-                    (Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, (zone as u32, 0))
+                    (
+                        Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM,
+                        (zone as u32, 0),
+                    )
                 }
                 _ => {
                     right += zone;
-                    (Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, (zone as u32, 0))
+                    (
+                        Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM,
+                        (zone as u32, 0),
+                    )
                 }
             };
             let layer = if rng.next(2) == 0 {
@@ -549,9 +567,11 @@ fn trusted_exclusive_holder_keeps_the_keyboard_while_healthy_and_loses_it_when_h
         0,
         KeyboardInteractivity::Exclusive,
     ));
-    wait_for("launcher holds the keyboard", Duration::from_secs(5), || {
-        env.keyboard_focus() == "test-launch"
-    });
+    wait_for(
+        "launcher holds the keyboard",
+        Duration::from_secs(5),
+        || env.keyboard_focus() == "test-launch",
+    );
     let l = env.layer("test-launch").unwrap();
     assert_eq!(l["layer"], "overlay", "trusted overlay is honoured");
     assert_eq!(l["keyboard"], "exclusive");
@@ -708,7 +728,10 @@ fn supervised_bar_comes_back_after_kill_9() {
     let status = |env: &Env| -> Option<(String, u32)> {
         let v = env.ipc().cmd("component.status", json!({})).ok()?;
         let bar = v.as_array()?.iter().find(|c| c["name"] == "bar")?.clone();
-        Some((bar["state"].as_str()?.to_string(), bar["pid"].as_u64()? as u32))
+        Some((
+            bar["state"].as_str()?.to_string(),
+            bar["pid"].as_u64()? as u32,
+        ))
     };
 
     wait_for("bar running and mapped", Duration::from_secs(15), || {
@@ -745,11 +768,15 @@ fn sigkill(pid: i32) {
     }
 }
 
-
 // ─── phase 4: what a toast stack needs from the compositor ───────────────────
 
 fn geometry(env: &Env, ns: &str) -> Vec<i64> {
-    env.layer(ns).unwrap()["geometry"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect()
+    env.layer(ns).unwrap()["geometry"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_i64().unwrap())
+        .collect()
 }
 
 /// Move the pointer to (x, y), let the compositor settle, report who has it.
@@ -768,23 +795,65 @@ fn pointer_focus_at(env: &Env, x: i32, y: i32) -> Value {
 #[test]
 fn overlay_with_zero_zone_sits_below_the_bars_exclusive_zone() {
     let Some(env) = start(false, &[]) else { return };
-    let _bar = env.client(opts("probe-bar", Layer::Top, top_bar(), (0, 36), 36, KeyboardInteractivity::None));
-    wait_for("bar mapped", Duration::from_secs(5), || mapped(&env, "probe-bar"));
-    let _toast = env.client(opts("probe-toast", Layer::Overlay, Anchor::TOP | Anchor::RIGHT, (360, 100), 0, KeyboardInteractivity::None));
-    wait_for("toast mapped", Duration::from_secs(5), || mapped(&env, "probe-toast"));
-    assert_eq!(geometry(&env, "probe-toast"), vec![W as i64 - 360, 36, 360, 100]);
+    let _bar = env.client(opts(
+        "probe-bar",
+        Layer::Top,
+        top_bar(),
+        (0, 36),
+        36,
+        KeyboardInteractivity::None,
+    ));
+    wait_for("bar mapped", Duration::from_secs(5), || {
+        mapped(&env, "probe-bar")
+    });
+    let _toast = env.client(opts(
+        "probe-toast",
+        Layer::Overlay,
+        Anchor::TOP | Anchor::RIGHT,
+        (360, 100),
+        0,
+        KeyboardInteractivity::None,
+    ));
+    wait_for("toast mapped", Duration::from_secs(5), || {
+        mapped(&env, "probe-toast")
+    });
+    assert_eq!(
+        geometry(&env, "probe-toast"),
+        vec![W as i64 - 360, 36, 360, 100]
+    );
 }
 
 #[test]
 fn margins_are_measured_from_the_usable_area() {
     let Some(env) = start(false, &[]) else { return };
-    let _bar = env.client(opts("probe-bar", Layer::Top, top_bar(), (0, 36), 36, KeyboardInteractivity::None));
-    wait_for("bar mapped", Duration::from_secs(5), || mapped(&env, "probe-bar"));
-    let mut o = opts("probe-toast", Layer::Overlay, Anchor::TOP | Anchor::RIGHT, (360, 100), 0, KeyboardInteractivity::None);
+    let _bar = env.client(opts(
+        "probe-bar",
+        Layer::Top,
+        top_bar(),
+        (0, 36),
+        36,
+        KeyboardInteractivity::None,
+    ));
+    wait_for("bar mapped", Duration::from_secs(5), || {
+        mapped(&env, "probe-bar")
+    });
+    let mut o = opts(
+        "probe-toast",
+        Layer::Overlay,
+        Anchor::TOP | Anchor::RIGHT,
+        (360, 100),
+        0,
+        KeyboardInteractivity::None,
+    );
     o.margin = (8, 12, 0, 0); // top, right
     let _toast = env.client(o);
-    wait_for("toast mapped", Duration::from_secs(5), || mapped(&env, "probe-toast"));
-    assert_eq!(geometry(&env, "probe-toast"), vec![W as i64 - 360 - 12, 36 + 8, 360, 100]);
+    wait_for("toast mapped", Duration::from_secs(5), || {
+        mapped(&env, "probe-toast")
+    });
+    assert_eq!(
+        geometry(&env, "probe-toast"),
+        vec![W as i64 - 360 - 12, 36 + 8, 360, 100]
+    );
 }
 
 /// The toast surface is one tall rectangle with gaps between toasts. Clicks in
@@ -794,32 +863,88 @@ fn margins_are_measured_from_the_usable_area() {
 #[ignore = "OPEN (phase 4): pointer focus stays on the surface in a gap outside its input region. Not yet known whether the host ignores layer input regions or LayerShellClient::set_input_region did not apply. Remove this ignore once resolved."]
 fn input_region_lets_pointer_events_fall_through_the_gaps() {
     let Some(env) = start(false, &[]) else { return };
-    let o = opts("probe-toast", Layer::Overlay, Anchor::TOP | Anchor::RIGHT, (360, 200), 0, KeyboardInteractivity::None);
+    let o = opts(
+        "probe-toast",
+        Layer::Overlay,
+        Anchor::TOP | Anchor::RIGHT,
+        (360, 200),
+        0,
+        KeyboardInteractivity::None,
+    );
     // two "toasts" of 80 px with a 40 px gap between them
-    let _toast = TestClient::spawn_with(&env.wayland_socket, o, Some(vec![(0, 0, 360, 80), (0, 120, 360, 80)]));
-    wait_for("toast mapped", Duration::from_secs(5), || mapped(&env, "probe-toast"));
+    let _toast = TestClient::spawn_with(
+        &env.wayland_socket,
+        o,
+        Some(vec![(0, 0, 360, 80), (0, 120, 360, 80)]),
+    );
+    wait_for("toast mapped", Duration::from_secs(5), || {
+        mapped(&env, "probe-toast")
+    });
     let g = geometry(&env, "probe-toast");
     let (x, y) = (g[0] as i32 + 100, g[1] as i32);
-    wait_for("input region applied", Duration::from_secs(5), || pointer_focus_at(&env, x, y + 100) != "probe-toast");
-    assert_eq!(pointer_focus_at(&env, x, y + 40), "probe-toast", "inside the first toast");
-    assert_ne!(pointer_focus_at(&env, x, y + 100), "probe-toast", "the gap must be click-through");
-    assert_eq!(pointer_focus_at(&env, x, y + 160), "probe-toast", "inside the second toast");
+    wait_for("input region applied", Duration::from_secs(5), || {
+        pointer_focus_at(&env, x, y + 100) != "probe-toast"
+    });
+    assert_eq!(
+        pointer_focus_at(&env, x, y + 40),
+        "probe-toast",
+        "inside the first toast"
+    );
+    assert_ne!(
+        pointer_focus_at(&env, x, y + 100),
+        "probe-toast",
+        "the gap must be click-through"
+    );
+    assert_eq!(
+        pointer_focus_at(&env, x, y + 160),
+        "probe-toast",
+        "inside the second toast"
+    );
 }
 
 #[test]
 fn right_click_and_leave_reach_the_client() {
     let Some(env) = start(false, &[]) else { return };
-    let o = opts("probe-toast", Layer::Overlay, Anchor::TOP | Anchor::RIGHT, (360, 100), 0, KeyboardInteractivity::None);
+    let o = opts(
+        "probe-toast",
+        Layer::Overlay,
+        Anchor::TOP | Anchor::RIGHT,
+        (360, 100),
+        0,
+        KeyboardInteractivity::None,
+    );
     let client = env.client(o);
-    wait_for("toast mapped", Duration::from_secs(5), || mapped(&env, "probe-toast"));
+    wait_for("toast mapped", Duration::from_secs(5), || {
+        mapped(&env, "probe-toast")
+    });
     let g = geometry(&env, "probe-toast");
-    assert_eq!(pointer_focus_at(&env, g[0] as i32 + 50, g[1] as i32 + 50), "probe-toast");
+    assert_eq!(
+        pointer_focus_at(&env, g[0] as i32 + 50, g[1] as i32 + 50),
+        "probe-toast"
+    );
     for pressed in [true, false] {
-        env.host.send_input(InputCmd::PointerButton { button: 0x111, pressed }).unwrap(); // BTN_RIGHT
+        env.host
+            .send_input(InputCmd::PointerButton {
+                button: 0x111,
+                pressed,
+            })
+            .unwrap(); // BTN_RIGHT
     }
-    assert!(client.saw(Duration::from_secs(2), |e| matches!(e, UiInputEvent::PressRight { .. })), "no right click");
+    assert!(
+        client.saw(Duration::from_secs(2), |e| matches!(
+            e,
+            UiInputEvent::PressRight { .. }
+        )),
+        "no right click"
+    );
     pointer_focus_at(&env, 10, H - 10); // somewhere else entirely
-    assert!(client.saw(Duration::from_secs(2), |e| matches!(e, UiInputEvent::Leave { .. })), "no leave event");
+    assert!(
+        client.saw(Duration::from_secs(2), |e| matches!(
+            e,
+            UiInputEvent::Leave { .. }
+        )),
+        "no leave event"
+    );
 }
 
 /// A toast must appear on one monitor, not every one.
@@ -835,21 +960,44 @@ fn output_filter_limits_surfaces_to_one_output() {
             refresh_per_monitor: vec![60_000, 60_000],
         })
         .unwrap();
-    wait_for("two monitors", Duration::from_secs(5), || env.layers()["outputs"].as_array().map(std::vec::Vec::len) == Some(2));
+    wait_for("two monitors", Duration::from_secs(5), || {
+        env.layers()["outputs"].as_array().map(std::vec::Vec::len) == Some(2)
+    });
     let count = |ns: &str| {
-        env.layers()["outputs"].as_array().unwrap().iter()
-            .filter(|o| o["layers"].as_array().unwrap().iter().any(|l| l["namespace"] == ns))
+        env.layers()["outputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| {
+                o["layers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|l| l["namespace"] == ns)
+            })
             .count()
     };
     let o = |ns: &str, f: veil_ui::OutputFilter| {
-        let mut x = opts(ns, Layer::Overlay, Anchor::TOP | Anchor::RIGHT, (100, 50), 0, KeyboardInteractivity::None);
+        let mut x = opts(
+            ns,
+            Layer::Overlay,
+            Anchor::TOP | Anchor::RIGHT,
+            (100, 50),
+            0,
+            KeyboardInteractivity::None,
+        );
         x.output = f;
         x
     };
     let _all = env.client(o("f-all", veil_ui::OutputFilter::All));
     let _first = env.client(o("f-first", veil_ui::OutputFilter::First));
-    let _named = env.client(o("f-named", veil_ui::OutputFilter::Named("no-such-output".into())));
-    wait_for("surfaces", Duration::from_secs(5), || mapped(&env, "f-all") && mapped(&env, "f-first"));
+    let _named = env.client(o(
+        "f-named",
+        veil_ui::OutputFilter::Named("no-such-output".into()),
+    ));
+    wait_for("surfaces", Duration::from_secs(5), || {
+        mapped(&env, "f-all") && mapped(&env, "f-first")
+    });
     let outputs = env.layers()["outputs"].as_array().unwrap().len();
     assert_eq!(outputs, 2);
     assert_eq!(count("f-all"), 2, "All means every output");
@@ -878,7 +1026,9 @@ impl TestBus {
             .spawn()
             .ok()?;
         let mut line = String::new();
-        std::io::BufReader::new(child.stdout.take()?).read_line(&mut line).ok()?;
+        std::io::BufReader::new(child.stdout.take()?)
+            .read_line(&mut line)
+            .ok()?;
         let address = line.trim().to_string();
         (!address.is_empty()).then_some(TestBus { child, address })
     }
@@ -906,12 +1056,19 @@ impl Rig {
             eprintln!("skipping: no dbus-daemon");
             return None;
         };
-        if std::process::Command::new("notify-send").arg("--version").output().is_err() {
+        if std::process::Command::new("notify-send")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("skipping: no notify-send");
             return None;
         }
         let history = tempfile::tempdir().unwrap();
-        let cfg = veil_notify::app::Config { history_path: history.path().join("h.json"), ..Default::default() };
+        let cfg = veil_notify::app::Config {
+            history_path: history.path().join("h.json"),
+            ..Default::default()
+        };
         let over = veil_notify::app::Overrides {
             bus_address: Some(bus.address.clone()),
             ipc_socket: Some(env.ipc_path.clone()),
@@ -929,10 +1086,20 @@ impl Rig {
             }
         });
         let handle = rx.recv_timeout(Duration::from_secs(10)).ok().flatten()?;
-        let rig = Rig { env, bus, handle, thread: Some(thread), _history: history };
+        let rig = Rig {
+            env,
+            bus,
+            handle,
+            thread: Some(thread),
+            _history: history,
+        };
         wait_for("notify owns the bus name", Duration::from_secs(8), || {
             std::process::Command::new("dbus-send")
-                .args(["--print-reply", "--dest=org.freedesktop.Notifications", "/org/freedesktop/Notifications"])
+                .args([
+                    "--print-reply",
+                    "--dest=org.freedesktop.Notifications",
+                    "/org/freedesktop/Notifications",
+                ])
                 .arg("org.freedesktop.Notifications.GetCapabilities")
                 .env("DBUS_SESSION_BUS_ADDRESS", &rig.bus.address)
                 .output()
@@ -943,12 +1110,16 @@ impl Rig {
 
     fn cmd(&self, args: &[&str]) -> std::process::Command {
         let mut c = std::process::Command::new("notify-send");
-        c.args(args).env("DBUS_SESSION_BUS_ADDRESS", &self.bus.address);
+        c.args(args)
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.bus.address);
         c
     }
 
     fn send(&self, args: &[&str]) {
-        assert!(self.cmd(args).output().unwrap().status.success(), "notify-send {args:?} failed");
+        assert!(
+            self.cmd(args).output().unwrap().status.success(),
+            "notify-send {args:?} failed"
+        );
     }
 
     /// Geometry [x, y, w, h] of every toast surface.
@@ -956,8 +1127,18 @@ impl Rig {
         let layers = self.env.layers();
         let mut out = Vec::new();
         for o in layers["outputs"].as_array().into_iter().flatten() {
-            for l in o["layers"].as_array().into_iter().flatten().filter(|l| l["namespace"] == "veil-notify") {
-                let g: Vec<i64> = l["geometry"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
+            for l in o["layers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|l| l["namespace"] == "veil-notify")
+            {
+                let g: Vec<i64> = l["geometry"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_i64().unwrap())
+                    .collect();
                 out.push([g[0], g[1], g[2], g[3]]);
             }
         }
@@ -989,7 +1170,9 @@ fn next_event(ipc: &mut Ipc, within: Duration) -> Option<(String, Value)> {
         if left.is_zero() {
             return None;
         }
-        ipc.stream.set_read_timeout(Some(left.max(Duration::from_millis(1)))).unwrap();
+        ipc.stream
+            .set_read_timeout(Some(left.max(Duration::from_millis(1))))
+            .unwrap();
         match ipc.stream.read(&mut buf) {
             // A signal interrupted the read; that is not "no event". Retry
             // with whatever time is left (the loop recomputes it).
@@ -1025,13 +1208,28 @@ fn toasts_stack_below_each_other_and_expire_by_themselves() {
     // and the read below; the expiry is still waited for at the end.
     rig.send(&["-t", "4000", "first"]);
     rig.send(&["-t", "4000", "second"]);
-    wait_for("two toasts", Duration::from_secs(8), || rig.toasts().len() == 2);
+    wait_for("two toasts", Duration::from_secs(8), || {
+        rig.toasts().len() == 2
+    });
     let t = rig.toasts();
-    assert_eq!(t[0][0], W as i64 - 360 - 12, "right-aligned with the margin");
+    assert_eq!(
+        t[0][0],
+        W as i64 - 360 - 12,
+        "right-aligned with the margin"
+    );
     assert_eq!(t[0][2], 360);
-    assert_eq!(t[0][1], 8, "the first toast sits one margin below the top (no bar in this test)");
-    assert_eq!(t[1][1], t[0][1] + t[0][3] + 8, "the second sits exactly one gap below the first");
-    wait_for("both expired", Duration::from_secs(12), || rig.toasts().is_empty());
+    assert_eq!(
+        t[0][1], 8,
+        "the first toast sits one margin below the top (no bar in this test)"
+    );
+    assert_eq!(
+        t[1][1],
+        t[0][1] + t[0][3] + 8,
+        "the second sits exactly one gap below the first"
+    );
+    wait_for("both expired", Duration::from_secs(12), || {
+        rig.toasts().is_empty()
+    });
 }
 
 /// Right click dismisses, and the app is told: `notify-send --wait` only
@@ -1040,15 +1238,33 @@ fn toasts_stack_below_each_other_and_expire_by_themselves() {
 fn right_click_dismisses_and_the_sender_is_told() {
     let Some(rig) = Rig::start() else { return };
     let mut child = rig.cmd(&["--wait", "-t", "0", "stay"]).spawn().unwrap();
-    wait_for("the toast", Duration::from_secs(8), || rig.toasts().len() == 1);
+    wait_for("the toast", Duration::from_secs(8), || {
+        rig.toasts().len() == 1
+    });
     let g = rig.toasts()[0];
-    assert_eq!(pointer_focus_at(&rig.env, g[0] as i32 + 50, g[1] as i32 + 30), "veil-notify");
-    assert!(child.try_wait().unwrap().is_none(), "notify-send --wait must still be waiting");
+    assert_eq!(
+        pointer_focus_at(&rig.env, g[0] as i32 + 50, g[1] as i32 + 30),
+        "veil-notify"
+    );
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "notify-send --wait must still be waiting"
+    );
     for pressed in [true, false] {
-        rig.env.host.send_input(InputCmd::PointerButton { button: BTN_RIGHT, pressed }).unwrap();
+        rig.env
+            .host
+            .send_input(InputCmd::PointerButton {
+                button: BTN_RIGHT,
+                pressed,
+            })
+            .unwrap();
     }
-    wait_for("toast dismissed", Duration::from_secs(5), || rig.toasts().is_empty());
-    wait_for("the sender was told", Duration::from_secs(5), || child.try_wait().unwrap().is_some());
+    wait_for("toast dismissed", Duration::from_secs(5), || {
+        rig.toasts().is_empty()
+    });
+    wait_for("the sender was told", Duration::from_secs(5), || {
+        child.try_wait().unwrap().is_some()
+    });
 }
 
 /// The bell and DND through the real host: `notifications.set` relay, replay to
@@ -1057,30 +1273,42 @@ fn right_click_dismisses_and_the_sender_is_told() {
 fn the_bell_and_dnd_work_through_the_real_host() {
     let Some(rig) = Rig::start() else { return };
     let mut events = rig.env.ipc();
-    events.send(&ClientMessage::Subscribe { topics: vec!["notifications".into()] });
+    events.send(&ClientMessage::Subscribe {
+        topics: vec!["notifications".into()],
+    });
     expect_bell(&mut events, 0, false); // replayed to a late subscriber
 
     rig.send(&["-t", "800", "hello"]);
     expect_bell(&mut events, 1, false);
-    wait_for("it expired", Duration::from_secs(6), || rig.toasts().is_empty());
+    wait_for("it expired", Duration::from_secs(6), || {
+        rig.toasts().is_empty()
+    });
 
     let mut ctl = rig.env.ipc();
     ctl.cmd("notify.dnd", json!({ "mode": "on" })).unwrap();
     eprintln!("DBGT before-dnd-bell {:?}", rig.toasts());
     expect_bell(&mut events, 1, true);
     eprintln!("DBGT after-dnd-bell {:?}", rig.toasts());
-    assert!(ctl.cmd("notify.dnd", json!({ "mode": "maybe" })).is_err(), "a bad mode is refused");
+    assert!(
+        ctl.cmd("notify.dnd", json!({ "mode": "maybe" })).is_err(),
+        "a bad mode is refused"
+    );
 
     eprintln!("DBGT pre-quiet {:?}", rig.toasts());
     rig.send(&["quiet"]);
     eprintln!("DBGT post-send {:?}", rig.toasts());
     expect_bell(&mut events, 2, true);
-    for ms in [100u64, 400, 1500, 2500, 3000] { std::thread::sleep(Duration::from_millis(ms)); eprintln!("DBGT +{ms} {:?}", rig.toasts()); }
+    for ms in [100u64, 400, 1500, 2500, 3000] {
+        std::thread::sleep(Duration::from_millis(ms));
+        eprintln!("DBGT +{ms} {:?}", rig.toasts());
+    }
     std::thread::sleep(Duration::from_millis(500));
     assert!(rig.toasts().is_empty(), "no toast under do-not-disturb");
 
     rig.send(&["-u", "critical", "loud"]);
-    wait_for("critical bypasses DND", Duration::from_secs(6), || rig.toasts().len() == 1);
+    wait_for("critical bypasses DND", Duration::from_secs(6), || {
+        rig.toasts().len() == 1
+    });
 
     ctl.cmd("notify.panel", json!({})).unwrap();
     expect_bell(&mut events, 0, true); // opening the panel reads everything
@@ -1096,12 +1324,18 @@ struct Painter {
 }
 
 impl Painter {
-    fn spawn(socket: &Path, opts: LayerOptions, blur: bool, paint: fn(u32, u32) -> Vec<u8>) -> Self {
+    fn spawn(
+        socket: &Path,
+        opts: LayerOptions,
+        blur: bool,
+        paint: fn(u32, u32) -> Vec<u8>,
+    ) -> Self {
         let stream = UnixStream::connect(socket).expect("connect to compositor");
         let stop = Arc::new(AtomicBool::new(false));
         let stop_t = stop.clone();
         let thread = std::thread::spawn(move || {
-            let mut client = LayerShellClient::with_options(opts, Some(stream)).expect("layer client");
+            let mut client =
+                LayerShellClient::with_options(opts, Some(stream)).expect("layer client");
             client.set_blur(blur);
             let mut drawn = false;
             while !stop_t.load(Ordering::Relaxed) {
@@ -1115,7 +1349,10 @@ impl Painter {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        Self { stop, thread: Some(thread) }
+        Self {
+            stop,
+            thread: Some(thread),
+        }
     }
 }
 
@@ -1133,7 +1370,11 @@ fn edge_backdrop(w: u32, h: u32) -> Vec<u8> {
     let mut v = Vec::with_capacity((w * h * 4) as usize);
     for _ in 0..h {
         for x in 0..w {
-            v.extend_from_slice(if x < 200 { &[255, 255, 255, 255] } else { &[0, 0, 0, 255] });
+            v.extend_from_slice(if x < 200 {
+                &[255, 255, 255, 255]
+            } else {
+                &[0, 0, 0, 255]
+            });
         }
     }
     v
@@ -1151,7 +1392,11 @@ fn newest_reds(env: &Env, pts: &[(usize, usize)]) -> Option<Vec<u8>> {
     while let Ok(f) = env.host.frames().try_recv() {
         last = Some(f);
     }
-    last.map(|f| pts.iter().map(|&(x, y)| f.rgba[(y * f.width as usize + x) * 4]).collect())
+    last.map(|f| {
+        pts.iter()
+            .map(|&(x, y)| f.rgba[(y * f.width as usize + x) * 4])
+            .collect()
+    })
 }
 
 #[test]
@@ -1160,14 +1405,28 @@ fn a_blurring_layer_softens_what_is_under_it_and_only_there() {
     let all = Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
     let _back = Painter::spawn(
         &env.wayland_socket,
-        opts("test-backdrop", Layer::Bottom, all, (0, 0), -1, KeyboardInteractivity::None),
+        opts(
+            "test-backdrop",
+            Layer::Bottom,
+            all,
+            (0, 0),
+            -1,
+            KeyboardInteractivity::None,
+        ),
         false,
         edge_backdrop,
     );
     // Fully transparent, so what shows through is exactly the blurred backdrop.
     let _glass = Painter::spawn(
         &env.wayland_socket,
-        opts("test-glass", Layer::Top, Anchor::TOP | Anchor::LEFT, (400, 200), 0, KeyboardInteractivity::None),
+        opts(
+            "test-glass",
+            Layer::Top,
+            Anchor::TOP | Anchor::LEFT,
+            (400, 200),
+            0,
+            KeyboardInteractivity::None,
+        ),
         true,
         see_through,
     );
@@ -1175,11 +1434,16 @@ fn a_blurring_layer_softens_what_is_under_it_and_only_there() {
         mapped(&env, "test-backdrop") && mapped(&env, "test-glass")
     });
     // Inside the glass the edge is a gradient; below it the edge stays hard.
-    wait_for("the edge blurred under the glass", Duration::from_secs(10), || {
-        matches!(newest_reds(&env, &[(199, 100), (200, 100)]).as_deref(), Some(&[l, r]) if l < 235 && r > 20 && l > r)
-    });
+    wait_for(
+        "the edge blurred under the glass",
+        Duration::from_secs(10),
+        || matches!(newest_reds(&env, &[(199, 100), (200, 100)]).as_deref(), Some(&[l, r]) if l < 235 && r > 20 && l > r),
+    );
     wait_for("a frame to compare against", Duration::from_secs(5), || {
-        matches!(newest_reds(&env, &[(199, 300), (200, 300)]).as_deref(), Some(&[255, 0]))
+        matches!(
+            newest_reds(&env, &[(199, 300), (200, 300)]).as_deref(),
+            Some(&[255, 0])
+        )
     });
 }
 
@@ -1189,13 +1453,27 @@ fn without_a_blur_request_the_edge_stays_hard() {
     let all = Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
     let _back = Painter::spawn(
         &env.wayland_socket,
-        opts("test-backdrop", Layer::Bottom, all, (0, 0), -1, KeyboardInteractivity::None),
+        opts(
+            "test-backdrop",
+            Layer::Bottom,
+            all,
+            (0, 0),
+            -1,
+            KeyboardInteractivity::None,
+        ),
         false,
         edge_backdrop,
     );
     let _glass = Painter::spawn(
         &env.wayland_socket,
-        opts("test-glass", Layer::Top, Anchor::TOP | Anchor::LEFT, (400, 200), 0, KeyboardInteractivity::None),
+        opts(
+            "test-glass",
+            Layer::Top,
+            Anchor::TOP | Anchor::LEFT,
+            (400, 200),
+            0,
+            KeyboardInteractivity::None,
+        ),
         false,
         see_through,
     );
@@ -1203,7 +1481,10 @@ fn without_a_blur_request_the_edge_stays_hard() {
         mapped(&env, "test-backdrop") && mapped(&env, "test-glass")
     });
     wait_for("a hard edge", Duration::from_secs(10), || {
-        matches!(newest_reds(&env, &[(199, 100), (200, 100)]).as_deref(), Some(&[255, 0]))
+        matches!(
+            newest_reds(&env, &[(199, 100), (200, 100)]).as_deref(),
+            Some(&[255, 0])
+        )
     });
     // Stays hard for a few more frames: nothing blurs it late.
     std::thread::sleep(Duration::from_millis(600));
@@ -1224,13 +1505,23 @@ fn the_namespace_switch_turns_a_requested_blur_off() {
 #[test]
 fn lid_switch_and_dpms_idle_state() {
     let Some(env) = start(false, &[]) else { return };
-    assert!(env.host.dpms_active().load(Ordering::Relaxed), "DPMS starts active");
+    assert!(
+        env.host.dpms_active().load(Ordering::Relaxed),
+        "DPMS starts active"
+    );
 
     // Close lid
-    env.host.send_input(InputCmd::LidSwitch { closed: true }).unwrap();
+    env.host
+        .send_input(InputCmd::LidSwitch { closed: true })
+        .unwrap();
     // Open lid
-    env.host.send_input(InputCmd::LidSwitch { closed: false }).unwrap();
-    assert!(env.host.dpms_active().load(Ordering::Relaxed), "DPMS remains active after open");
+    env.host
+        .send_input(InputCmd::LidSwitch { closed: false })
+        .unwrap();
+    assert!(
+        env.host.dpms_active().load(Ordering::Relaxed),
+        "DPMS remains active after open"
+    );
 }
 
 // ─── screencopy ──────────────────────────────────────────────────────────────
@@ -1252,7 +1543,11 @@ fn grim_ppm(env: &Env, geometry: Option<&str>) -> Option<(usize, usize, Vec<u8>)
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => panic!("could not run grim: {e}"),
     };
-    assert!(out.status.success(), "grim failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "grim failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     // "P6\n<w> <h>\n255\n" then w*h*3 bytes.
     let data = out.stdout;
@@ -1297,7 +1592,11 @@ fn grim_captures_the_whole_output_and_a_region() {
 #[test]
 fn veil_shell_screenshot_full_saves_a_png() {
     let Some(env) = start(false, &[]) else { return };
-    if std::process::Command::new("grim").arg("-h").output().is_err() {
+    if std::process::Command::new("grim")
+        .arg("-h")
+        .output()
+        .is_err()
+    {
         eprintln!("skipping: grim is not installed");
         return;
     }
@@ -1309,11 +1608,18 @@ fn veil_shell_screenshot_full_saves_a_png() {
         .env("VEIL_SCREENSHOT_DIR", dir.path())
         .output()
         .expect("run veil shell screenshot");
-    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let printed = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let path = std::path::PathBuf::from(&printed);
-    assert!(path.starts_with(dir.path()), "saved outside the override dir: {printed}");
+    assert!(
+        path.starts_with(dir.path()),
+        "saved outside the override dir: {printed}"
+    );
     let png = std::fs::read(&path).expect("the printed path exists");
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
 }

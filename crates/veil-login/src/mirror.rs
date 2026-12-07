@@ -60,8 +60,12 @@ fn conn_name(c: &connector::Info) -> String {
 /// Dup the DRM fd Slint opened for `primary` (same open file => same master).
 fn find_card(primary: &str) -> Option<Card> {
     for e in std::fs::read_dir("/proc/self/fd").ok()?.flatten() {
-        let Ok(fd) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
-        let Ok(target) = std::fs::read_link(e.path()) else { continue };
+        let Ok(fd) = e.file_name().to_string_lossy().parse::<i32>() else {
+            continue;
+        };
+        let Ok(target) = std::fs::read_link(e.path()) else {
+            continue;
+        };
         if !target.to_string_lossy().starts_with("/dev/dri/card") {
             continue;
         }
@@ -70,7 +74,9 @@ fn find_card(primary: &str) -> Option<Card> {
             continue;
         }
         let card = Card(File::from(unsafe { OwnedFd::from_raw_fd(dup) }));
-        let Ok(res) = card.resource_handles() else { continue };
+        let Ok(res) = card.resource_handles() else {
+            continue;
+        };
         let owns_primary = res.connectors().iter().any(|h| {
             card.get_connector(*h, false)
                 .is_ok_and(|c| conn_name(&c) == primary && c.state() == connector::State::Connected)
@@ -85,7 +91,12 @@ fn find_card(primary: &str) -> Option<Card> {
 impl Mirror {
     fn start(primary: &str) -> Option<Self> {
         let card = find_card(primary)?;
-        let mut m = Mirror { card, primary: primary.to_string(), outs: Vec::new(), tick: 0 };
+        let mut m = Mirror {
+            card,
+            primary: primary.to_string(),
+            outs: Vec::new(),
+            tick: 0,
+        };
         // None until Slint has actually modeset its own CRTC (else we could
         // grab that CRTC for ourselves).
         m.outs = m.setup()?;
@@ -98,7 +109,9 @@ impl Mirror {
         let mut used: Vec<crtc::Handle> = Vec::new();
         let mut primary_crtc = false;
         for h in res.connectors() {
-            let Ok(con) = card.get_connector(*h, false) else { continue };
+            let Ok(con) = card.get_connector(*h, false) else {
+                continue;
+            };
             if conn_name(&con) != self.primary {
                 continue;
             }
@@ -117,13 +130,17 @@ impl Mirror {
 
         let mut outs = Vec::new();
         for h in res.connectors() {
-            let Ok(con) = card.get_connector(*h, false) else { continue };
+            let Ok(con) = card.get_connector(*h, false) else {
+                continue;
+            };
             let name = conn_name(&con);
             if name == self.primary || con.state() != connector::State::Connected {
                 continue;
             }
             let infos = mode_infos(con.modes());
-            let Some((idx, info)) = best_mode(&infos) else { continue };
+            let Some((idx, info)) = best_mode(&infos) else {
+                continue;
+            };
             let (w, h2) = (info.w, info.h);
             let mode = con.modes()[idx];
             let crtc = con
@@ -176,7 +193,16 @@ impl Mirror {
             let _ = card.destroy_dumb_buffer(db);
             return Err(e);
         }
-        Ok(Secondary { name, conn, crtc, mode, db, fb, w, h })
+        Ok(Secondary {
+            name,
+            conn,
+            crtc,
+            mode,
+            db,
+            fb,
+            w,
+            h,
+        })
     }
 
     /// Per-tick housekeeping; returns whether a frame should be rendered.
@@ -192,7 +218,9 @@ impl Mirror {
         }
         if self.tick.is_multiple_of(REASSERT_EVERY) {
             for o in &self.outs {
-                let _ = self.card.set_crtc(o.crtc, Some(o.fb), (0, 0), &[o.conn], Some(o.mode));
+                let _ = self
+                    .card
+                    .set_crtc(o.crtc, Some(o.fb), (0, 0), &[o.conn], Some(o.mode));
             }
         }
         true
@@ -206,7 +234,9 @@ impl Mirror {
         let src = frame.as_bytes();
         for o in &mut self.outs {
             let pitch = o.db.pitch() as usize;
-            let Ok(mut map) = self.card.map_dumb_buffer(&mut o.db) else { continue };
+            let Ok(mut map) = self.card.map_dumb_buffer(&mut o.db) else {
+                continue;
+            };
             blit_scaled(src, sw, sh, map.as_mut(), pitch, o.w as usize, o.h as usize);
         }
     }
@@ -224,7 +254,15 @@ impl Mirror {
 
 /// Bilinear-scale RGBA `src` into XRGB8888 `dst`, keeping aspect ratio and
 /// centring (the bars keep whatever the buffer already holds: black).
-fn blit_scaled(src: &[u8], sw: usize, sh: usize, dst: &mut [u8], pitch: usize, dw: usize, dh: usize) {
+fn blit_scaled(
+    src: &[u8],
+    sw: usize,
+    sh: usize,
+    dst: &mut [u8],
+    pitch: usize,
+    dw: usize,
+    dh: usize,
+) {
     if src.len() < sw * sh * 4 || dst.len() < pitch * dh || pitch < dw * 4 {
         return;
     }
@@ -291,7 +329,8 @@ pub fn start<C: slint::ComponentHandle + 'static>(ui: &C) -> Option<MirrorHandle
     let last_render = Rc::new(Cell::new(Instant::now()));
     let snapshotting = Rc::new(Cell::new(false));
     let notifier_ok = {
-        let (dirty, last_render, snapshotting) = (dirty.clone(), last_render.clone(), snapshotting.clone());
+        let (dirty, last_render, snapshotting) =
+            (dirty.clone(), last_render.clone(), snapshotting.clone());
         ui.window()
             .set_rendering_notifier(move |state, _| {
                 // Our own snapshot render fires this too; don't count it.

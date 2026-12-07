@@ -28,7 +28,9 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
     if state.lock.is_active()
         && matches!(
             cmd,
-            InputCmd::PointerMotionAbs { .. } | InputCmd::PointerButton { .. } | InputCmd::Scroll { .. }
+            InputCmd::PointerMotionAbs { .. }
+                | InputCmd::PointerButton { .. }
+                | InputCmd::Scroll { .. }
         )
     {
         return;
@@ -208,7 +210,11 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                             if st.launcher.is_some() {
                                 st.launcher = None;
                                 mark_dirty_full(st);
-                            } else if st.supervisor.toggle_component("launch", Instant::now()).is_err() {
+                            } else if st
+                                .supervisor
+                                .toggle_component("launch", Instant::now())
+                                .is_err()
+                            {
                                 st.launcher = Some(Launcher::new());
                                 mark_dirty_full(st);
                             }
@@ -220,14 +226,25 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                             // its overlay layer and exclusive keyboard are
                             // downgraded and it never gets the keys. There is
                             // no built-in fallback; say so if it cannot start.
-                            if let Err(e) = st.supervisor.toggle_component("settings", Instant::now()) {
+                            if let Err(e) =
+                                st.supervisor.toggle_component("settings", Instant::now())
+                            {
                                 eprintln!("[veil-host] could not start the settings app: {e}");
-                                st.show_osd("SETTINGS", "Could not start the settings app", None, Duration::from_secs(3));
+                                st.show_osd(
+                                    "SETTINGS",
+                                    "Could not start the settings app",
+                                    None,
+                                    Duration::from_secs(3),
+                                );
                             }
                             return FilterResult::Intercept(());
                         }
                         if ch == 'p' {
-                            if st.supervisor.toggle_component("power", Instant::now()).is_err() {
+                            if st
+                                .supervisor
+                                .toggle_component("power", Instant::now())
+                                .is_err()
+                            {
                                 st.power_menu = Some(PowerMenu::new());
                                 mark_dirty_full(st);
                             }
@@ -249,10 +266,20 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
             if let Some(prev) = prev.filter(|p| *p != locks) {
                 let onoff = |on| if on { "On" } else { "Off" };
                 if prev.0 != locks.0 {
-                    state.show_osd("Caps Lock", onoff(locks.0), None, Duration::from_millis(1500));
+                    state.show_osd(
+                        "Caps Lock",
+                        onoff(locks.0),
+                        None,
+                        Duration::from_millis(1500),
+                    );
                 }
                 if prev.1 != locks.1 {
-                    state.show_osd("Num Lock", onoff(locks.1), None, Duration::from_millis(1500));
+                    state.show_osd(
+                        "Num Lock",
+                        onoff(locks.1),
+                        None,
+                        Duration::from_millis(1500),
+                    );
                 }
             }
             if pressed {
@@ -305,7 +332,11 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
             // an offset second screen): keep the pointer on a real one.
             let from = (state.pointer_global.0 as i32, state.pointer_global.1 as i32);
             let (cx, cy) = crate::arrange::constrain(&rects, from, (gx as i32, gy as i32));
-            let (gx, gy) = if (cx, cy) == (gx as i32, gy as i32) { (gx, gy) } else { (cx as f64, cy as f64) };
+            let (gx, gy) = if (cx, cy) == (gx as i32, gy as i32) {
+                (gx, gy)
+            } else {
+                (cx as f64, cy as f64)
+            };
             state.pointer_global = (gx, gy);
 
             // Which monitor that puts us on, then translate into ITS local
@@ -760,7 +791,9 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                         if state.request_lock() {
                             state.lock.suspend_when_locked = true;
                         } else {
-                            tracing::warn!("[idle/session] lid closed: no lock client, suspending unlocked");
+                            tracing::warn!(
+                                "[idle/session] lid closed: no lock client, suspending unlocked"
+                            );
                             state.request_suspend();
                         }
                     }
@@ -775,4 +808,3 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
 }
 
 // ─── Run loop ─────────────────────────────────────────────────────────────────
-

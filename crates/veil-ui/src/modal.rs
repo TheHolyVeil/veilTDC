@@ -41,7 +41,10 @@ use smithay_client_toolkit::reexports::protocols::ext::background_effect::v1::cl
 /// BTN_LEFT from linux/input-event-codes.h.
 const BTN_LEFT: u32 = 0x110;
 /// Used until the compositor sends its own `repeat_info`.
-const DEFAULT_REPEAT: RepeatInfo = RepeatInfo::Repeat { rate: NonZeroU32::new(25).unwrap(), delay: 400 };
+const DEFAULT_REPEAT: RepeatInfo = RepeatInfo::Repeat {
+    rate: NonZeroU32::new(25).unwrap(),
+    delay: 400,
+};
 
 /// One key press (or auto-repeat of one) delivered to the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,11 +62,19 @@ pub struct Key {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pointer {
-    Move { x: f32, y: f32 },
+    Move {
+        x: f32,
+        y: f32,
+    },
     /// Left button released where it was pressed.
-    Click { x: f32, y: f32 },
+    Click {
+        x: f32,
+        y: f32,
+    },
     /// Vertical scroll in pixels, positive down.
-    Scroll { dy: f32 },
+    Scroll {
+        dy: f32,
+    },
     Leave,
 }
 
@@ -147,7 +158,10 @@ pub fn run(app: Box<dyn ModalApp>, opts: Options) -> Result<(), Box<dyn std::err
         flush(&queue)?;
         let now = Instant::now();
         let app_tick = state.app.next_tick(now).map(|d| now + d);
-        let wake = [state.repeater.next_due(), app_tick].into_iter().flatten().min();
+        let wake = [state.repeater.next_due(), app_tick]
+            .into_iter()
+            .flatten()
+            .min();
 
         if let Some(guard) = queue.prepare_read() {
             if wait_readable(&queue, wake.map(|t| t.saturating_duration_since(now))) {
@@ -194,7 +208,10 @@ fn flush(queue: &EventQueue<State>) -> Result<(), WaylandError> {
             use rustix::time::Timespec;
             let fd = queue.as_fd();
             let mut pfd = [PollFd::new(&fd, PollFlags::OUT)];
-            let ts = Timespec { tv_sec: 0, tv_nsec: 10_000_000 };
+            let ts = Timespec {
+                tv_sec: 0,
+                tv_nsec: 10_000_000,
+            };
             let _ = poll(&mut pfd, Some(&ts));
             Ok(())
         }
@@ -210,7 +227,10 @@ fn wait_readable(queue: &EventQueue<State>, timeout: Option<Duration>) -> bool {
 
     let fd = queue.as_fd();
     let mut pfd = [PollFd::new(&fd, PollFlags::IN)];
-    let ts = timeout.map(|d| Timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ });
+    let ts = timeout.map(|d| Timespec {
+        tv_sec: d.as_secs() as _,
+        tv_nsec: d.subsec_nanos() as _,
+    });
     loop {
         match poll(&mut pfd, ts.as_ref()) {
             Ok(n) => return n > 0,
@@ -249,8 +269,21 @@ impl Repeater {
             return;
         };
         let no_repeat = key.sym.is_modifier_key()
-            || matches!(key.sym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape | Keysym::Tab | Keysym::ISO_Left_Tab);
-        self.held = (!no_repeat).then(|| (raw, key.clone(), now + Duration::from_millis(u64::from(delay))));
+            || matches!(
+                key.sym,
+                Keysym::Return
+                    | Keysym::KP_Enter
+                    | Keysym::Escape
+                    | Keysym::Tab
+                    | Keysym::ISO_Left_Tab
+            );
+        self.held = (!no_repeat).then(|| {
+            (
+                raw,
+                key.clone(),
+                now + Duration::from_millis(u64::from(delay)),
+            )
+        });
     }
 
     pub fn release(&mut self, raw: u32) {
@@ -270,14 +303,20 @@ impl Repeater {
     /// The next repeat that is due at `now`, if any. Call until `None`: after a
     /// stall several may be owed, but never more than one per interval.
     pub fn due(&mut self, now: Instant) -> Option<Key> {
-        let RepeatInfo::Repeat { rate, .. } = self.info else { return None };
+        let RepeatInfo::Repeat { rate, .. } = self.info else {
+            return None;
+        };
         let (_, key, next) = self.held.as_mut()?;
         if now < *next {
             return None;
         }
         let interval = Duration::from_micros(1_000_000 / u64::from(rate.get()));
         // Do not replay a long stall as a burst: resume from now.
-        *next = if now.saturating_duration_since(*next) > interval * 3 { now + interval } else { *next + interval };
+        *next = if now.saturating_duration_since(*next) > interval * 3 {
+            now + interval
+        } else {
+            *next + interval
+        };
         let mut k = key.clone();
         k.repeat = true;
         Some(k)
@@ -313,7 +352,13 @@ struct State {
 impl State {
     fn open_surface(&mut self, qh: &QueueHandle<Self>, namespace: &str) {
         let surface = self.compositor.create_surface(qh);
-        let ls = self.layer_shell.create_layer_surface(qh, surface, Layer::Overlay, Some(namespace), None);
+        let ls = self.layer_shell.create_layer_surface(
+            qh,
+            surface,
+            Layer::Overlay,
+            Some(namespace),
+            None,
+        );
         ls.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
         ls.set_exclusive_zone(-1);
         ls.set_size(0, 0);
@@ -326,13 +371,17 @@ impl State {
     }
 
     fn update_blur(&self) {
-        let Some(effect) = &self.bg_surface else { return };
+        let Some(effect) = &self.bg_surface else {
+            return;
+        };
         let rects = self.app.blur(self.w, self.h);
         if rects.is_empty() {
             effect.set_blur_region(None);
             return;
         }
-        let Ok(region) = Region::new(&self.compositor) else { return };
+        let Ok(region) = Region::new(&self.compositor) else {
+            return;
+        };
         for (x, y, w, h) in rects {
             region.add(x, y, w, h);
         }
@@ -355,7 +404,10 @@ impl State {
     fn make_key(&self, event: &KeyEvent) -> Key {
         Key {
             sym: event.keysym,
-            text: event.utf8.clone().filter(|s| !s.is_empty() && !s.chars().any(char::is_control)),
+            text: event
+                .utf8
+                .clone()
+                .filter(|s| !s.is_empty() && !s.chars().any(char::is_control)),
             ctrl: self.mods.ctrl,
             alt: self.mods.alt,
             shift: self.mods.shift,
@@ -367,9 +419,16 @@ impl State {
         if self.w == 0 || self.h == 0 {
             return Ok(());
         }
-        let (Some(ls), Some(pool)) = (&self.surface, &mut self.pool) else { return Ok(()) };
+        let (Some(ls), Some(pool)) = (&self.surface, &mut self.pool) else {
+            return Ok(());
+        };
         let pixels = self.app.render(self.w, self.h);
-        let (buffer, canvas) = pool.create_buffer(self.w as i32, self.h as i32, (self.w * 4) as i32, wl_shm::Format::Argb8888)?;
+        let (buffer, canvas) = pool.create_buffer(
+            self.w as i32,
+            self.h as i32,
+            (self.w * 4) as i32,
+            wl_shm::Format::Argb8888,
+        )?;
         let n = canvas.len().min(pixels.len());
         // tiny-skia gives premultiplied R,G,B,A; wl_shm Argb8888 is B,G,R,A in
         // memory (little-endian). A straight copy swaps red and blue on screen.
@@ -388,11 +447,39 @@ impl State {
 }
 
 impl CompositorHandler for State {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for State {
@@ -411,10 +498,23 @@ impl SeatHandler for State {
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 
-    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, cap: Capability) {
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
         if cap == Capability::Pointer && self.pointer.is_none() {
             let cs = self.compositor.create_surface(qh);
-            if let Ok(p) = self.seat_state.get_pointer_with_theme_and_data(qh, &seat, self.shm.wl_shm(), cs, ThemeSpec::System, ()) {
+            if let Ok(p) = self.seat_state.get_pointer_with_theme_and_data(
+                qh,
+                &seat,
+                self.shm.wl_shm(),
+                cs,
+                ThemeSpec::System,
+                (),
+            ) {
                 self.pointer = Some(p);
             }
         }
@@ -423,7 +523,13 @@ impl SeatHandler for State {
         }
     }
 
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
         if cap == Capability::Pointer {
             self.pointer = None;
         }
@@ -434,57 +540,131 @@ impl SeatHandler for State {
 }
 
 impl KeyboardHandler for State {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {}
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+    }
 
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+    ) {
         self.repeater.clear();
     }
 
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
         let key = self.make_key(&event);
         self.repeater.press(event.raw_code, &key, Instant::now());
         self.on_key(key);
     }
 
-    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        event: KeyEvent,
+    ) {
         self.repeater.release(event.raw_code);
     }
 
     /// Only sent when SCTK drives repeat through calloop, which this loop does
     /// not use: `Repeater` does it.
-    fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+    fn repeat_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
 
-    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, mods: Modifiers, _: RawModifiers, _: u32) {
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        mods: Modifiers,
+        _: RawModifiers,
+        _: u32,
+    ) {
         self.mods = mods;
     }
 
-    fn update_repeat_info(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, info: RepeatInfo) {
+    fn update_repeat_info(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        info: RepeatInfo,
+    ) {
         self.repeater.set_info(info);
     }
 }
 
 impl PointerHandler for State {
-    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
         for ev in events {
             let flow = match ev.kind {
                 PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. } => {
                     self.mouse = (ev.position.0 as f32, ev.position.1 as f32);
-                    self.app.pointer(Pointer::Move { x: self.mouse.0, y: self.mouse.1 })
+                    self.app.pointer(Pointer::Move {
+                        x: self.mouse.0,
+                        y: self.mouse.1,
+                    })
                 }
                 PointerEventKind::Leave { .. } => {
                     self.pressed = false;
                     self.app.pointer(Pointer::Leave)
                 }
-                PointerEventKind::Press { button: BTN_LEFT, .. } => {
+                PointerEventKind::Press {
+                    button: BTN_LEFT, ..
+                } => {
                     self.pressed = true;
                     Flow::Idle
                 }
-                PointerEventKind::Release { button: BTN_LEFT, .. } if self.pressed => {
+                PointerEventKind::Release {
+                    button: BTN_LEFT, ..
+                } if self.pressed => {
                     self.pressed = false;
-                    self.app.pointer(Pointer::Click { x: self.mouse.0, y: self.mouse.1 })
+                    self.app.pointer(Pointer::Click {
+                        x: self.mouse.0,
+                        y: self.mouse.1,
+                    })
                 }
                 PointerEventKind::Axis { vertical, .. } => {
-                    let dy = if vertical.absolute == 0.0 { f64::from(vertical.discrete) * 15.0 } else { vertical.absolute };
+                    let dy = if vertical.absolute == 0.0 {
+                        f64::from(vertical.discrete) * 15.0
+                    } else {
+                        vertical.absolute
+                    };
                     if dy == 0.0 {
                         Flow::Idle
                     } else {
@@ -503,8 +683,19 @@ impl LayerShellHandler for State {
         self.closing = true;
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, ls: &LayerSurface, cfg: LayerSurfaceConfigure, _: u32) {
-        if self.surface.as_ref().is_some_and(|s| s.wl_surface() == ls.wl_surface()) {
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        ls: &LayerSurface,
+        cfg: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        if self
+            .surface
+            .as_ref()
+            .is_some_and(|s| s.wl_surface() == ls.wl_surface())
+        {
             if cfg.new_size.0 > 0 {
                 self.w = cfg.new_size.0;
             }
@@ -530,7 +721,10 @@ impl BackgroundEffectHandler for State {
     }
 
     fn update_capabilities(&mut self) {
-        tracing::debug!("background effect capabilities: {:?}", self.bg.capabilities());
+        tracing::debug!(
+            "background effect capabilities: {:?}",
+            self.bg.capabilities()
+        );
     }
 }
 
@@ -549,7 +743,14 @@ mod tests {
     use super::*;
 
     fn key(sym: Keysym) -> Key {
-        Key { sym, text: None, ctrl: false, alt: false, shift: false, repeat: false }
+        Key {
+            sym,
+            text: None,
+            ctrl: false,
+            alt: false,
+            shift: false,
+            repeat: false,
+        }
     }
 
     fn ms(n: u64) -> Duration {
@@ -557,7 +758,10 @@ mod tests {
     }
 
     fn info(rate: u32, delay: u32) -> RepeatInfo {
-        RepeatInfo::Repeat { rate: NonZeroU32::new(rate).unwrap(), delay }
+        RepeatInfo::Repeat {
+            rate: NonZeroU32::new(rate).unwrap(),
+            delay,
+        }
     }
 
     #[test]
@@ -601,7 +805,15 @@ mod tests {
     fn enter_escape_tab_and_modifiers_never_repeat() {
         let t = Instant::now();
         let mut r = Repeater::new(info(25, 400));
-        for sym in [Keysym::Return, Keysym::KP_Enter, Keysym::Escape, Keysym::Tab, Keysym::Shift_L, Keysym::Control_R, Keysym::Alt_L] {
+        for sym in [
+            Keysym::Return,
+            Keysym::KP_Enter,
+            Keysym::Escape,
+            Keysym::Tab,
+            Keysym::Shift_L,
+            Keysym::Control_R,
+            Keysym::Alt_L,
+        ] {
             r.press(1, &key(sym), t);
             assert!(r.next_due().is_none(), "{sym:?}");
         }
@@ -625,7 +837,10 @@ mod tests {
         let mut r = Repeater::new(info(20, 300));
         r.press(30, &key(Keysym::Down), t);
         assert!(r.due(t + ms(10_000)).is_some());
-        assert!(r.due(t + ms(10_000)).is_none(), "resumes from now, not 190 owed repeats");
+        assert!(
+            r.due(t + ms(10_000)).is_none(),
+            "resumes from now, not 190 owed repeats"
+        );
         assert_eq!(r.next_due(), Some(t + ms(10_050)));
     }
 }

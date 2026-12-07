@@ -163,7 +163,10 @@ fn connector_name(iface: connector::Interface, id: u32) -> String {
 /// mode's; `refresh` only picks among modes of that size. A requested rate
 /// the panel doesn't offer falls back to the preferred mode with a warning
 /// rather than failing the whole backend.
-fn pick_mode(modes: &[drm::control::Mode], refresh: veil_config::RefreshPref) -> Option<drm::control::Mode> {
+fn pick_mode(
+    modes: &[drm::control::Mode],
+    refresh: veil_config::RefreshPref,
+) -> Option<drm::control::Mode> {
     use veil_config::RefreshPref;
     let first = *modes.first()?;
     let same_size = || modes.iter().filter(|m| m.size() == first.size());
@@ -173,7 +176,10 @@ fn pick_mode(modes: &[drm::control::Mode], refresh: veil_config::RefreshPref) ->
         RefreshPref::Hz(n) => {
             if let Some(m) = same_size()
                 .filter(|m| m.vrefresh() == n)
-                .max_by_key(|m| mode_mhz(m)) { *m } else {
+                .max_by_key(|m| mode_mhz(m))
+            {
+                *m
+            } else {
                 eprintln!(
                     "[veil-host] DRM: no {}x{}@{n}Hz mode, using the preferred mode",
                     first.size().0,
@@ -242,13 +248,24 @@ impl Drop for DrmOutput {
             if m.gamma.is_some() {
                 let size = m.gamma_size as usize;
                 let id = identity_ramp(size);
-                let _ = self.cards[m.card_idx].set_gamma(m.crtc, &id[..size], &id[size..2 * size], &id[2 * size..]);
+                let _ = self.cards[m.card_idx].set_gamma(
+                    m.crtc,
+                    &id[..size],
+                    &id[size..2 * size],
+                    &id[2 * size..],
+                );
             }
         }
         for m in &self.monitors {
             // Unmap before destroying the buffer the mapping points into —
             // same ordering `DumbMapping`'s own Drop would have enforced.
-            free_scanout(&self.cards[m.card_idx], &m.map_ptrs, m.map_len, m.fbs, m.bufs);
+            free_scanout(
+                &self.cards[m.card_idx],
+                &m.map_ptrs,
+                m.map_len,
+                m.fbs,
+                m.bufs,
+            );
         }
     }
 }
@@ -382,7 +399,9 @@ impl DrmOutput {
         let mut errs = Vec::new();
 
         for con in &connected {
-            let auto = if let Some(m) = pick_mode(con.modes(), refresh) { m } else {
+            let auto = if let Some(m) = pick_mode(con.modes(), refresh) {
+                m
+            } else {
                 errs.push(format!("{:?}: no modes", con.handle()));
                 continue;
             };
@@ -392,14 +411,22 @@ impl DrmOutput {
             let mode = match displays.get(&name).and_then(|d| d.mode) {
                 Some(spec) => {
                     let keys: Vec<modes::ModeKey> = con.modes().iter().map(mode_key).collect();
-                    if let Some(i) = modes::find_mode(&keys, &spec) { con.modes()[i] } else {
-                        eprintln!("[veil-host] DRM: {name} lists no {spec} mode, using the automatic one");
+                    if let Some(i) = modes::find_mode(&keys, &spec) {
+                        con.modes()[i]
+                    } else {
+                        eprintln!(
+                            "[veil-host] DRM: {name} lists no {spec} mode, using the automatic one"
+                        );
                         auto
                     }
                 }
                 None => auto,
             };
-            let auto_mode = con.modes().iter().position(|m| same_mode(m, &auto)).unwrap_or(0);
+            let auto_mode = con
+                .modes()
+                .iter()
+                .position(|m| same_mode(m, &auto))
+                .unwrap_or(0);
 
             // Pick a CRTC the connector can actually drive: walk its encoders
             // (preferring the one already in use), take the first CRTC
@@ -414,7 +441,9 @@ impl DrmOutput {
                 .filter_map(|enc| card.get_encoder(enc).ok())
                 .flat_map(|info| res.filter_crtcs(info.possible_crtcs()))
                 .find(|c| !claimed.contains(c));
-            let crtc = if let Some(c) = crtc { c } else {
+            let crtc = if let Some(c) = crtc {
+                c
+            } else {
                 errs.push(format!("{:?}: no free CRTC", con.handle()));
                 continue;
             };
@@ -747,7 +776,11 @@ impl OutputBackend for DrmOutput {
                             preferred: i == 0,
                         })
                         .collect(),
-                    current: m.modes.iter().position(|md| same_mode(md, &m.mode)).unwrap_or(0),
+                    current: m
+                        .modes
+                        .iter()
+                        .position(|md| same_mode(md, &m.mode))
+                        .unwrap_or(0),
                     auto: m.auto_mode,
                     position: (0, 0), // filled in by the compositor
                     gamma_size: m.gamma_size,
@@ -879,13 +912,19 @@ impl OutputBackend for DrmOutput {
 
     fn set_mode(&mut self, monitor: usize, mode_idx: usize) -> io::Result<()> {
         let bad = |what: &'static str| io::Error::new(io::ErrorKind::InvalidInput, what);
-        let m = self.monitors.get(monitor).ok_or_else(|| bad("no such monitor"))?;
+        let m = self
+            .monitors
+            .get(monitor)
+            .ok_or_else(|| bad("no such monitor"))?;
         let new = *m.modes.get(mode_idx).ok_or_else(|| bad("no such mode"))?;
         if same_mode(&new, &m.mode) {
             return Ok(());
         }
         if !self.seat.is_active() || !m.connected {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "the display is not active right now"));
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "the display is not active right now",
+            ));
         }
         // Retire a queued flip first, so nothing is in flight on buffers we
         // may be about to free.
@@ -906,7 +945,8 @@ impl OutputBackend for DrmOutput {
             // New size: build the new buffers first so any failure leaves the
             // old mode and buffers exactly as they were.
             let fresh = alloc_scanout(card, nw, nh)?;
-            if let Err(e) = card.set_crtc(m.crtc, Some(fresh.fbs[0]), (0, 0), &[m.conn], Some(new)) {
+            if let Err(e) = card.set_crtc(m.crtc, Some(fresh.fbs[0]), (0, 0), &[m.conn], Some(new))
+            {
                 free_scanout(card, &fresh.ptrs, fresh.len, fresh.fbs, fresh.bufs);
                 return Err(e);
             }
@@ -922,12 +962,23 @@ impl OutputBackend for DrmOutput {
             // Buffer 0 is on screen (blank); the next frame renders into 1.
             m.back = 1;
             // Neither buffer has real content: both need a full redraw.
-            let full = Rect { x: 0, y: 0, w: nw, h: nh };
+            let full = Rect {
+                x: 0,
+                y: 0,
+                w: nw,
+                h: nh,
+            };
             m.pending_damage = [full, full];
             m.flip_pending = false;
             m.needs_flip = false;
             m.modeset_err = 0;
-            free_scanout(&self.cards[self.monitors[monitor].card_idx], &old.0, old.1, old.2, old.3);
+            free_scanout(
+                &self.cards[self.monitors[monitor].card_idx],
+                &old.0,
+                old.1,
+                old.2,
+                old.3,
+            );
         }
         // A modeset can reset the LUT.
         if self.monitors[monitor].gamma.is_some() {
@@ -946,7 +997,12 @@ impl OutputBackend for DrmOutput {
         }
         match ramp {
             Some(r) if r.len() == size * 3 => m.gamma = Some(r.to_vec()),
-            Some(_) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "gamma ramp has the wrong length")),
+            Some(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "gamma ramp has the wrong length",
+                ))
+            }
             None => m.gamma = None,
         }
         self.apply_gamma(monitor)
@@ -1019,7 +1075,9 @@ impl DrmOutput {
                     m.connected = false;
                     m.flip_pending = false;
                     m.needs_flip = false;
-                    eprintln!("[veil-host] monitor {idx} unplugged; output paused until it returns");
+                    eprintln!(
+                        "[veil-host] monitor {idx} unplugged; output paused until it returns"
+                    );
                 }
                 Some(true) => {
                     m.connected = true;
@@ -1092,7 +1150,9 @@ impl DrmOutput {
             return Ok(());
         }
         let identity;
-        let ramp: &[u16] = if let Some(r) = &m.gamma { r } else {
+        let ramp: &[u16] = if let Some(r) = &m.gamma {
+            r
+        } else {
             identity = identity_ramp(size);
             &identity
         };
@@ -1106,7 +1166,9 @@ impl DrmOutput {
 /// entry `i` maps to `i / (size - 1)` of full scale.
 fn identity_ramp(size: usize) -> Vec<u16> {
     let last = size.saturating_sub(1).max(1) as u64;
-    let channel: Vec<u16> = (0..size as u64).map(|i| (i * 65_535 / last) as u16).collect();
+    let channel: Vec<u16> = (0..size as u64)
+        .map(|i| (i * 65_535 / last) as u16)
+        .collect();
     let mut ramp = Vec::with_capacity(size * 3);
     for _ in 0..3 {
         ramp.extend_from_slice(&channel);
@@ -1192,13 +1254,27 @@ fn alloc_scanout(card: &Card, width: u32, height: u32) -> io::Result<Scanout> {
             return Err(e);
         }
     };
-    debug_assert_eq!(len0, len1, "same-format double buffers must map to the same length");
-    Ok(Scanout { bufs: [b0, b1], fbs: [f0, f1], ptrs: [p0, p1], len: len0 })
+    debug_assert_eq!(
+        len0, len1,
+        "same-format double buffers must map to the same length"
+    );
+    Ok(Scanout {
+        bufs: [b0, b1],
+        fbs: [f0, f1],
+        ptrs: [p0, p1],
+        len: len0,
+    })
 }
 
 /// Unmap, unregister and free a pair of scan-out buffers (the reverse of
 /// [`alloc_scanout`]; the unmap must come before the buffers go).
-fn free_scanout(card: &Card, ptrs: &[*mut u8; 2], len: usize, fbs: [framebuffer::Handle; 2], bufs: [DumbBuffer; 2]) {
+fn free_scanout(
+    card: &Card,
+    ptrs: &[*mut u8; 2],
+    len: usize,
+    fbs: [framebuffer::Handle; 2],
+    bufs: [DumbBuffer; 2],
+) {
     for &p in ptrs {
         if !p.is_null() {
             unsafe { libc::munmap(p as *mut libc::c_void, len) };
@@ -1264,7 +1340,12 @@ fn blit_rgba_to_xrgb(
             continue;
         }
         let srow = &src[y * src_pitch..y * src_pitch + copy_w * 4];
-        for (d, s) in row.as_chunks_mut::<4>().0.iter_mut().zip(srow.as_chunks::<4>().0) {
+        for (d, s) in row
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(srow.as_chunks::<4>().0)
+        {
             d[0] = s[2]; // B
             d[1] = s[1]; // G
             d[2] = s[0]; // R
@@ -1311,8 +1392,16 @@ mod tests {
 
     #[test]
     fn cards_sort_numerically_and_ignore_other_nodes() {
-        let names = ["card10", "renderD128", "card2", "card0", "card", "card1-DP-1", "by-path"]
-            .map(String::from);
+        let names = [
+            "card10",
+            "renderD128",
+            "card2",
+            "card0",
+            "card",
+            "card1-DP-1",
+            "by-path",
+        ]
+        .map(String::from);
         assert_eq!(
             sort_cards(names),
             ["/dev/dri/card0", "/dev/dri/card2", "/dev/dri/card10"]

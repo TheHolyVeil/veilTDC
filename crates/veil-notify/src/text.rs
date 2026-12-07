@@ -30,7 +30,11 @@ pub fn clean_line(s: &str, max: usize) -> String {
     let (cut, truncated) = truncate_boundary(s, max);
     let mut out = String::with_capacity(cut.len() + 3);
     for c in cut.chars() {
-        let c = if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c };
+        let c = if matches!(c, '\n' | '\r' | '\t') {
+            ' '
+        } else {
+            c
+        };
         if is_banned(c) {
             continue;
         }
@@ -84,7 +88,10 @@ mod tests {
 
     #[test]
     fn path_rules() {
-        assert_eq!(clean_path("  /usr/share/a.png "), Some("/usr/share/a.png".into()));
+        assert_eq!(
+            clean_path("  /usr/share/a.png "),
+            Some("/usr/share/a.png".into())
+        );
         assert_eq!(clean_path(""), None);
         assert_eq!(clean_path("a\nb"), None);
         assert_eq!(clean_path(&"x".repeat(2000)), None);

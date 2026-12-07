@@ -79,7 +79,10 @@ pub fn rule_matches(rule: &str, app_id: &str, title: &str) -> bool {
 /// list (unless turned off) plus the user's own.
 pub fn float_by_rule(user: &[String], defaults: bool, app_id: &str, title: &str) -> bool {
     user.iter().any(|r| rule_matches(r, app_id, title))
-        || (defaults && DEFAULT_FLOAT_RULES.iter().any(|r| rule_matches(r, app_id, title)))
+        || (defaults
+            && DEFAULT_FLOAT_RULES
+                .iter()
+                .any(|r| rule_matches(r, app_id, title)))
 }
 
 /// Pull `r` inside `area`, shrinking it only if it cannot fit.
@@ -88,7 +91,12 @@ pub fn clamp_into(r: Rect, area: Rect) -> Rect {
     let h = r.h.min(area.h).max(1);
     let max_x = area.x + area.w as i32 - w as i32;
     let max_y = area.y + area.h as i32 - h as i32;
-    Rect { x: r.x.clamp(area.x, max_x.max(area.x)), y: r.y.clamp(area.y, max_y.max(area.y)), w, h }
+    Rect {
+        x: r.x.clamp(area.x, max_x.max(area.x)),
+        y: r.y.clamp(area.y, max_y.max(area.y)),
+        w,
+        h,
+    }
 }
 
 /// Centre a window of `size` over `over` (its parent) when there is one,
@@ -143,7 +151,12 @@ pub fn resized(start: Rect, dx: i32, dy: i32, corner: (bool, bool)) -> Rect {
     if top {
         y = start.y + start.h as i32 - h;
     }
-    Rect { x, y, w: w as u32, h: h as u32 }
+    Rect {
+        x,
+        y,
+        w: w as u32,
+        h: h as u32,
+    }
 }
 
 /// Grow (or shrink, if `by` is negative) around the centre, inside `area`.
@@ -172,15 +185,27 @@ pub fn stacking_order(floating: &[bool], n: usize) -> Vec<usize> {
 /// offset is relative to the parent's window geometry; the popup surface
 /// itself starts `geo_loc` before its own window geometry (shadow margins,
 /// CSD), so that is taken back off.
-pub fn popup_origin(parent_origin: (i32, i32), offset: (i32, i32), geo_loc: (i32, i32)) -> (i32, i32) {
-    (parent_origin.0 + offset.0 - geo_loc.0, parent_origin.1 + offset.1 - geo_loc.1)
+pub fn popup_origin(
+    parent_origin: (i32, i32),
+    offset: (i32, i32),
+    geo_loc: (i32, i32),
+) -> (i32, i32) {
+    (
+        parent_origin.0 + offset.0 - geo_loc.0,
+        parent_origin.1 + offset.1 - geo_loc.1,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const AREA: Rect = Rect { x: 0, y: 30, w: 1920, h: 1170 };
+    const AREA: Rect = Rect {
+        x: 0,
+        y: 30,
+        w: 1920,
+        h: 1170,
+    };
 
     #[test]
     fn dialogs_and_fixed_size_windows_float() {
@@ -194,11 +219,29 @@ mod tests {
 
     #[test]
     fn place_centres_over_parent_and_stays_on_screen() {
-        let parent = Rect { x: 100, y: 100, w: 800, h: 600 };
+        let parent = Rect {
+            x: 100,
+            y: 100,
+            w: 800,
+            h: 600,
+        };
         let r = place((400, 200), Some(parent), AREA);
-        assert_eq!(r, Rect { x: 300, y: 300, w: 400, h: 200 });
+        assert_eq!(
+            r,
+            Rect {
+                x: 300,
+                y: 300,
+                w: 400,
+                h: 200
+            }
+        );
         // Parent near the edge: the dialog is pulled back inside the area.
-        let edge = Rect { x: 1800, y: 1100, w: 100, h: 100 };
+        let edge = Rect {
+            x: 1800,
+            y: 1100,
+            w: 100,
+            h: 100,
+        };
         let r = place((400, 200), Some(edge), AREA);
         assert!(r.x + r.w as i32 <= AREA.x + AREA.w as i32);
         assert!(r.y + r.h as i32 <= AREA.y + AREA.h as i32);
@@ -215,7 +258,11 @@ mod tests {
         assert!(rule_matches("*suffix", "my-suffix", ""));
         assert!(!rule_matches("*suffix", "suffix-not", ""));
         assert!(rule_matches("*askpass*", "x11-ssh-askpass", ""));
-        assert!(rule_matches("title:picture-in-picture", "firefox", "Picture-in-Picture"));
+        assert!(rule_matches(
+            "title:picture-in-picture",
+            "firefox",
+            "Picture-in-Picture"
+        ));
         assert!(!rule_matches("title:", "firefox", "anything"));
         assert!(!rule_matches("", "firefox", "anything"));
         // A window with no app id never matches an app-id rule.
@@ -251,14 +298,34 @@ mod tests {
 
     #[test]
     fn oversized_window_is_shrunk_to_fit() {
-        let r = clamp_into(Rect { x: -50, y: -50, w: 5000, h: 5000 }, AREA);
+        let r = clamp_into(
+            Rect {
+                x: -50,
+                y: -50,
+                w: 5000,
+                h: 5000,
+            },
+            AREA,
+        );
         assert_eq!(r, AREA);
     }
 
     #[test]
     fn move_keeps_a_grabbable_part_visible() {
-        let start = Rect { x: 500, y: 300, w: 600, h: 400 };
-        assert_eq!(moved(start, 10, -20, AREA), Rect { x: 510, y: 280, ..start });
+        let start = Rect {
+            x: 500,
+            y: 300,
+            w: 600,
+            h: 400,
+        };
+        assert_eq!(
+            moved(start, 10, -20, AREA),
+            Rect {
+                x: 510,
+                y: 280,
+                ..start
+            }
+        );
         let far = moved(start, 99_999, 99_999, AREA);
         assert!(far.x < AREA.x + AREA.w as i32);
         assert!(far.y < AREA.y + AREA.h as i32);
@@ -269,9 +336,22 @@ mod tests {
 
     #[test]
     fn resize_pins_the_opposite_corner() {
-        let start = Rect { x: 100, y: 100, w: 400, h: 300 };
+        let start = Rect {
+            x: 100,
+            y: 100,
+            w: 400,
+            h: 300,
+        };
         // Bottom-right grab: origin fixed, size follows.
-        assert_eq!(resized(start, 50, 20, (false, false)), Rect { x: 100, y: 100, w: 450, h: 320 });
+        assert_eq!(
+            resized(start, 50, 20, (false, false)),
+            Rect {
+                x: 100,
+                y: 100,
+                w: 450,
+                h: 320
+            }
+        );
         // Top-left grab: bottom-right corner stays where it was.
         let r = resized(start, -30, -10, (true, true));
         assert_eq!((r.x + r.w as i32, r.y + r.h as i32), (500, 400));
@@ -284,7 +364,12 @@ mod tests {
 
     #[test]
     fn corner_is_the_nearest_quadrant() {
-        let r = Rect { x: 0, y: 0, w: 100, h: 100 };
+        let r = Rect {
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 100,
+        };
         assert_eq!(corner_of(r, 10, 10), (true, true));
         assert_eq!(corner_of(r, 90, 10), (false, true));
         assert_eq!(corner_of(r, 10, 90), (true, false));
@@ -293,16 +378,32 @@ mod tests {
 
     #[test]
     fn grow_stays_centred_and_bounded() {
-        let r = Rect { x: 500, y: 300, w: 400, h: 300 };
+        let r = Rect {
+            x: 500,
+            y: 300,
+            w: 400,
+            h: 300,
+        };
         let g = grown(r, 40, AREA);
-        assert_eq!(g, Rect { x: 480, y: 280, w: 440, h: 340 });
+        assert_eq!(
+            g,
+            Rect {
+                x: 480,
+                y: 280,
+                w: 440,
+                h: 340
+            }
+        );
         let s = grown(r, -9999, AREA);
         assert_eq!((s.w, s.h), (MIN_W, MIN_H));
     }
 
     #[test]
     fn floating_windows_are_stacked_above_tiled_ones() {
-        assert_eq!(stacking_order(&[false, true, false, true], 4), vec![0, 2, 1, 3]);
+        assert_eq!(
+            stacking_order(&[false, true, false, true], 4),
+            vec![0, 2, 1, 3]
+        );
         assert_eq!(stacking_order(&[], 3), vec![0, 1, 2]);
         assert_eq!(stacking_order(&[true], 0), Vec::<usize>::new());
     }

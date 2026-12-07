@@ -94,7 +94,12 @@ mod tests {
     use super::*;
 
     fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-        move |k| pairs.iter().find(|(key, _)| *key == k).map(|(_, v)| v.to_string())
+        move |k| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == k)
+                .map(|(_, v)| v.to_string())
+        }
     }
 
     #[test]
@@ -104,7 +109,10 @@ mod tests {
         assert!(!should_export(env_of(&[("WAYLAND_DISPLAY", "wayland-0")])));
         assert!(!should_export(env_of(&[("DISPLAY", ":0")])));
         // Empty values count as unset (veil-session `unset`s, shells sometimes blank).
-        assert!(should_export(env_of(&[("WAYLAND_DISPLAY", ""), ("DISPLAY", "")])));
+        assert!(should_export(env_of(&[
+            ("WAYLAND_DISPLAY", ""),
+            ("DISPLAY", "")
+        ])));
         // Explicit opt-out wins.
         assert!(!should_export(env_of(&[("VEIL_NO_ENV_EXPORT", "1")])));
     }

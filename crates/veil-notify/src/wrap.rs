@@ -37,7 +37,11 @@ enum Tok {
 fn tokens(spans: &[Span]) -> Vec<Tok> {
     let mut out = Vec::new();
     for s in spans {
-        let style = Style { bold: s.bold, italic: s.italic, underline: s.underline };
+        let style = Style {
+            bold: s.bold,
+            italic: s.italic,
+            underline: s.underline,
+        };
         let mut word = String::new();
         let flush = |word: &mut String, out: &mut Vec<Tok>| {
             if !word.is_empty() {
@@ -77,7 +81,10 @@ impl Wrapper<'_> {
         self.cur_w += (self.measure)(text, style.bold);
         match self.cur.last_mut() {
             Some(r) if r.style == style => r.text.push_str(text),
-            _ => self.cur.push(Run { text: text.to_string(), style }),
+            _ => self.cur.push(Run {
+                text: text.to_string(),
+                style,
+            }),
         }
     }
 
@@ -111,12 +118,23 @@ impl Wrapper<'_> {
 
     fn word(&mut self, word: &str, style: Style) {
         let ww = (self.measure)(word, style.bold);
-        let sw = if self.pending_space && !self.cur.is_empty() { self.space_w } else { 0.0 };
+        let sw = if self.pending_space && !self.cur.is_empty() {
+            self.space_w
+        } else {
+            0.0
+        };
         if self.cur.is_empty() {
             self.place_on_empty_line(word, style);
         } else if self.cur_w + sw + ww <= self.max {
             if sw > 0.0 {
-                self.push(" ", Style { bold: false, italic: false, underline: false });
+                self.push(
+                    " ",
+                    Style {
+                        bold: false,
+                        italic: false,
+                        underline: false,
+                    },
+                );
             }
             self.push(word, style);
         } else {
@@ -132,7 +150,12 @@ fn line_width(line: &Line, measure: Measure<'_>) -> f32 {
 }
 
 /// Wrap `spans` to `max_width`, at most `max_lines` lines (at least 1).
-pub fn wrap_spans(spans: &[Span], max_width: f32, max_lines: usize, measure: Measure<'_>) -> Vec<Line> {
+pub fn wrap_spans(
+    spans: &[Span],
+    max_width: f32,
+    max_lines: usize,
+    measure: Measure<'_>,
+) -> Vec<Line> {
     let max_lines = max_lines.max(1);
     let space_w = measure(" ", false);
     let mut w = Wrapper {
@@ -149,7 +172,8 @@ pub fn wrap_spans(spans: &[Span], max_width: f32, max_lines: usize, measure: Mea
             Tok::Space => w.pending_space = !w.cur.is_empty(),
             Tok::Newline => {
                 // Two or more newlines in a row make a single blank line.
-                let blank_already = w.cur.is_empty() && w.lines.last().is_some_and(std::vec::Vec::is_empty);
+                let blank_already =
+                    w.cur.is_empty() && w.lines.last().is_some_and(std::vec::Vec::is_empty);
                 if !blank_already {
                     w.end_line();
                 }
@@ -192,7 +216,10 @@ fn ellipsize_line(line: &mut Line, max: f32, measure: Measure<'_>) {
     }
     match line.last_mut() {
         Some(r) if r.style == style => r.text.push('\u{2026}'),
-        _ => line.push(Run { text: "\u{2026}".into(), style }),
+        _ => line.push(Run {
+            text: "\u{2026}".into(),
+            style,
+        }),
     }
 }
 
@@ -225,7 +252,10 @@ mod tests {
     fn wraps_at_spaces_and_collapses_runs_of_them() {
         assert_eq!(wrap("aaa bbb ccc", 70.0, 5), vec!["aaa bbb", "ccc"]);
         assert_eq!(wrap("aaa     bbb", 200.0, 5), vec!["aaa bbb"]);
-        assert_eq!(wrap("aaa bbb ccc ddd", 40.0, 5), vec!["aaa", "bbb", "ccc", "ddd"]);
+        assert_eq!(
+            wrap("aaa bbb ccc ddd", 40.0, 5),
+            vec!["aaa", "bbb", "ccc", "ddd"]
+        );
     }
 
     #[test]
@@ -249,7 +279,9 @@ mod tests {
         // bold is 12 px a character: "aa bb" is 58 px, "cc" does not fit after it
         let lines = wrap_spans(&spans, 60.0, 5, &mut m);
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].iter().any(|r| r.text.contains("aa") && r.style.bold));
+        assert!(lines[0]
+            .iter()
+            .any(|r| r.text.contains("aa") && r.style.bold));
         assert_eq!(lines[1][0].text, "cc");
         assert!(!lines[1][0].style.bold);
     }
@@ -257,12 +289,24 @@ mod tests {
     #[test]
     fn too_many_lines_end_in_an_ellipsis_that_fits() {
         let out = wrap("aaa bbb ccc ddd eee", 40.0, 2);
-        assert_eq!(out, vec!["aaa", "bbb\u{2026}"], "\"bbb…\" is exactly 40 px, so nothing more is cut");
-        assert_eq!(wrap("aaa bbb ccc", 30.0, 2), vec!["aaa", "bb\u{2026}"], "here it has to shrink to fit");
+        assert_eq!(
+            out,
+            vec!["aaa", "bbb\u{2026}"],
+            "\"bbb…\" is exactly 40 px, so nothing more is cut"
+        );
+        assert_eq!(
+            wrap("aaa bbb ccc", 30.0, 2),
+            vec!["aaa", "bb\u{2026}"],
+            "here it has to shrink to fit"
+        );
         for line in &out {
             assert!(m(line, false) <= 40.0, "{line:?} does not fit");
         }
-        assert_eq!(wrap("aaa bbb", 40.0, 2), vec!["aaa", "bbb"], "fits exactly: no ellipsis");
+        assert_eq!(
+            wrap("aaa bbb", 40.0, 2),
+            vec!["aaa", "bbb"],
+            "fits exactly: no ellipsis"
+        );
     }
 
     #[test]
@@ -276,16 +320,30 @@ mod tests {
         };
         let alphabet: Vec<char> = "ab cd\nefgh <b>ij</b> klmnopqrstuvwxyz  ".chars().collect();
         for _ in 0..2000 {
-            let input: String = (0..next(80)).map(|_| alphabet[next(alphabet.len() as u64) as usize]).collect();
+            let input: String = (0..next(80))
+                .map(|_| alphabet[next(alphabet.len() as u64) as usize])
+                .collect();
             let width = 20.0 + next(180) as f32;
             let spans = markup::parse(&input);
             let lines = wrap_spans(&spans, width, 1000, &mut m);
             for l in &lines {
                 let w: f32 = l.iter().map(|r| m(&r.text, r.style.bold)).sum();
-                assert!(w <= width + 0.01 || l.iter().map(|r| r.text.chars().count()).sum::<usize>() == 1, "{l:?} wider than {width}");
+                assert!(
+                    w <= width + 0.01
+                        || l.iter().map(|r| r.text.chars().count()).sum::<usize>() == 1,
+                    "{l:?} wider than {width}"
+                );
             }
-            let before: String = markup::plain(&spans).chars().filter(|c| !c.is_whitespace()).collect();
-            let after: String = lines.iter().flatten().flat_map(|r| r.text.chars()).filter(|c| !c.is_whitespace()).collect();
+            let before: String = markup::plain(&spans)
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
+            let after: String = lines
+                .iter()
+                .flatten()
+                .flat_map(|r| r.text.chars())
+                .filter(|c| !c.is_whitespace())
+                .collect();
             assert_eq!(before, after, "text changed for {input:?} at {width}");
             let capped = wrap_spans(&spans, width, 2, &mut m);
             assert!(capped.len() <= 2);

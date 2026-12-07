@@ -84,7 +84,12 @@ fn empty_rect(w: u32, h: u32) -> (i32, i32, u32, u32) {
     let text_w = EMPTY_MSG.len() as u32 * APPROX_CHAR_W;
     let bw = text_w + OUTER * 4;
     let bh = OUTER * 2 + HEADER_H + 20;
-    ((w as i32 - bw as i32) / 2, (h as i32 - bh as i32) / 2, bw, bh)
+    (
+        (w as i32 - bw as i32) / 2,
+        (h as i32 - bh as i32) / 2,
+        bw,
+        bh,
+    )
 }
 
 enum Thumb {
@@ -295,13 +300,22 @@ impl WallpaperChooser {
         };
         if self.items.is_empty() {
             let (ex, ey, ew, eh) = empty_rect(w, h);
-            return if inside(ex, ey, ew, eh) { Hit::Panel } else { Hit::Outside };
+            return if inside(ex, ey, ew, eh) {
+                Hit::Panel
+            } else {
+                Hit::Outside
+            };
         }
         let g = geometry(w, h);
         if !inside(g.x, g.y, g.w, g.h) {
             return Hit::Outside;
         }
-        if inside(g.grid_x, g.grid_y, g.cols as u32 * CELL_W, g.rows as u32 * CELL_H) {
+        if inside(
+            g.grid_x,
+            g.grid_y,
+            g.cols as u32 * CELL_W,
+            g.rows as u32 * CELL_H,
+        ) {
             let c = (x - g.grid_x) as usize / CELL_W as usize;
             let r = (y - g.grid_y) as usize / CELL_H as usize;
             let slot = (self.scroll_row + r) * g.cols + c;
@@ -325,7 +339,14 @@ impl WallpaperChooser {
     }
 
     /// Draw the panel centred on a `w`×`h` RGBA buffer.
-    pub fn draw(&self, theme: &veil_config::Theme, ts: &mut TextSystem, back: &mut [u8], w: u32, h: u32) {
+    pub fn draw(
+        &self,
+        theme: &veil_config::Theme,
+        ts: &mut TextSystem,
+        back: &mut [u8],
+        w: u32,
+        h: u32,
+    ) {
         let n = self.items.len();
         let font_size = 13.0_f32;
         if n == 0 {
@@ -333,9 +354,29 @@ impl WallpaperChooser {
             fill_rect(back, w, h, x - 2, y - 2, bw + 4, bh + 4, theme.border);
             fill_rect(back, w, h, x, y, bw, bh, theme.panel_bg);
             let tx = x + (OUTER * 2) as i32;
-            ts.draw_rgba(back, w, h, EMPTY_MSG, tx as f32, (y + OUTER as i32) as f32, Role::UI, font_size, theme.header);
+            ts.draw_rgba(
+                back,
+                w,
+                h,
+                EMPTY_MSG,
+                tx as f32,
+                (y + OUTER as i32) as f32,
+                Role::UI,
+                font_size,
+                theme.header,
+            );
             let hint_y = y + (OUTER + HEADER_H) as i32;
-            ts.draw_rgba(back, w, h, "ESC CLOSE", tx as f32, hint_y as f32, Role::UI, font_size, theme.text_dim);
+            ts.draw_rgba(
+                back,
+                w,
+                h,
+                "ESC CLOSE",
+                tx as f32,
+                hint_y as f32,
+                Role::UI,
+                font_size,
+                theme.text_dim,
+            );
             return;
         }
         let g = geometry(w, h);
@@ -361,7 +402,11 @@ impl WallpaperChooser {
         );
 
         let (char_w, _) = ts.measure("M", Role::UI, font_size);
-        let max_chars = if char_w > 0.0 { (THUMB_W as f32 / char_w) as usize } else { 20 };
+        let max_chars = if char_w > 0.0 {
+            (THUMB_W as f32 / char_w) as usize
+        } else {
+            20
+        };
         for r in 0..g.rows {
             for c in 0..g.cols {
                 let slot = (self.scroll_row + r) * g.cols + c;
@@ -373,7 +418,16 @@ impl WallpaperChooser {
                 let selected = slot == self.selected;
                 if selected {
                     fill_rect(back, w, h, cx, cy, CELL_W, CELL_H, theme.accent);
-                    fill_rect(back, w, h, cx + 3, cy + 3, CELL_W - 6, CELL_H - 6, theme.highlight);
+                    fill_rect(
+                        back,
+                        w,
+                        h,
+                        cx + 3,
+                        cy + 3,
+                        CELL_W - 6,
+                        CELL_H - 6,
+                        theme.highlight,
+                    );
                 }
                 let tx = cx + CELL_PAD as i32;
                 let ty = cy + CELL_PAD as i32;
@@ -381,11 +435,31 @@ impl WallpaperChooser {
                     Thumb::Loaded(px) => blit_thumb(back, w, h, tx, ty, px),
                     Thumb::Unloaded => {
                         fill_rect(back, w, h, tx, ty, THUMB_W, THUMB_H, theme.text_dim);
-                        ts.draw_rgba(back, w, h, "LOADING", (tx + 8) as f32, (ty + 8) as f32, Role::UI, font_size, theme.panel_bg);
+                        ts.draw_rgba(
+                            back,
+                            w,
+                            h,
+                            "LOADING",
+                            (tx + 8) as f32,
+                            (ty + 8) as f32,
+                            Role::UI,
+                            font_size,
+                            theme.panel_bg,
+                        );
                     }
                     Thumb::Failed => {
                         fill_rect(back, w, h, tx, ty, THUMB_W, THUMB_H, theme.text_dim);
-                        ts.draw_rgba(back, w, h, "CANT LOAD", (tx + 8) as f32, (ty + 8) as f32, Role::UI, font_size, theme.panel_bg);
+                        ts.draw_rgba(
+                            back,
+                            w,
+                            h,
+                            "CANT LOAD",
+                            (tx + 8) as f32,
+                            (ty + 8) as f32,
+                            Role::UI,
+                            font_size,
+                            theme.panel_bg,
+                        );
                     }
                 }
                 let mut name = self.items[slot]
@@ -397,7 +471,11 @@ impl WallpaperChooser {
                     name.insert_str(0, "* ");
                 }
                 if name.chars().count() > max_chars {
-                    name = name.chars().take(max_chars.saturating_sub(2)).collect::<String>() + "..";
+                    name = name
+                        .chars()
+                        .take(max_chars.saturating_sub(2))
+                        .collect::<String>()
+                        + "..";
                 }
                 let color = if selected { theme.header } else { theme.text };
                 ts.draw_rgba(
@@ -423,7 +501,16 @@ impl WallpaperChooser {
             let thumb_h = (bar_h * g.rows as u32 / total as u32).max(16);
             let travel = bar_h - thumb_h;
             let off = travel * self.scroll_row as u32 / (total - g.rows) as u32;
-            fill_rect(back, w, h, bar_x, g.grid_y + off as i32, BAR_W, thumb_h, theme.accent);
+            fill_rect(
+                back,
+                w,
+                h,
+                bar_x,
+                g.grid_y + off as i32,
+                BAR_W,
+                thumb_h,
+                theme.accent,
+            );
         }
     }
 }
@@ -491,12 +578,21 @@ mod tests {
 
     #[test]
     fn geometry_fits_the_screen() {
-        for (w, h) in [(1920, 1080), (2560, 1440), (1280, 720), (640, 480), (200, 100)] {
+        for (w, h) in [
+            (1920, 1080),
+            (2560, 1440),
+            (1280, 720),
+            (640, 480),
+            (200, 100),
+        ] {
             let g = geometry(w, h);
             assert!(g.cols >= 1 && g.rows >= 1);
             if w >= 1280 {
                 assert!(g.x >= 0 && g.y >= 0, "{w}x{h}: {g:?}");
-                assert!(g.x as u32 + g.w <= w && g.y as u32 + g.h <= h, "{w}x{h}: {g:?}");
+                assert!(
+                    g.x as u32 + g.w <= w && g.y as u32 + g.h <= h,
+                    "{w}x{h}: {g:?}"
+                );
             }
         }
         let g = geometry(1920, 1080);
@@ -556,7 +652,10 @@ mod tests {
         assert_eq!(c.hit_test(cx, cy, w, h), Hit::Wallpaper(first));
         // Second row, second column.
         let (cx, cy) = (g.grid_x + CELL_W as i32 + 20, g.grid_y + CELL_H as i32 + 20);
-        assert_eq!(c.hit_test(cx, cy, w, h), Hit::Wallpaper(c.items[g.cols + 1].file_idx));
+        assert_eq!(
+            c.hit_test(cx, cy, w, h),
+            Hit::Wallpaper(c.items[g.cols + 1].file_idx)
+        );
         // Title bar is panel, far corner is outside.
         assert_eq!(c.hit_test(g.x + 5, g.y + 5, w, h), Hit::Panel);
         assert_eq!(c.hit_test(2, 2, w, h), Hit::Outside);
@@ -564,7 +663,10 @@ mod tests {
         c.end();
         let top = c.scroll_row * g.cols;
         let (cx, cy) = (g.grid_x + 20, g.grid_y + 20);
-        assert_eq!(c.hit_test(cx, cy, w, h), Hit::Wallpaper(c.items[top].file_idx));
+        assert_eq!(
+            c.hit_test(cx, cy, w, h),
+            Hit::Wallpaper(c.items[top].file_idx)
+        );
     }
 
     #[test]
@@ -573,10 +675,19 @@ mod tests {
         let (w, h) = (1280u32, 720u32);
         let (ex, ey, ew, eh) = empty_rect(w, h);
         assert_eq!(c.hit_test(ex + 1, ey + 1, w, h), Hit::Panel);
-        assert_eq!(c.hit_test(ex + ew as i32 + 5, ey + eh as i32 + 5, w, h), Hit::Outside);
+        assert_eq!(
+            c.hit_test(ex + ew as i32 + 5, ey + eh as i32 + 5, w, h),
+            Hit::Outside
+        );
         let mut buf = vec![0u8; (w * h * 4) as usize];
         let mut ts = veil_text::TextSystem::new(&veil_text::FontConfig::default());
-        c.draw(&veil_config::Theme::for_name(veil_config::ThemeName::Default), &mut ts, &mut buf, w, h);
+        c.draw(
+            &veil_config::Theme::for_name(veil_config::ThemeName::Default),
+            &mut ts,
+            &mut buf,
+            w,
+            h,
+        );
         assert!(buf.iter().any(|&b| b != 0), "message box was not drawn");
     }
 
@@ -596,6 +707,12 @@ mod tests {
         c.set_view(g.cols, g.rows);
         let mut buf = vec![0u8; (w * h * 4) as usize];
         let mut ts = veil_text::TextSystem::new(&veil_text::FontConfig::default());
-        c.draw(&veil_config::Theme::for_name(veil_config::ThemeName::Default), &mut ts, &mut buf, w, h);
+        c.draw(
+            &veil_config::Theme::for_name(veil_config::ThemeName::Default),
+            &mut ts,
+            &mut buf,
+            w,
+            h,
+        );
     }
 }

@@ -62,7 +62,9 @@ pub fn build(name: &str, s: &BarSettings) -> Result<Box<dyn Widget>, String> {
         "media" => Box::new(MediaWidget::new()),
         "weather" => match &s.weather {
             Some(w) => Box::new(WeatherWidget::new(w)),
-            None => return Err("weather needs bar.widgets.weather = { lat = ..., lon = ... }".into()),
+            None => {
+                return Err("weather needs bar.widgets.weather = { lat = ..., lon = ... }".into())
+            }
         },
         "systray" => Box::new(SystrayWidget::new()),
         "notifications" => Box::new(NotificationsWidget::new()),
@@ -85,8 +87,16 @@ mod tests {
 
     fn settings() -> BarSettings {
         BarSettings {
-            weather: Some(WeatherSettings { lat: 1.0, lon: 2.0, units: "metric".into() }),
-            custom: vec![CustomCfg { name: "up".into(), command: "true".into(), interval: 30 }],
+            weather: Some(WeatherSettings {
+                lat: 1.0,
+                lon: 2.0,
+                units: "metric".into(),
+            }),
+            custom: vec![CustomCfg {
+                name: "up".into(),
+                command: "true".into(),
+                interval: 30,
+            }],
             ..Default::default()
         }
     }
@@ -97,7 +107,10 @@ mod tests {
         // media and systray talk to the session bus (the tray would even
         // claim the StatusNotifierWatcher name on the real desktop), so unit
         // tests leave them out; their pure parts are tested in their modules.
-        for name in BUILTIN.into_iter().filter(|n| !matches!(*n, "media" | "systray")) {
+        for name in BUILTIN
+            .into_iter()
+            .filter(|n| !matches!(*n, "media" | "systray"))
+        {
             let w = build(name, &s).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(w.name(), name, "registry name and widget name must agree");
         }
@@ -106,7 +119,10 @@ mod tests {
 
     #[test]
     fn the_settings_catalogue_names_the_same_widgets_as_the_registry() {
-        let catalogue: Vec<&str> = veil_config::schema::BAR_WIDGETS.iter().map(|(n, _)| *n).collect();
+        let catalogue: Vec<&str> = veil_config::schema::BAR_WIDGETS
+            .iter()
+            .map(|(n, _)| *n)
+            .collect();
         assert_eq!(catalogue, BUILTIN, "veil-config's BAR_WIDGETS (the settings picker) and BUILTIN must list the same widgets");
     }
 
@@ -115,13 +131,24 @@ mod tests {
         let s = BarSettings::default();
         assert!(build("nonsense", &s).is_err());
         assert!(build("custom:missing", &s).is_err());
-        assert!(build("weather", &s).err().expect("an error").contains("lat"), "weather without coordinates explains itself");
+        assert!(
+            build("weather", &s)
+                .err()
+                .expect("an error")
+                .contains("lat"),
+            "weather without coordinates explains itself"
+        );
     }
 
     #[test]
     fn options_key_changes_only_with_the_widgets_own_settings() {
         let mut s = settings();
-        let before = (options_key("clock", &s), options_key("disk", &s), options_key("custom:up", &s), options_key("cpu", &s));
+        let before = (
+            options_key("clock", &s),
+            options_key("disk", &s),
+            options_key("custom:up", &s),
+            options_key("cpu", &s),
+        );
         s.clock_format = "%H:%M".into();
         assert_ne!(options_key("clock", &s), before.0);
         assert_eq!(options_key("disk", &s), before.1);

@@ -64,13 +64,25 @@ pub fn clamp_region(x: i32, y: i32, w: i32, h: i32, out_w: u32, out_h: u32) -> O
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
-    Some(Region { x: x0 as u32, y: y0 as u32, w: (x1 - x0) as u32, h: (y1 - y0) as u32 })
+    Some(Region {
+        x: x0 as u32,
+        y: y0 as u32,
+        w: (x1 - x0) as u32,
+        h: (y1 - y0) as u32,
+    })
 }
 
 /// Copy `r` out of the RGBA frame `src` (`sw`×`sh`) into `dst`, rows
 /// `stride` bytes apart, as `Xrgb8888` (memory order B, G, R, X).
 /// `false` if anything would be out of bounds.
-pub fn copy_region_xrgb(src: &[u8], sw: u32, sh: u32, r: &Region, dst: &mut [u8], stride: usize) -> bool {
+pub fn copy_region_xrgb(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    r: &Region,
+    dst: &mut [u8],
+    stride: usize,
+) -> bool {
     let (sw_, rw, rh) = (sw as usize, r.w as usize, r.h as usize);
     if r.x + r.w > sw || r.y + r.h > sh || src.len() < sw_ * sh as usize * 4 || rw == 0 || rh == 0 {
         return false;
@@ -116,7 +128,9 @@ pub struct Screencopy {
 impl Screencopy {
     pub fn new(dh: &DisplayHandle) -> Self {
         dh.create_global::<State, ZwlrScreencopyManagerV1, ()>(VERSION, ());
-        Self { pending: Vec::new() }
+        Self {
+            pending: Vec::new(),
+        }
     }
 
     pub fn has_pending(&self) -> bool {
@@ -131,7 +145,9 @@ fn send_ready(frame: &ZwlrScreencopyFrameV1, with_damage: bool, r: &Region) {
     frame.flags(zwlr_screencopy_frame_v1::Flags::empty());
     // Wall-clock stamp: grim and recorders ignore it, and the shipped frame
     // carries no presentation time to report.
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let d = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let secs = d.as_secs();
     frame.ready((secs >> 32) as u32, secs as u32, d.subsec_nanos());
 }
@@ -190,13 +206,24 @@ fn start_frame(
     let region = mon.and_then(|i| {
         let m = &state.monitors[i];
         match rect {
-            None => clamp_region(0, 0, m.output_w as i32, m.output_h as i32, m.output_w, m.output_h),
+            None => clamp_region(
+                0,
+                0,
+                m.output_w as i32,
+                m.output_h as i32,
+                m.output_w,
+                m.output_h,
+            ),
             Some((x, y, w, h)) => clamp_region(x, y, w, h, m.output_w, m.output_h),
         }
     });
     let frame = data_init.init(
         id,
-        FrameData { monitor: mon.unwrap_or(0), region, used: AtomicBool::new(false) },
+        FrameData {
+            monitor: mon.unwrap_or(0),
+            region,
+            used: AtomicBool::new(false),
+        },
     );
     match region {
         Some(r) => {
@@ -217,7 +244,10 @@ fn handle_copy(
     with_damage: bool,
 ) {
     if data.used.swap(true, Ordering::Relaxed) {
-        frame.post_error(zwlr_screencopy_frame_v1::Error::AlreadyUsed, "the frame was already copied");
+        frame.post_error(
+            zwlr_screencopy_frame_v1::Error::AlreadyUsed,
+            "the frame was already copied",
+        );
         return;
     }
     let Some(region) = data.region else {
@@ -239,8 +269,18 @@ fn handle_copy(
         );
         return;
     }
-    let p = Pending { frame: frame.clone(), buffer, monitor: data.monitor, region, with_damage };
-    let last = if with_damage { None } else { state.monitors.get(p.monitor) };
+    let p = Pending {
+        frame: frame.clone(),
+        buffer,
+        monitor: data.monitor,
+        region,
+        with_damage,
+    };
+    let last = if with_damage {
+        None
+    } else {
+        state.monitors.get(p.monitor)
+    };
     if let Some(m) = last {
         if let Some(src) = &m.prev_frame {
             complete(&p, src, m.output_w, m.output_h);
@@ -280,9 +320,21 @@ impl Dispatch<ZwlrScreencopyManagerV1, (), State> for State {
                 start_frame(state, data_init, frame, &output, None);
             }
             zwlr_screencopy_manager_v1::Request::CaptureOutputRegion {
-                frame, output, x, y, width, height, ..
+                frame,
+                output,
+                x,
+                y,
+                width,
+                height,
+                ..
             } => {
-                start_frame(state, data_init, frame, &output, Some((x, y, width, height)));
+                start_frame(
+                    state,
+                    data_init,
+                    frame,
+                    &output,
+                    Some((x, y, width, height)),
+                );
             }
             _ => {}
         }
@@ -320,9 +372,33 @@ mod tests {
 
     #[test]
     fn clamp_keeps_inside_and_trims_overhang() {
-        assert_eq!(clamp_region(10, 20, 30, 40, 100, 100), Some(Region { x: 10, y: 20, w: 30, h: 40 }));
-        assert_eq!(clamp_region(-5, -5, 20, 20, 100, 100), Some(Region { x: 0, y: 0, w: 15, h: 15 }));
-        assert_eq!(clamp_region(90, 90, 50, 50, 100, 100), Some(Region { x: 90, y: 90, w: 10, h: 10 }));
+        assert_eq!(
+            clamp_region(10, 20, 30, 40, 100, 100),
+            Some(Region {
+                x: 10,
+                y: 20,
+                w: 30,
+                h: 40
+            })
+        );
+        assert_eq!(
+            clamp_region(-5, -5, 20, 20, 100, 100),
+            Some(Region {
+                x: 0,
+                y: 0,
+                w: 15,
+                h: 15
+            })
+        );
+        assert_eq!(
+            clamp_region(90, 90, 50, 50, 100, 100),
+            Some(Region {
+                x: 90,
+                y: 90,
+                w: 10,
+                h: 10
+            })
+        );
     }
 
     #[test]
@@ -342,7 +418,12 @@ mod tests {
             1, 2, 3, 9, 4, 5, 6, 9, //
             7, 8, 10, 9, 11, 12, 13, 9,
         ];
-        let r = Region { x: 1, y: 0, w: 1, h: 2 };
+        let r = Region {
+            x: 1,
+            y: 0,
+            w: 1,
+            h: 2,
+        };
         let mut dst = [0xEEu8; 16];
         assert!(copy_region_xrgb(&src, 2, 2, &r, &mut dst, 8));
         assert_eq!(&dst[0..4], &[6, 5, 4, 255]); // pixel (1,0): B,G,R,X
@@ -354,9 +435,19 @@ mod tests {
     fn copy_refuses_out_of_bounds_and_short_buffers() {
         let src = [0u8; 16];
         let mut dst = [0u8; 16];
-        let far = Region { x: 1, y: 1, w: 2, h: 1 };
+        let far = Region {
+            x: 1,
+            y: 1,
+            w: 2,
+            h: 1,
+        };
         assert!(!copy_region_xrgb(&src, 2, 2, &far, &mut dst, 8));
-        let r = Region { x: 0, y: 0, w: 2, h: 2 };
+        let r = Region {
+            x: 0,
+            y: 0,
+            w: 2,
+            h: 2,
+        };
         assert!(!copy_region_xrgb(&src, 2, 2, &r, &mut dst[..11], 8)); // dst too short
         assert!(!copy_region_xrgb(&src, 2, 2, &r, &mut dst, 4)); // stride < row
         assert!(!copy_region_xrgb(&src[..8], 2, 2, &r, &mut dst, 8)); // src too short

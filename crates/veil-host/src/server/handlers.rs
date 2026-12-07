@@ -270,7 +270,9 @@ impl CompositorHandler for State {
                 let old = if self.layer_dying.contains_key(&surface.id()) {
                     None
                 } else {
-                    self.surface_buffers.remove(&surface.id()).map(|b| (b.w, b.h))
+                    self.surface_buffers
+                        .remove(&surface.id())
+                        .map(|b| (b.w, b.h))
                 };
                 if let Some((m, r)) = toplevel_rect_for(self, surface) {
                     let d = surface_damage(r, surface, &[old]);
@@ -298,7 +300,11 @@ impl CompositorHandler for State {
         // Floating windows: apply the new-window rules at the first commit
         // (fixed-size windows only show their size limits then), and place a
         // floating window once its natural size is known.
-        if let Some(tl) = self.toplevels.iter().find(|t| t.wl_surface().as_ref() == Some(surface)) {
+        if let Some(tl) = self
+            .toplevels
+            .iter()
+            .find(|t| t.wl_surface().as_ref() == Some(surface))
+        {
             let monitor = tl.monitor;
             let unplaced = tl.floating && tl.float_rect.is_none();
             let first = !tl.float_checked;
@@ -465,7 +471,8 @@ impl XdgShellHandler for State {
         // and those grabs would fight it. Keyboard focus stays on the parent
         // toplevel, which both Qt and GTK handle for menu navigation. The
         // seat/serial aren't validated — Veil has a single seat.
-        self.popup_grabs.retain(smithay::wayland::shell::xdg::PopupSurface::alive);
+        self.popup_grabs
+            .retain(smithay::wayland::shell::xdg::PopupSurface::alive);
         self.popup_grabs.push(surface);
     }
     fn reposition_request(
@@ -494,7 +501,11 @@ impl XdgShellHandler for State {
         let wl = surface.wl_surface().clone();
         // The window's own monitor, not the one under the pointer (S10).
         let idx = window_monitor(self, &wl).unwrap_or_else(|| active_monitor_idx(self));
-        tracing::info!(monitor = idx, active = active_monitor_idx(self), "xdg fullscreen_request");
+        tracing::info!(
+            monitor = idx,
+            active = active_monitor_idx(self),
+            "xdg fullscreen_request"
+        );
         let ws = self.monitors[idx].active_workspace;
         if let Some(i) = self
             .toplevels
@@ -544,4 +555,3 @@ impl SeatHandler for State {
         mark_dirty_full(self);
     }
 }
-

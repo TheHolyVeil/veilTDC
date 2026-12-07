@@ -98,7 +98,11 @@ pub fn choose(outputs: &[Output]) -> Option<Pick> {
                 // On a full tie the alphabetically first name wins.
                 .then_with(|| ob.name.cmp(&oa.name))
         })
-        .map(|(o, i, m)| Pick { name: o.name.clone(), mode_index: i, mode: m.clone() })
+        .map(|(o, i, m)| Pick {
+            name: o.name.clone(),
+            mode_index: i,
+            mode: m.clone(),
+        })
 }
 
 fn probe() -> Vec<Output> {
@@ -116,16 +120,24 @@ fn probe() -> Vec<Output> {
 
     let mut outputs = Vec::new();
     for (_, path) in cards {
-        let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(&path) else {
+        let Ok(file) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+        else {
             continue;
         };
         let card = Card(file);
-        let Ok(res) = card.resource_handles() else { continue };
+        let Ok(res) = card.resource_handles() else {
+            continue;
+        };
         for h in res.connectors() {
             // force_probe: don't trust the kernel's cached list. At boot a
             // DP monitor can still be mid-EDID-read and report a stub list
             // (9 modes, 720p preferred) instead of its real 27.
-            let Ok(con) = card.get_connector(*h, true) else { continue };
+            let Ok(con) = card.get_connector(*h, true) else {
+                continue;
+            };
             if con.state() != connector::State::Connected {
                 continue;
             }
@@ -141,7 +153,11 @@ fn probe() -> Vec<Output> {
 /// Probe until the connector/mode counts stop changing (monitors that are
 /// still waking up report partial mode lists), up to ~2 s.
 fn probe_settled() -> Vec<Output> {
-    let sig = |o: &[Output]| o.iter().map(|x| (x.name.clone(), x.modes.len())).collect::<Vec<_>>();
+    let sig = |o: &[Output]| {
+        o.iter()
+            .map(|x| (x.name.clone(), x.modes.len()))
+            .collect::<Vec<_>>()
+    };
     let mut prev = probe();
     for _ in 0..8 {
         std::thread::sleep(std::time::Duration::from_millis(250));
@@ -194,22 +210,41 @@ mod tests {
     fn live_probe() {
         let outs = probe();
         for o in &outs {
-            eprintln!("{}: {:?}", o.name, o.modes.iter().map(|m| (m.w, m.h, m.mhz / 1000, m.preferred)).collect::<Vec<_>>());
+            eprintln!(
+                "{}: {:?}",
+                o.name,
+                o.modes
+                    .iter()
+                    .map(|m| (m.w, m.h, m.mhz / 1000, m.preferred))
+                    .collect::<Vec<_>>()
+            );
         }
         eprintln!("pick: {:?}", choose(&outs));
     }
 
     fn m(w: u32, h: u32, hz: u32, preferred: bool) -> ModeInfo {
-        ModeInfo { w, h, mhz: hz * 1000, preferred }
+        ModeInfo {
+            w,
+            h,
+            mhz: hz * 1000,
+            preferred,
+        }
     }
 
     #[test]
     fn picks_the_big_monitor_at_its_top_refresh() {
         let outs = [
-            Output { name: "HDMI-A-1".into(), modes: vec![m(1280, 720, 60, true), m(720, 480, 60, false)] },
+            Output {
+                name: "HDMI-A-1".into(),
+                modes: vec![m(1280, 720, 60, true), m(720, 480, 60, false)],
+            },
             Output {
                 name: "DP-2".into(),
-                modes: vec![m(1920, 1080, 60, true), m(1920, 1080, 180, false), m(1280, 720, 60, false)],
+                modes: vec![
+                    m(1920, 1080, 60, true),
+                    m(1920, 1080, 180, false),
+                    m(1280, 720, 60, false),
+                ],
             },
         ];
         let p = choose(&outs).unwrap();
@@ -231,8 +266,14 @@ mod tests {
     #[test]
     fn ties_are_deterministic_and_empty_is_none() {
         let outs = [
-            Output { name: "DP-3".into(), modes: vec![m(1920, 1080, 60, true)] },
-            Output { name: "DP-1".into(), modes: vec![m(1920, 1080, 60, true)] },
+            Output {
+                name: "DP-3".into(),
+                modes: vec![m(1920, 1080, 60, true)],
+            },
+            Output {
+                name: "DP-1".into(),
+                modes: vec![m(1920, 1080, 60, true)],
+            },
         ];
         assert_eq!(choose(&outs).unwrap().name, "DP-1");
         assert!(choose(&[]).is_none());

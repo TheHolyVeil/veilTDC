@@ -24,7 +24,8 @@ pub use terminal::TerminalOutput;
 /// `3 * gamma_size` u16 (red, green, blue); `(monitor, None)` restores the
 /// identity ramp. Same idea as `seat::take_pending_vt`: a process-wide slot
 /// instead of a handle threaded through both sides.
-static GAMMA_QUEUE: std::sync::Mutex<Vec<(usize, Option<Vec<u16>>)>> = std::sync::Mutex::new(Vec::new());
+static GAMMA_QUEUE: std::sync::Mutex<Vec<(usize, Option<Vec<u16>>)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// What the output thread should converge on: modes and layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -67,7 +68,10 @@ pub fn queue_gamma(monitor: usize, ramp: Option<Vec<u16>>) {
 
 /// Drain everything queued by [`queue_gamma`].
 pub fn take_gamma() -> Vec<(usize, Option<Vec<u16>>)> {
-    GAMMA_QUEUE.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+    GAMMA_QUEUE
+        .lock()
+        .map(|mut q| std::mem::take(&mut *q))
+        .unwrap_or_default()
 }
 
 pub trait OutputBackend {
@@ -158,7 +162,10 @@ pub trait OutputBackend {
     /// `modes`), reallocating the scan-out buffers when the size changes. On
     /// failure the old mode is still in effect. Default: unsupported.
     fn set_mode(&mut self, _monitor: usize, _mode: usize) -> io::Result<()> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "this output cannot change modes"))
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this output cannot change modes",
+        ))
     }
 
     /// Apply a gamma ramp (`3 * gamma_size` u16: red, green, blue) to
@@ -194,7 +201,11 @@ pub fn terminal_cells() -> (u16, u16) {
     )
 }
 
-fn resolve_cells(ioctl: Option<(u16, u16)>, columns: Option<&str>, lines: Option<&str>) -> (u16, u16) {
+fn resolve_cells(
+    ioctl: Option<(u16, u16)>,
+    columns: Option<&str>,
+    lines: Option<&str>,
+) -> (u16, u16) {
     if let Some((c, r)) = ioctl.filter(|&(c, r)| c > 0 && r > 0) {
         return (c, r);
     }
@@ -212,15 +223,24 @@ mod size_tests {
 
     #[test]
     fn a_good_ioctl_wins() {
-        assert_eq!(resolve_cells(Some((120, 40)), Some("10"), Some("10")), (120, 40));
+        assert_eq!(
+            resolve_cells(Some((120, 40)), Some("10"), Some("10")),
+            (120, 40)
+        );
     }
 
     #[test]
     fn zero_or_failed_ioctl_falls_back_to_env_then_default() {
-        assert_eq!(resolve_cells(Some((0, 0)), Some("100"), Some("30")), (100, 30));
+        assert_eq!(
+            resolve_cells(Some((0, 0)), Some("100"), Some("30")),
+            (100, 30)
+        );
         assert_eq!(resolve_cells(None, Some("132"), None), (132, 24));
         assert_eq!(resolve_cells(None, None, None), (80, 24));
-        assert_eq!(resolve_cells(Some((80, 0)), Some("junk"), Some("0")), (80, 24));
+        assert_eq!(
+            resolve_cells(Some((80, 0)), Some("junk"), Some("0")),
+            (80, 24)
+        );
     }
 }
 

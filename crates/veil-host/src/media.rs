@@ -50,7 +50,10 @@ impl MediaCmd {
     fn is_step(self) -> bool {
         matches!(
             self,
-            MediaCmd::VolumeUp | MediaCmd::VolumeDown | MediaCmd::BrightnessUp | MediaCmd::BrightnessDown
+            MediaCmd::VolumeUp
+                | MediaCmd::VolumeDown
+                | MediaCmd::BrightnessUp
+                | MediaCmd::BrightnessDown
         )
     }
 }
@@ -89,7 +92,9 @@ impl MediaWorker {
             .spawn(move || {
                 let mut runner = Runner::new();
                 runner.refresh();
-                worker_loop(cmd_rx, osd_tx, |cmd, step, emit| runner.run(cmd, step, emit));
+                worker_loop(cmd_rx, osd_tx, |cmd, step, emit| {
+                    runner.run(cmd, step, emit);
+                });
             });
         match spawned {
             Ok(_) => Self {
@@ -98,7 +103,10 @@ impl MediaWorker {
             },
             Err(e) => {
                 eprintln!("[veil-media] could not start worker: {e}; media keys disabled");
-                Self { tx: None, rx: osd_rx }
+                Self {
+                    tx: None,
+                    rx: osd_rx,
+                }
             }
         }
     }
@@ -172,15 +180,30 @@ struct Runner {
 impl Runner {
     fn new() -> Self {
         let (apply, rx) = mpsc::channel::<u8>();
-        let _ = std::thread::Builder::new().name("veil-volume-set".into()).spawn(move || {
-            while let Ok(mut target) = rx.recv() {
-                while let Ok(newer) = rx.try_recv() {
-                    target = newer;
+        let _ = std::thread::Builder::new()
+            .name("veil-volume-set".into())
+            .spawn(move || {
+                while let Ok(mut target) = rx.recv() {
+                    while let Ok(newer) = rx.try_recv() {
+                        target = newer;
+                    }
+                    let _ = applied(
+                        "wpctl",
+                        &[
+                            "set-volume",
+                            "-l",
+                            "1.0",
+                            "@DEFAULT_AUDIO_SINK@",
+                            &format!("{target}%"),
+                        ],
+                    );
                 }
-                let _ = applied("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &format!("{target}%")]);
-            }
-        });
-        Runner { vol: None, touched: Instant::now(), apply }
+            });
+        Runner {
+            vol: None,
+            touched: Instant::now(),
+            apply,
+        }
     }
 
     /// Read the sink now (`None` when `wpctl` is not usable).
@@ -197,7 +220,8 @@ impl Runner {
                 let u = run_cmd(cmd, step);
                 // A background read can lag a key press the setter has not
                 // applied yet; do not let it overwrite the newer answer.
-                let stale_read = cmd == MediaCmd::VolumeQuery && self.touched.elapsed() < Duration::from_secs(1);
+                let stale_read =
+                    cmd == MediaCmd::VolumeQuery && self.touched.elapsed() < Duration::from_secs(1);
                 if u.volume.is_some() && !stale_read {
                     self.vol = u.volume;
                     self.touched = Instant::now();
@@ -217,7 +241,11 @@ impl Runner {
         for _ in 0..step / STEP {
             let delta = STEP as i32 * if up { 1 } else { -1 };
             pct = (i32::from(pct) + delta).clamp(0, 100) as u8;
-            let u = if muted { osd(VOL_TITLE, "MUTED", Some(0)) } else { pct_osd(VOL_TITLE, pct) };
+            let u = if muted {
+                osd(VOL_TITLE, "MUTED", Some(0))
+            } else {
+                pct_osd(VOL_TITLE, pct)
+            };
             emit(u.with_volume(Some((pct, muted))));
         }
         self.vol = Some((pct, muted));
@@ -318,7 +346,12 @@ fn volume_step(up: bool, step: u32) -> OsdUpdate {
 
     // PipeWire. `-l 1.0` stops it going past 100%.
     let wp = format!("{step}%{}", sign(up));
-    if applied("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &wp]).is_some() {
+    if applied(
+        "wpctl",
+        &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &wp],
+    )
+    .is_some()
+    {
         let now = read_wpctl();
         return match now {
             Some((_, true)) => osd(T, "MUTED", Some(0)),
@@ -405,7 +438,10 @@ fn read_pactl() -> Option<u8> {
 /// that does nothing is never a mystery.
 fn player(action: &str) -> OsdUpdate {
     if applied("playerctl", &[action]).is_some() {
-        return OsdUpdate { quiet: true, ..osd("MEDIA", "", None) };
+        return OsdUpdate {
+            quiet: true,
+            ..osd("MEDIA", "", None)
+        };
     }
     osd("MEDIA", "NO PLAYER", None)
 }
@@ -528,7 +564,9 @@ mod tests {
         cmd_tx.send(MediaCmd::BrightnessDown).unwrap();
         drop(cmd_tx);
         // A fake runner: the test must never touch the real mixer.
-        worker_loop(cmd_rx, osd_tx, |cmd, step, emit| emit(osd("T", format!("{cmd:?} {step}"), None)));
+        worker_loop(cmd_rx, osd_tx, |cmd, step, emit| {
+            emit(osd("T", format!("{cmd:?} {step}"), None));
+        });
         let got: Vec<String> = osd_rx.try_iter().map(|u| u.body).collect();
         assert_eq!(got, ["VolumeUp 20", "VolumeMute 5", "BrightnessDown 10"]);
     }
@@ -543,9 +581,20 @@ mod tests {
         cmd_tx.send(MediaCmd::PlayPause).unwrap();
         cmd_tx.send(MediaCmd::PlayPause).unwrap();
         drop(cmd_tx);
-        worker_loop(cmd_rx, osd_tx, |cmd, step, emit| emit(osd("T", format!("{cmd:?} {step}"), None)));
+        worker_loop(cmd_rx, osd_tx, |cmd, step, emit| {
+            emit(osd("T", format!("{cmd:?} {step}"), None));
+        });
         let got: Vec<String> = osd_rx.try_iter().map(|u| u.body).collect();
-        assert_eq!(got, ["PlayerNext 5", "PlayerNext 5", "PlayerNext 5", "PlayPause 5", "PlayPause 5"]);
+        assert_eq!(
+            got,
+            [
+                "PlayerNext 5",
+                "PlayerNext 5",
+                "PlayerNext 5",
+                "PlayPause 5",
+                "PlayPause 5"
+            ]
+        );
     }
 
     #[test]
@@ -556,7 +605,9 @@ mod tests {
             cmd_tx.send(MediaCmd::VolumeDown).unwrap();
         }
         drop(cmd_tx);
-        worker_loop(cmd_rx, osd_tx, |_, step, emit| emit(osd("T", step.to_string(), None)));
+        worker_loop(cmd_rx, osd_tx, |_, step, emit| {
+            emit(osd("T", step.to_string(), None));
+        });
         let got: Vec<String> = osd_rx.try_iter().map(|u| u.body).collect();
         assert_eq!(got, ["100", "15"]);
     }
@@ -564,11 +615,24 @@ mod tests {
     #[test]
     fn volume_keys_answer_from_memory_one_update_per_press() {
         let (apply, setter) = mpsc::channel();
-        let mut r = Runner { vol: Some((50, false)), touched: Instant::now(), apply };
+        let mut r = Runner {
+            vol: Some((50, false)),
+            touched: Instant::now(),
+            apply,
+        };
         let mut got = Vec::new();
-        r.run(MediaCmd::VolumeUp, STEP * 2, &mut |u| got.push((u.progress, u.volume)));
-        assert_eq!(got, [(Some(55), Some((55, false))), (Some(60), Some((60, false)))]);
-        assert_eq!(setter.try_iter().collect::<Vec<_>>(), [60], "the mixer is set once, to the final value");
+        r.run(MediaCmd::VolumeUp, STEP * 2, &mut |u| {
+            got.push((u.progress, u.volume));
+        });
+        assert_eq!(
+            got,
+            [(Some(55), Some((55, false))), (Some(60), Some((60, false)))]
+        );
+        assert_eq!(
+            setter.try_iter().collect::<Vec<_>>(),
+            [60],
+            "the mixer is set once, to the final value"
+        );
 
         // Clamped at both ends, and a muted sink keeps reading MUTED.
         r.vol = Some((98, false));
@@ -577,7 +641,9 @@ mod tests {
         assert_eq!(top, [Some(100)]);
         r.vol = Some((3, true));
         let mut low = Vec::new();
-        r.run(MediaCmd::VolumeDown, STEP, &mut |u| low.push((u.body, u.progress)));
+        r.run(MediaCmd::VolumeDown, STEP, &mut |u| {
+            low.push((u.body, u.progress));
+        });
         assert_eq!(low, [("MUTED".to_string(), Some(0))]);
         assert_eq!(r.vol, Some((0, true)));
     }

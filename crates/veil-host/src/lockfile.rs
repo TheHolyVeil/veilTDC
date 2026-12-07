@@ -182,7 +182,9 @@ mod tests {
         assert!(std::fs::read_to_string(&p).unwrap().contains("socket=new"));
         std::fs::write(&p, "garbage").unwrap();
         assert!(matches!(acquire_at(&p, "newer", &|_| true), Acquire::Won));
-        assert!(std::fs::read_to_string(&p).unwrap().contains("socket=newer"));
+        assert!(std::fs::read_to_string(&p)
+            .unwrap()
+            .contains("socket=newer"));
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 

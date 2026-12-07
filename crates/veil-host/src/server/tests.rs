@@ -118,10 +118,19 @@ mod import_tests {
         assert!(!surface_size_ok(usize::MAX, usize::MAX));
     }
 
-    const FULL1: Rect = Rect { x: 0, y: 0, w: 1, h: 1 };
+    const FULL1: Rect = Rect {
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+    };
 
     fn buf(px: [u8; 4]) -> SurfaceBuf {
-        SurfaceBuf { rgba: px.to_vec(), w: 1, h: 1 }
+        SurfaceBuf {
+            rgba: px.to_vec(),
+            w: 1,
+            h: 1,
+        }
     }
 
     #[test]
@@ -149,23 +158,79 @@ mod import_tests {
     fn border_hugs_the_outside_and_clips() {
         let (w, h) = (10u32, 10u32);
         let mut back = vec![0u8; (w * h * 4) as usize];
-        let r = Rect { x: 3, y: 3, w: 4, h: 4 };
-        draw_border(&mut back, w, h, r, 2, [9, 9, 9, 255], Rect { x: 0, y: 0, w, h });
+        let r = Rect {
+            x: 3,
+            y: 3,
+            w: 4,
+            h: 4,
+        };
+        draw_border(
+            &mut back,
+            w,
+            h,
+            r,
+            2,
+            [9, 9, 9, 255],
+            Rect { x: 0, y: 0, w, h },
+        );
         let px = |x: u32, y: u32| back[((y * w + x) * 4) as usize];
         assert_eq!(px(1, 1), 9, "outer corner");
         assert_eq!(px(8, 5), 9, "right strip");
         assert_eq!(px(4, 4), 0, "window interior untouched");
         assert_eq!(px(0, 0), 0);
         // Partly off-screen must not panic.
-        draw_border(&mut back, w, h, Rect { x: -5, y: 8, w: 30, h: 30 }, 2, [1, 1, 1, 255], Rect { x: 0, y: 0, w, h });
+        draw_border(
+            &mut back,
+            w,
+            h,
+            Rect {
+                x: -5,
+                y: 8,
+                w: 30,
+                h: 30,
+            },
+            2,
+            [1, 1, 1, 255],
+            Rect { x: 0, y: 0, w, h },
+        );
     }
 
     #[test]
     fn blit_clips_to_the_back_buffer() {
         let mut back = vec![0u8; 2 * 2 * 4];
-        let src = SurfaceBuf { rgba: vec![255; 3 * 3 * 4], w: 3, h: 3 };
-        blit(&mut back, 2, 2, &src, -1, -1, Rect { x: 0, y: 0, w: 2, h: 2 }); // overhangs top-left
-        blit(&mut back, 2, 2, &src, 5, 5, Rect { x: 0, y: 0, w: 2, h: 2 }); // entirely outside: no-op, no panic
+        let src = SurfaceBuf {
+            rgba: vec![255; 3 * 3 * 4],
+            w: 3,
+            h: 3,
+        };
+        blit(
+            &mut back,
+            2,
+            2,
+            &src,
+            -1,
+            -1,
+            Rect {
+                x: 0,
+                y: 0,
+                w: 2,
+                h: 2,
+            },
+        ); // overhangs top-left
+        blit(
+            &mut back,
+            2,
+            2,
+            &src,
+            5,
+            5,
+            Rect {
+                x: 0,
+                y: 0,
+                w: 2,
+                h: 2,
+            },
+        ); // entirely outside: no-op, no panic
         assert!(back.iter().all(|&b| b == 255));
     }
 
@@ -174,8 +239,25 @@ mod import_tests {
         // 4x4 back buffer of 7s, an opaque 4x4 white source over all of it,
         // clip = the 2x2 block at (1,1). Only that block may change.
         let mut back = vec![7u8; 4 * 4 * 4];
-        let src = SurfaceBuf { rgba: vec![255; 4 * 4 * 4], w: 4, h: 4 };
-        blit(&mut back, 4, 4, &src, 0, 0, Rect { x: 1, y: 1, w: 2, h: 2 });
+        let src = SurfaceBuf {
+            rgba: vec![255; 4 * 4 * 4],
+            w: 4,
+            h: 4,
+        };
+        blit(
+            &mut back,
+            4,
+            4,
+            &src,
+            0,
+            0,
+            Rect {
+                x: 1,
+                y: 1,
+                w: 2,
+                h: 2,
+            },
+        );
         for y in 0..4u32 {
             for x in 0..4u32 {
                 let inside = (1..3).contains(&x) && (1..3).contains(&y);
@@ -184,11 +266,37 @@ mod import_tests {
             }
         }
         // A clip that sticks out of the buffer is cut to the buffer, no panic.
-        blit(&mut back, 4, 4, &src, 0, 0, Rect { x: -9, y: -9, w: 99, h: 99 });
+        blit(
+            &mut back,
+            4,
+            4,
+            &src,
+            0,
+            0,
+            Rect {
+                x: -9,
+                y: -9,
+                w: 99,
+                h: 99,
+            },
+        );
         assert!(back.iter().all(|&b| b == 255));
         // An empty clip draws nothing.
         let mut back = vec![7u8; 4 * 4 * 4];
-        blit(&mut back, 4, 4, &src, 0, 0, Rect { x: 2, y: 2, w: 0, h: 5 });
+        blit(
+            &mut back,
+            4,
+            4,
+            &src,
+            0,
+            0,
+            Rect {
+                x: 2,
+                y: 2,
+                w: 0,
+                h: 5,
+            },
+        );
         assert!(back.iter().all(|&b| b == 7));
     }
 
@@ -197,8 +305,25 @@ mod import_tests {
         // 2x1 source [A, B] placed at x=1 on a 4x1 back; clip covers x=2..3,
         // so only B (source x=1) lands, at back x=2.
         let mut back = vec![0u8; 4 * 4];
-        let src = SurfaceBuf { rgba: vec![10, 10, 10, 255, 20, 20, 20, 255], w: 2, h: 1 };
-        blit(&mut back, 4, 1, &src, 1, 0, Rect { x: 2, y: 0, w: 1, h: 1 });
+        let src = SurfaceBuf {
+            rgba: vec![10, 10, 10, 255, 20, 20, 20, 255],
+            w: 2,
+            h: 1,
+        };
+        blit(
+            &mut back,
+            4,
+            1,
+            &src,
+            1,
+            0,
+            Rect {
+                x: 2,
+                y: 0,
+                w: 1,
+                h: 1,
+            },
+        );
         assert_eq!(back, [0, 0, 0, 0, 0, 0, 0, 0, 20, 20, 20, 255, 0, 0, 0, 0]);
     }
 
@@ -207,7 +332,12 @@ mod import_tests {
         let (w, h) = (4u32, 3u32);
         let n = (w * h * 4) as usize;
         let bg = [1u8, 2, 3, 255];
-        let r = Rect { x: 1, y: 1, w: 2, h: 1 };
+        let r = Rect {
+            x: 1,
+            y: 1,
+            w: 2,
+            h: 1,
+        };
 
         // Solid colour.
         let mut buf = vec![9u8; n];
@@ -215,7 +345,11 @@ mod import_tests {
         for y in 0..h {
             for x in 0..w {
                 let i = ((y * w + x) * 4) as usize;
-                let want: [u8; 4] = if r.contains(x as i32, y as i32) { bg } else { [9; 4] };
+                let want: [u8; 4] = if r.contains(x as i32, y as i32) {
+                    bg
+                } else {
+                    [9; 4]
+                };
                 assert_eq!(buf[i..i + 4], want, "solid ({x},{y})");
             }
         }
@@ -237,12 +371,29 @@ mod import_tests {
 
         // Wrong-size wallpaper (mid-resize) falls back to the solid colour.
         let mut buf = vec![9u8; n];
-        fill_background(&mut buf, Some(&wp[..n - 4]), bg, w, Rect { x: 0, y: 0, w, h });
+        fill_background(
+            &mut buf,
+            Some(&wp[..n - 4]),
+            bg,
+            w,
+            Rect { x: 0, y: 0, w, h },
+        );
         assert!(buf.as_chunks::<4>().0.iter().all(|p| *p == bg));
 
         // Empty damage touches nothing.
         let mut buf = vec![9u8; n];
-        fill_background(&mut buf, None, bg, w, Rect { x: 2, y: 2, w: 0, h: 0 });
+        fill_background(
+            &mut buf,
+            None,
+            bg,
+            w,
+            Rect {
+                x: 2,
+                y: 2,
+                w: 0,
+                h: 0,
+            },
+        );
         assert!(buf.iter().all(|&b| b == 9));
     }
 
@@ -250,9 +401,27 @@ mod import_tests {
     fn border_strips_are_clipped_to_the_damage() {
         let (w, h) = (10u32, 10u32);
         let mut back = vec![0u8; (w * h * 4) as usize];
-        let r = Rect { x: 3, y: 3, w: 4, h: 4 };
+        let r = Rect {
+            x: 3,
+            y: 3,
+            w: 4,
+            h: 4,
+        };
         // Clip covers only the top-left corner of the border ring.
-        draw_border(&mut back, w, h, r, 2, [9, 9, 9, 255], Rect { x: 0, y: 0, w: 4, h: 4 });
+        draw_border(
+            &mut back,
+            w,
+            h,
+            r,
+            2,
+            [9, 9, 9, 255],
+            Rect {
+                x: 0,
+                y: 0,
+                w: 4,
+                h: 4,
+            },
+        );
         let px = |x: u32, y: u32| back[((y * w + x) * 4) as usize];
         assert_eq!(px(1, 1), 9, "corner inside the clip");
         assert_eq!(px(8, 5), 0, "right strip is outside the clip");
@@ -263,20 +432,41 @@ mod import_tests {
     fn fallback_cursor_respects_the_clip() {
         let mut back = vec![0u8; 16 * 20 * 4];
         // The arrow's tip pixel (0,0) is white; clip excludes it.
-        draw_fallback_cursor(&mut back, 16, 20, 2, 2, Rect { x: 3, y: 0, w: 13, h: 20 });
+        draw_fallback_cursor(
+            &mut back,
+            16,
+            20,
+            2,
+            2,
+            Rect {
+                x: 3,
+                y: 0,
+                w: 13,
+                h: 20,
+            },
+        );
         assert_eq!(back[((2 * 16 + 2) * 4) as usize], 0, "tip clipped away");
         // Row 1 is "##": pixel (3,3) is inside the clip and white.
         assert_eq!(back[((3 * 16 + 3) * 4) as usize], 255);
     }
 
     fn solid(w: u32, h: u32, px: [u8; 4]) -> SurfaceBuf {
-        SurfaceBuf { rgba: px.repeat((w * h) as usize), w, h }
+        SurfaceBuf {
+            rgba: px.repeat((w * h) as usize),
+            w,
+            h,
+        }
     }
 
     #[test]
     fn global_alpha_one_is_the_plain_blit_and_zero_draws_nothing() {
         let src = solid(2, 2, [200, 100, 50, 255]);
-        let full = Rect { x: 0, y: 0, w: 2, h: 2 };
+        let full = Rect {
+            x: 0,
+            y: 0,
+            w: 2,
+            h: 2,
+        };
 
         let mut a = vec![10u8; 2 * 2 * 4];
         let mut b = a.clone();
@@ -286,13 +476,21 @@ mod import_tests {
 
         let mut c = vec![10u8; 2 * 2 * 4];
         blit_with_global_alpha(&mut c, 2, 2, &src, 0, 0, full, 0.0);
-        assert!(c.iter().all(|&v| v == 10), "alpha 0 leaves the back buffer alone");
+        assert!(
+            c.iter().all(|&v| v == 10),
+            "alpha 0 leaves the back buffer alone"
+        );
     }
 
     #[test]
     fn global_alpha_fades_between_the_back_buffer_and_the_surface() {
         let src = solid(1, 1, [200, 200, 200, 255]);
-        let full = Rect { x: 0, y: 0, w: 1, h: 1 };
+        let full = Rect {
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+        };
         let mut last = 0u8;
         for step in 1..=10 {
             let mut back = vec![0u8, 0, 0, 255];
@@ -310,7 +508,12 @@ mod import_tests {
     #[test]
     fn blend_rect_ends_are_exact_and_the_middle_is_between() {
         let c = [200u8, 100, 50, 255];
-        let r = Rect { x: 1, y: 0, w: 2, h: 1 };
+        let r = Rect {
+            x: 1,
+            y: 0,
+            w: 2,
+            h: 1,
+        };
         let base = vec![10u8; 4 * 4];
 
         let mut a = base.clone();
@@ -333,7 +536,12 @@ mod import_tests {
     #[test]
     fn border_alpha_blends_and_still_respects_the_clip() {
         let (w, h) = (10u32, 10u32);
-        let r = Rect { x: 3, y: 3, w: 4, h: 4 };
+        let r = Rect {
+            x: 3,
+            y: 3,
+            w: 4,
+            h: 4,
+        };
         let full = Rect { x: 0, y: 0, w, h };
 
         let mut solid = vec![0u8; (w * h * 4) as usize];
@@ -349,7 +557,21 @@ mod import_tests {
         assert_eq!(px(&half, 4, 4), 0, "window content is never touched");
 
         let mut clipped = vec![0u8; (w * h * 4) as usize];
-        draw_border_alpha(&mut clipped, w, h, r, 2, [200, 200, 200, 255], Rect { x: 0, y: 0, w: 4, h: 4 }, 0.5);
+        draw_border_alpha(
+            &mut clipped,
+            w,
+            h,
+            r,
+            2,
+            [200, 200, 200, 255],
+            Rect {
+                x: 0,
+                y: 0,
+                w: 4,
+                h: 4,
+            },
+            0.5,
+        );
         assert!(px(&clipped, 1, 1) > 0);
         assert_eq!(px(&clipped, 8, 5), 0, "outside the clip");
     }
@@ -358,7 +580,21 @@ mod import_tests {
     fn global_alpha_respects_the_clip() {
         let src = solid(4, 1, [255, 255, 255, 255]);
         let mut back = vec![0u8; 4 * 4];
-        blit_with_global_alpha(&mut back, 4, 1, &src, 0, 0, Rect { x: 1, y: 0, w: 2, h: 1 }, 0.5);
+        blit_with_global_alpha(
+            &mut back,
+            4,
+            1,
+            &src,
+            0,
+            0,
+            Rect {
+                x: 1,
+                y: 0,
+                w: 2,
+                h: 1,
+            },
+            0.5,
+        );
         assert_eq!(back[0], 0, "outside the clip");
         assert!(back[4] > 0 && back[8] > 0, "inside the clip");
         assert_eq!(back[12], 0, "outside the clip");

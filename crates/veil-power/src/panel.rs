@@ -192,11 +192,10 @@ impl Panel {
     }
 
     pub fn select_number(&mut self, n: usize) -> (bool, Option<Action>) {
-        if self.screen == Screen::Main
-            && n < Action::ALL.len() {
-                self.selected = n;
-                return self.key_enter();
-            }
+        if self.screen == Screen::Main && n < Action::ALL.len() {
+            self.selected = n;
+            return self.key_enter();
+        }
         (false, None)
     }
 
@@ -247,12 +246,8 @@ impl Panel {
         let mut pm = Pixmap::new(w, h).unwrap();
 
         // Background overlay: semi-transparent wash of theme background
-        let bg_color = Color::from_rgba8(
-            self.tokens.bg[0],
-            self.tokens.bg[1],
-            self.tokens.bg[2],
-            210,
-        );
+        let bg_color =
+            Color::from_rgba8(self.tokens.bg[0], self.tokens.bg[1], self.tokens.bg[2], 210);
         pm.fill(bg_color);
 
         let mut zones = Vec::new();
@@ -301,7 +296,12 @@ impl Panel {
 
             // Button background
             let bg = if selected && action == Action::Shutdown {
-                Color::from_rgba8(self.tokens.err[0], self.tokens.err[1], self.tokens.err[2], 255)
+                Color::from_rgba8(
+                    self.tokens.err[0],
+                    self.tokens.err[1],
+                    self.tokens.err[2],
+                    255,
+                )
             } else if selected {
                 Color::from_rgba8(
                     self.tokens.accent[0],
@@ -322,7 +322,12 @@ impl Panel {
             // Border / selection ring
             let border_color = if action == Action::Shutdown {
                 // Always use err (red) for the shutdown button border to signal danger
-                Color::from_rgba8(self.tokens.err[0], self.tokens.err[1], self.tokens.err[2], if selected { 255 } else { 180 })
+                Color::from_rgba8(
+                    self.tokens.err[0],
+                    self.tokens.err[1],
+                    self.tokens.err[2],
+                    if selected { 255 } else { 180 },
+                )
             } else if selected {
                 Color::from_rgba8(
                     self.tokens.accent[0],
@@ -338,7 +343,14 @@ impl Panel {
                     180,
                 )
             };
-            stroke_circle(pm, cx, cy, btn_radius, border_color, if selected { 2.5 } else { 1.5 });
+            stroke_circle(
+                pm,
+                cx,
+                cy,
+                btn_radius,
+                border_color,
+                if selected { 2.5 } else { 1.5 },
+            );
 
             // Icon
             let icon = action.icon();
@@ -352,9 +364,24 @@ impl Panel {
                 )
             } else {
                 match action {
-                    Action::Shutdown => Color::from_rgba8(self.tokens.err[0], self.tokens.err[1], self.tokens.err[2], 255),
-                    Action::Reboot => Color::from_rgba8(self.tokens.ok[0], self.tokens.ok[1], self.tokens.ok[2], 255),
-                    _ => Color::from_rgba8(self.tokens.text[0], self.tokens.text[1], self.tokens.text[2], 255),
+                    Action::Shutdown => Color::from_rgba8(
+                        self.tokens.err[0],
+                        self.tokens.err[1],
+                        self.tokens.err[2],
+                        255,
+                    ),
+                    Action::Reboot => Color::from_rgba8(
+                        self.tokens.ok[0],
+                        self.tokens.ok[1],
+                        self.tokens.ok[2],
+                        255,
+                    ),
+                    _ => Color::from_rgba8(
+                        self.tokens.text[0],
+                        self.tokens.text[1],
+                        self.tokens.text[2],
+                        255,
+                    ),
                 }
             };
             let (iw, _) = self.text_system.measure(icon, Role::Icons, icon_sz);
@@ -372,11 +399,26 @@ impl Panel {
             let label = action.label();
             let (lw, _) = self.text_system.measure(label, Role::UI, 13.0);
             let label_col = if selected && action == Action::Shutdown {
-                Color::from_rgba8(self.tokens.err[0], self.tokens.err[1], self.tokens.err[2], 255)
+                Color::from_rgba8(
+                    self.tokens.err[0],
+                    self.tokens.err[1],
+                    self.tokens.err[2],
+                    255,
+                )
             } else if selected {
-                Color::from_rgba8(self.tokens.accent[0], self.tokens.accent[1], self.tokens.accent[2], 255)
+                Color::from_rgba8(
+                    self.tokens.accent[0],
+                    self.tokens.accent[1],
+                    self.tokens.accent[2],
+                    255,
+                )
             } else {
-                Color::from_rgba8(self.tokens.text[0], self.tokens.text[1], self.tokens.text[2], 255)
+                Color::from_rgba8(
+                    self.tokens.text[0],
+                    self.tokens.text[1],
+                    self.tokens.text[2],
+                    255,
+                )
             };
             self.text_system.draw(
                 pm,
@@ -441,9 +483,21 @@ impl Panel {
         let icon = action.icon();
         let icon_sz = 30.0f32;
         let icon_col = match action {
-            Action::Shutdown => Color::from_rgba8(self.tokens.err[0], self.tokens.err[1], self.tokens.err[2], 255),
-            Action::Reboot => Color::from_rgba8(self.tokens.ok[0], self.tokens.ok[1], self.tokens.ok[2], 255),
-            _ => Color::from_rgba8(self.tokens.accent[0], self.tokens.accent[1], self.tokens.accent[2], 255),
+            Action::Shutdown => Color::from_rgba8(
+                self.tokens.err[0],
+                self.tokens.err[1],
+                self.tokens.err[2],
+                255,
+            ),
+            Action::Reboot => {
+                Color::from_rgba8(self.tokens.ok[0], self.tokens.ok[1], self.tokens.ok[2], 255)
+            }
+            _ => Color::from_rgba8(
+                self.tokens.accent[0],
+                self.tokens.accent[1],
+                self.tokens.accent[2],
+                255,
+            ),
         };
         let (iw, _) = self.text_system.measure(icon, Role::Icons, icon_sz);
         self.text_system.draw(
@@ -485,15 +539,41 @@ impl Panel {
         // Cancel (index 0)
         let cancel_sel = self.selected == 0;
         let cancel_bg = if cancel_sel {
-            Color::from_rgba8(self.tokens.surface_hi[0], self.tokens.surface_hi[1], self.tokens.surface_hi[2], 255)
+            Color::from_rgba8(
+                self.tokens.surface_hi[0],
+                self.tokens.surface_hi[1],
+                self.tokens.surface_hi[2],
+                255,
+            )
         } else {
-            Color::from_rgba8(self.tokens.surface[0], self.tokens.surface[1], self.tokens.surface[2], 200)
+            Color::from_rgba8(
+                self.tokens.surface[0],
+                self.tokens.surface[1],
+                self.tokens.surface[2],
+                200,
+            )
         };
         fill_rounded_rect(pm, cancel_x, btn_y, btn_w, btn_h, 8.0, cancel_bg);
-        let cancel_border = if cancel_sel { border_col } else {
-            Color::from_rgba8(self.tokens.border[0], self.tokens.border[1], self.tokens.border[2], 180)
+        let cancel_border = if cancel_sel {
+            border_col
+        } else {
+            Color::from_rgba8(
+                self.tokens.border[0],
+                self.tokens.border[1],
+                self.tokens.border[2],
+                180,
+            )
         };
-        stroke_rounded_rect(pm, cancel_x, btn_y, btn_w, btn_h, 8.0, cancel_border, if cancel_sel { 2.0 } else { 1.0 });
+        stroke_rounded_rect(
+            pm,
+            cancel_x,
+            btn_y,
+            btn_w,
+            btn_h,
+            8.0,
+            cancel_border,
+            if cancel_sel { 2.0 } else { 1.0 },
+        );
 
         let (cw, _) = self.text_system.measure("Cancel", Role::UI, 14.0);
         self.text_system.draw(
@@ -510,23 +590,57 @@ impl Panel {
         let ok_sel = self.selected == 1;
         let ok_bg = if ok_sel {
             match action {
-                Action::Shutdown => Color::from_rgba8(self.tokens.err[0], self.tokens.err[1], self.tokens.err[2], 255),
-                _ => Color::from_rgba8(self.tokens.accent[0], self.tokens.accent[1], self.tokens.accent[2], 255),
+                Action::Shutdown => Color::from_rgba8(
+                    self.tokens.err[0],
+                    self.tokens.err[1],
+                    self.tokens.err[2],
+                    255,
+                ),
+                _ => Color::from_rgba8(
+                    self.tokens.accent[0],
+                    self.tokens.accent[1],
+                    self.tokens.accent[2],
+                    255,
+                ),
             }
         } else {
-            Color::from_rgba8(self.tokens.surface_hi[0], self.tokens.surface_hi[1], self.tokens.surface_hi[2], 200)
+            Color::from_rgba8(
+                self.tokens.surface_hi[0],
+                self.tokens.surface_hi[1],
+                self.tokens.surface_hi[2],
+                200,
+            )
         };
         fill_rounded_rect(pm, confirm_x, btn_y, btn_w, btn_h, 8.0, ok_bg);
         let confirm_border = if action == Action::Shutdown {
-            Color::from_rgba8(self.tokens.err[0], self.tokens.err[1], self.tokens.err[2], 220)
+            Color::from_rgba8(
+                self.tokens.err[0],
+                self.tokens.err[1],
+                self.tokens.err[2],
+                220,
+            )
         } else {
             border_col
         };
-        stroke_rounded_rect(pm, confirm_x, btn_y, btn_w, btn_h, 8.0, confirm_border, if ok_sel { 2.0 } else { 1.0 });
+        stroke_rounded_rect(
+            pm,
+            confirm_x,
+            btn_y,
+            btn_w,
+            btn_h,
+            8.0,
+            confirm_border,
+            if ok_sel { 2.0 } else { 1.0 },
+        );
 
         let (ow, _) = self.text_system.measure(action.label(), Role::UI, 14.0);
         let confirm_text_col = if ok_sel {
-            Color::from_rgba8(self.tokens.accent_text[0], self.tokens.accent_text[1], self.tokens.accent_text[2], 255)
+            Color::from_rgba8(
+                self.tokens.accent_text[0],
+                self.tokens.accent_text[1],
+                self.tokens.accent_text[2],
+                255,
+            )
         } else {
             text_col
         };

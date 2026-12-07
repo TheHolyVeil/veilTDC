@@ -96,7 +96,9 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
         }
     }
     if state.polkit_started && !new_cfg.polkit.shell {
-        tracing::info!("polkit.shell = false: the running authentication agent stays until the session ends");
+        tracing::info!(
+            "polkit.shell = false: the running authentication agent stays until the session ends"
+        );
     }
     if state.osd_started && !new_cfg.osd.shell {
         tracing::info!("osd.shell = false: the running OSD stays until the session ends");
@@ -119,7 +121,10 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
     // what startup used, so an empty table then is taken to mean "unchanged".
     let first_and_empty = state.display_cfg.is_none() && new_cfg.displays.is_empty();
     if !first_and_empty && state.display_cfg.as_ref() != Some(&new_cfg.displays) {
-        crate::output::queue_display_plan(crate::output::DisplayPlan { displays: new_cfg.displays.clone(), exact_modes: Default::default() });
+        crate::output::queue_display_plan(crate::output::DisplayPlan {
+            displays: new_cfg.displays.clone(),
+            exact_modes: Default::default(),
+        });
     }
     state.display_cfg = Some(new_cfg.displays.clone());
     state.osd_cfg = new_cfg.osd;
@@ -128,7 +133,10 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
     state.bar = new_cfg.bar;
     state.fps_cfg = new_cfg.fps;
     set_wallpaper_config(state, new_cfg.wallpaper.clone());
-    let refresh_mhz = state.output.current_mode().map_or(60_000, |m| m.refresh as u32);
+    let refresh_mhz = state
+        .output
+        .current_mode()
+        .map_or(60_000, |m| m.refresh as u32);
     state.composite_interval = composite_interval_for(new_cfg.fps, refresh_mhz);
 
     if let Some(p) = &path {
@@ -158,4 +166,3 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
     }
     mark_dirty_full(state);
 }
-

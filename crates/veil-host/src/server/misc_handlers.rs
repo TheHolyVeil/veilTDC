@@ -208,4 +208,3 @@ delegate_viewporter!(State);
 delegate_fractional_scale!(State);
 delegate_presentation!(State);
 smithay::delegate_layer_shell!(State);
-

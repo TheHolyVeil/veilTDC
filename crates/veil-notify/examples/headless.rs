@@ -18,11 +18,14 @@ use veil_notify::dbus::{CloseReason, Event, NameState, Service, ServiceConfig};
 use veil_notify::ids::IdGen;
 
 fn main() {
-    let svc = Arc::new(Service::spawn(ServiceConfig::default(), IdGen::new(1)).expect("spawn worker"));
+    let svc =
+        Arc::new(Service::spawn(ServiceConfig::default(), IdGen::new(1)).expect("spawn worker"));
     while let Ok(ev) = svc.events.recv() {
         match ev {
             Event::Name(NameState::Owner) => eprintln!("owning org.freedesktop.Notifications"),
-            Event::Name(NameState::Queued) => eprintln!("another daemon owns the name; queued behind it"),
+            Event::Name(NameState::Queued) => {
+                eprintln!("another daemon owns the name; queued behind it");
+            }
             Event::Unavailable(why) => {
                 eprintln!("no D-Bus: {why}");
                 return;
@@ -31,7 +34,10 @@ fn main() {
                 eprintln!("#{id}: app asked to close it");
                 svc.closed(id, CloseReason::Closed);
             }
-            Event::Notify { notification: n, replaced } => {
+            Event::Notify {
+                notification: n,
+                replaced,
+            } => {
                 let buttons: Vec<_> = n.buttons().map(|a| a.key.as_str()).collect();
                 eprintln!(
                     "#{} {} from {:?}: {:?} / {:?} urgency={:?} buttons={:?} default={} image={}",
@@ -47,13 +53,15 @@ fn main() {
                 );
                 let (id, svc) = (n.id, Arc::clone(&svc));
                 let click = n.buttons().next().map(|a| a.key.clone());
-                std::thread::spawn(move || if let Some(key) = click {
-                    std::thread::sleep(Duration::from_millis(300));
-                    svc.action(id, &key);
-                    svc.closed(id, CloseReason::Dismissed);
-                } else {
-                    std::thread::sleep(Duration::from_secs(1));
-                    svc.closed(id, CloseReason::Expired);
+                std::thread::spawn(move || {
+                    if let Some(key) = click {
+                        std::thread::sleep(Duration::from_millis(300));
+                        svc.action(id, &key);
+                        svc.closed(id, CloseReason::Dismissed);
+                    } else {
+                        std::thread::sleep(Duration::from_secs(1));
+                        svc.closed(id, CloseReason::Expired);
+                    }
                 });
             }
         }

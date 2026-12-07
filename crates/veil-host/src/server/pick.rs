@@ -31,13 +31,17 @@ pub(super) fn popup_geometry(
     use smithay::utils::Rectangle;
     let plain = positioner.get_geometry();
     let kind = PopupKind::Xdg(surface.clone());
-    let Ok(root) = smithay::desktop::find_popup_root_surface(&kind) else { return plain };
-    let Some((monitor, r)) = toplevel_rect_for(state, &root) else { return plain };
+    let Ok(root) = smithay::desktop::find_popup_root_surface(&kind) else {
+        return plain;
+    };
+    let Some((monitor, r)) = toplevel_rect_for(state, &root) else {
+        return plain;
+    };
     // Screen position of the parent's window geometry.
     let mut origin = (r.x, r.y);
     if let Some(parent) = surface.get_parent_surface().filter(|p| *p != root) {
-        if let Some((pp, off)) = PopupManager::popups_for_surface(&root)
-            .find(|(pp, _)| *pp.wl_surface() == parent)
+        if let Some((pp, off)) =
+            PopupManager::popups_for_surface(&root).find(|(pp, _)| *pp.wl_surface() == parent)
         {
             let pos = popup_pos(&pp, (r.x, r.y), off);
             let g = pp.geometry().loc;
@@ -54,7 +58,11 @@ pub(super) fn popup_geometry(
 
 /// Screen position of a popup's surface origin, given where its toplevel's
 /// window geometry sits (`parent`) and the offset Smithay reports for it.
-pub(super) fn popup_pos(popup: &PopupKind, parent: (i32, i32), off: smithay::utils::Point<i32, smithay::utils::Logical>) -> (i32, i32) {
+pub(super) fn popup_pos(
+    popup: &PopupKind,
+    parent: (i32, i32),
+    off: smithay::utils::Point<i32, smithay::utils::Logical>,
+) -> (i32, i32) {
     let g = popup.geometry().loc;
     crate::float::popup_origin(parent, (off.x, off.y), (g.x, g.y))
 }
@@ -85,7 +93,8 @@ pub(super) fn toplevel_at(state: &State, monitor: usize, x: f64, y: f64) -> Opti
         .find(|&i| {
             let r = m.layout_rects[i];
             let unplaced = m.layout_floating.get(i).copied().unwrap_or(false)
-                && live_toplevel(state, monitor, i).is_some_and(|ti| state.toplevels[ti].float_rect.is_none());
+                && live_toplevel(state, monitor, i)
+                    .is_some_and(|ti| state.toplevels[ti].float_rect.is_none());
             !unplaced && xi >= r.x && yi >= r.y && xi < r.x + r.w as i32 && yi < r.y + r.h as i32
         })
 }
@@ -157,7 +166,9 @@ pub(super) fn pick_focus(
     // Topmost first: floating windows, newest first, then the tiled ones.
     let order = crate::float::stacking_order(&state.monitors[monitor].layout_floating, live.len());
     for i in order.into_iter().rev() {
-        let Some(root) = live[i].as_ref() else { continue };
+        let Some(root) = live[i].as_ref() else {
+            continue;
+        };
         let (out_w, out_h) = (
             state.monitors[monitor].output_w,
             state.monitors[monitor].output_h,
@@ -248,4 +259,3 @@ pub(super) fn pick_layer(
     }
     None
 }
-

@@ -12,7 +12,10 @@ use veil_config::VeilConfig;
 use veil_palette::Tokens;
 use veil_text::{FontConfig, Role, TextSystem};
 use veil_ui::modal::{Flow, Key, ModalApp, Pointer};
-use veil_ui::{fill_circle, fill_rect, fill_rounded_rect, stroke_rounded_rect, Keysym, LineEdit, Metrics, Theme};
+use veil_ui::{
+    fill_circle, fill_rect, fill_rounded_rect, stroke_rounded_rect, Keysym, LineEdit, Metrics,
+    Theme,
+};
 
 use crate::model::{self, TabDef, TabKind};
 use crate::system;
@@ -90,7 +93,10 @@ impl WifiState {
     }
 
     fn needs_scan(&self) -> bool {
-        !self.scanning && self.last_scan.is_none_or(|t| t.elapsed() > Duration::from_secs(15))
+        !self.scanning
+            && self
+                .last_scan
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(15))
     }
 
     /// Queue a refresh of the cached list. Never blocks.
@@ -149,7 +155,10 @@ impl AudioState {
     }
 
     fn needs_refresh(&self) -> bool {
-        !self.refreshing && self.last_refresh.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+        !self.refreshing
+            && self
+                .last_refresh
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(5))
     }
 
     /// Queue a refresh. Never blocks; the answer arrives in `poll_system`.
@@ -179,7 +188,12 @@ struct BarState {
 
 impl BarState {
     fn new() -> Self {
-        Self { section: 0, sel: [0; 3], adding: false, add_sel: 0 }
+        Self {
+            section: 0,
+            sel: [0; 3],
+            adding: false,
+            add_sel: 0,
+        }
     }
 }
 
@@ -251,7 +265,13 @@ pub struct Layout {
 }
 
 impl SettingsApp {
-    pub fn new(cfg: VeilConfig, tokens: Tokens, font: Option<&FontConfig>, sender: Sender, loader: Loader) -> Self {
+    pub fn new(
+        cfg: VeilConfig,
+        tokens: Tokens,
+        font: Option<&FontConfig>,
+        sender: Sender,
+        loader: Loader,
+    ) -> Self {
         let font_cfg = font.cloned().unwrap_or_default();
         let (jobs, results) = system::spawn_worker();
         Self {
@@ -275,14 +295,21 @@ impl SettingsApp {
             wifi: WifiState::new(jobs.clone()),
             audio: AudioState::new(jobs),
             bar: BarState::new(),
-            apps: AppsState { sel: 0, mode: AppsMode::List },
+            apps: AppsState {
+                sel: 0,
+                mode: AppsMode::List,
+            },
             displays: DisplaysState::new(),
             results,
         }
     }
 
     pub fn prewarm(&mut self) {
-        let _ = self.ts.measure("Settings 0123456789 abcdefghijklmnopqrstuvwxyz", Role::UI, self.metrics.font);
+        let _ = self.ts.measure(
+            "Settings 0123456789 abcdefghijklmnopqrstuvwxyz",
+            Role::UI,
+            self.metrics.font,
+        );
     }
 
     // ── state ────────────────────────────────────────────────────────────
@@ -336,7 +363,11 @@ impl SettingsApp {
 
     /// Save `value` (or reset to default for `None`) right now.
     fn commit(&mut self, def: &'static SettingDef, value: Option<EditValue>) {
-        if self.pending.as_ref().is_some_and(|p| p.def.path != def.path) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.def.path != def.path)
+        {
             self.flush();
         }
         self.pending = None;
@@ -363,10 +394,18 @@ impl SettingsApp {
 
     /// Queue a nudge; saved after `DEBOUNCE` of quiet, or on flush.
     fn queue(&mut self, def: &'static SettingDef, value: EditValue) {
-        if self.pending.as_ref().is_some_and(|p| p.def.path != def.path) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.def.path != def.path)
+        {
             self.flush();
         }
-        self.pending = Some(Pending { def, value, due: Instant::now() + DEBOUNCE });
+        self.pending = Some(Pending {
+            def,
+            value,
+            due: Instant::now() + DEBOUNCE,
+        });
     }
 
     /// Save anything still waiting (switching rows or tabs, closing).
@@ -383,7 +422,9 @@ impl SettingsApp {
     // ── actions ──────────────────────────────────────────────────────────
 
     fn adjust(&mut self, dir: i32) -> Flow {
-        let Some(def) = self.cur_def() else { return Flow::Idle };
+        let Some(def) = self.cur_def() else {
+            return Flow::Idle;
+        };
         match model::step(def, &self.effective(def), dir) {
             Some(v) => {
                 self.queue(def, v);
@@ -396,7 +437,9 @@ impl SettingsApp {
     /// Enter / Space / a click on the value: toggle or cycle at once, or
     /// start typing into anything else.
     fn activate(&mut self) -> Flow {
-        let Some(def) = self.cur_def() else { return Flow::Idle };
+        let Some(def) = self.cur_def() else {
+            return Flow::Idle;
+        };
         match def.kind {
             Kind::Bool | Kind::Choice(_) => {
                 if let Some(v) = model::step(def, &self.effective(def), 1) {
@@ -409,7 +452,10 @@ impl SettingsApp {
                 self.status = Status::None;
             }
             _ => {
-                let start = self.value_of(def).map(|v| model::edit_text(&v)).unwrap_or_default();
+                let start = self
+                    .value_of(def)
+                    .map(|v| model::edit_text(&v))
+                    .unwrap_or_default();
                 let mut e = LineEdit::default();
                 e.set(&start);
                 self.editing = Some(e);
@@ -422,7 +468,9 @@ impl SettingsApp {
     }
 
     fn finish_edit(&mut self) -> Flow {
-        let (Some(def), Some(edit)) = (self.cur_def(), self.editing.as_ref()) else { return Flow::Idle };
+        let (Some(def), Some(edit)) = (self.cur_def(), self.editing.as_ref()) else {
+            return Flow::Idle;
+        };
         let text = edit.text().to_string();
         // An emptied text field goes back to its default rather than being saved as "".
         if matches!(def.kind, Kind::Text) && text.trim().is_empty() {
@@ -504,7 +552,10 @@ impl SettingsApp {
                 system::Done::WifiList(nets) => {
                     self.wifi.scanning = false;
                     self.wifi.networks = nets;
-                    self.wifi.sel = self.wifi.sel.min(self.wifi.networks.len().saturating_sub(1));
+                    self.wifi.sel = self
+                        .wifi
+                        .sel
+                        .min(self.wifi.networks.len().saturating_sub(1));
                     self.wifi.last_scan = Some(Instant::now());
                 }
                 system::Done::WifiConnected { ssid, result } => match result {
@@ -525,8 +576,14 @@ impl SettingsApp {
                     self.audio.refreshing = false;
                     self.audio.sinks = sinks;
                     self.audio.sources = sources;
-                    self.audio.sel_sink = self.audio.sel_sink.min(self.audio.sinks.len().saturating_sub(1));
-                    self.audio.sel_source = self.audio.sel_source.min(self.audio.sources.len().saturating_sub(1));
+                    self.audio.sel_sink = self
+                        .audio
+                        .sel_sink
+                        .min(self.audio.sinks.len().saturating_sub(1));
+                    self.audio.sel_source = self
+                        .audio
+                        .sel_source
+                        .min(self.audio.sources.len().saturating_sub(1));
                     self.audio.last_refresh = Some(Instant::now());
                 }
                 system::Done::AudioError(e) => self.status = Status::Err(e),
@@ -561,9 +618,21 @@ impl SettingsApp {
 
         // Shrink the tabs rather than let the last ones run into the footer
         // when there are more of them than the panel is tall.
-        let tab_h = (40.0 * s).min((ph - title_h - footer_h) / self.tabs.len().max(1) as f32).max(1.0);
+        let tab_h = (40.0 * s)
+            .min((ph - title_h - footer_h) / self.tabs.len().max(1) as f32)
+            .max(1.0);
         let tabs = (0..self.tabs.len())
-            .map(|i| (i, (px + pad, py + title_h + i as f32 * tab_h, side_w - pad * 2.0, tab_h - 4.0 * s)))
+            .map(|i| {
+                (
+                    i,
+                    (
+                        px + pad,
+                        py + title_h + i as f32 * tab_h,
+                        side_w - pad * 2.0,
+                        tab_h - 4.0 * s,
+                    ),
+                )
+            })
             .collect();
 
         let (cx, cy) = (px + side_w, py + title_h);
@@ -573,10 +642,26 @@ impl SettingsApp {
         let n = self.defs().len();
         let first = self.scroll.min(n.saturating_sub(visible));
         let rows = (first..n.min(first + visible))
-            .map(|i| (i, (cx + pad, cy + (i - first) as f32 * row_h, cw - pad * 2.0, row_h - 2.0 * s)))
+            .map(|i| {
+                (
+                    i,
+                    (
+                        cx + pad,
+                        cy + (i - first) as f32 * row_h,
+                        cw - pad * 2.0,
+                        row_h - 2.0 * s,
+                    ),
+                )
+            })
             .collect();
 
-        Layout { panel: (px, py, pw, ph), tabs, rows, footer: (px, py + ph - footer_h, pw, footer_h), visible }
+        Layout {
+            panel: (px, py, pw, ph),
+            tabs,
+            rows,
+            footer: (px, py + ph - footer_h, pw, footer_h),
+            visible,
+        }
     }
 
     /// The part of a row that holds its value; clicks there act on the value.
@@ -595,42 +680,106 @@ impl SettingsApp {
         let title_h = (52.0 * s).min(ph / 4.0);
         let footer_h = (40.0 * s).min(ph / 4.0);
         let side_w = (200.0 * s).min(pw * 0.3);
-        (px + side_w, py + title_h, pw - side_w, ph - title_h - footer_h)
+        (
+            px + side_w,
+            py + title_h,
+            pw - side_w,
+            ph - title_h - footer_h,
+        )
     }
 
     // ── drawing ──────────────────────────────────────────────────────────
 
     fn draw(&mut self, w: u32, h: u32) -> Vec<u8> {
-        let Some(mut pm) = Pixmap::new(w.max(1), h.max(1)) else { return Vec::new() };
+        let Some(mut pm) = Pixmap::new(w.max(1), h.max(1)) else {
+            return Vec::new();
+        };
         let visible = self.layout(w, h).visible;
         self.ensure_visible(visible);
         let l = self.layout(w, h);
         let m = self.metrics;
         let t = self.theme.clone();
 
-        fill_rect(&mut pm, 0.0, 0.0, w as f32, h as f32, Color::from_rgba(0.0, 0.0, 0.0, 0.32).unwrap_or(t.bg));
+        fill_rect(
+            &mut pm,
+            0.0,
+            0.0,
+            w as f32,
+            h as f32,
+            Color::from_rgba(0.0, 0.0, 0.0, 0.32).unwrap_or(t.bg),
+        );
         let (px, py, pw, ph) = l.panel;
         fill_rounded_rect(&mut pm, px, py, pw, ph, m.px(14.0), t.surface);
-        stroke_rounded_rect(&mut pm, px + 0.5, py + 0.5, pw - 1.0, ph - 1.0, m.px(14.0), t.border, 1.0);
+        stroke_rounded_rect(
+            &mut pm,
+            px + 0.5,
+            py + 0.5,
+            pw - 1.0,
+            ph - 1.0,
+            m.px(14.0),
+            t.border,
+            1.0,
+        );
 
         // Title.
         let title_size = m.font * 1.25;
-        self.ts.draw(&mut pm, "Settings", px + m.px(20.0), py + m.px(16.0), Role::UI, title_size, t.text);
+        self.ts.draw(
+            &mut pm,
+            "Settings",
+            px + m.px(20.0),
+            py + m.px(16.0),
+            Role::UI,
+            title_size,
+            t.text,
+        );
         let hint = "Esc to close";
         let (hw, _) = self.ts.measure(hint, Role::UI, m.small);
-        self.ts.draw(&mut pm, hint, px + pw - hw - m.px(20.0), py + m.px(20.0), Role::UI, m.small, t.text_dim);
+        self.ts.draw(
+            &mut pm,
+            hint,
+            px + pw - hw - m.px(20.0),
+            py + m.px(20.0),
+            Role::UI,
+            m.small,
+            t.text_dim,
+        );
 
         // Sidebar.
         let side_x = l.tabs.first().map_or(px, |(_, r)| r.0 + r.2 + m.px(8.0));
-        fill_rect(&mut pm, side_x, py + m.px(52.0), 1.0, ph - m.px(52.0) - l.footer.3, t.border);
+        fill_rect(
+            &mut pm,
+            side_x,
+            py + m.px(52.0),
+            1.0,
+            ph - m.px(52.0) - l.footer.3,
+            t.border,
+        );
         for (i, (x, y, tw, th)) in l.tabs.clone() {
             if i == self.tab {
                 fill_rounded_rect(&mut pm, x, y, tw, th, m.px(10.0), t.surface_hi);
-                fill_rounded_rect(&mut pm, x, y + th * 0.22, m.px(3.0), th * 0.56, m.px(1.5), t.accent);
+                fill_rounded_rect(
+                    &mut pm,
+                    x,
+                    y + th * 0.22,
+                    m.px(3.0),
+                    th * 0.56,
+                    m.px(1.5),
+                    t.accent,
+                );
             }
-            let name = self.ts.ellipsize(self.tabs[i].name, Role::UI, m.font, tw - m.px(28.0));
+            let name = self
+                .ts
+                .ellipsize(self.tabs[i].name, Role::UI, m.font, tw - m.px(28.0));
             let color = if i == self.tab { t.text } else { t.text_dim };
-            self.ts.draw(&mut pm, &name, x + m.px(14.0), y + (th - m.font) / 2.0, Role::UI, m.font, color);
+            self.ts.draw(
+                &mut pm,
+                &name,
+                x + m.px(14.0),
+                y + (th - m.font) / 2.0,
+                Role::UI,
+                m.font,
+                color,
+            );
         }
 
         // Content area — branch on tab kind.
@@ -667,12 +816,27 @@ impl SettingsApp {
             Status::Err(s) => (s.clone(), t.err),
             Status::None => match self.tabs[self.tab].kind {
                 TabKind::Wifi => match &self.wifi.view {
-                    WifiView::Password(_) => ("Enter to connect  Esc to cancel".to_string(), t.text_dim),
-                    _ => ("Enter/Space connect  R rescan  Esc close".to_string(), t.text_dim),
+                    WifiView::Password(_) => {
+                        ("Enter to connect  Esc to cancel".to_string(), t.text_dim)
+                    }
+                    _ => (
+                        "Enter/Space connect  R rescan  Esc close".to_string(),
+                        t.text_dim,
+                    ),
                 },
-                TabKind::Audio => ("Up/Down select  Left/Right volume  M mute  Tab section".to_string(), t.text_dim),
-                TabKind::Displays if self.displays.confirm.is_some() => ("Enter keep these settings   Esc undo them".to_string(), t.text_dim),
-                TabKind::Displays => ("Up/Down row  Left/Right change  Shift+arrows move  Enter apply  R reload".to_string(), t.text_dim),
+                TabKind::Audio => (
+                    "Up/Down select  Left/Right volume  M mute  Tab section".to_string(),
+                    t.text_dim,
+                ),
+                TabKind::Displays if self.displays.confirm.is_some() => (
+                    "Enter keep these settings   Esc undo them".to_string(),
+                    t.text_dim,
+                ),
+                TabKind::Displays => (
+                    "Up/Down row  Left/Right change  Shift+arrows move  Enter apply  R reload"
+                        .to_string(),
+                    t.text_dim,
+                ),
                 TabKind::Apps => {
                     let hint = match self.apps.mode {
                         AppsMode::List => "Up/Down select  Enter edit command  K rekey  A add  Shift+Up/Down reorder  Del remove",
@@ -681,19 +845,42 @@ impl SettingsApp {
                     };
                     (hint.to_string(), t.text_dim)
                 }
-                TabKind::BarLayout if self.bar.adding => ("Up/Down choose   Enter add   Esc back".to_string(), t.text_dim),
-                TabKind::BarLayout => ("Left/Right section  Up/Down select  Shift+arrows move  A add  Del remove".to_string(), t.text_dim),
-                _ if self.capture => ("Press the new key   Backspace unbinds   Esc cancels".to_string(), t.text_dim),
-                _ if self.editing.is_some() => ("Enter to save, Esc to cancel".to_string(), t.text_dim),
-                _ => ("Up/Down select   Left/Right adjust   Enter edit   Del reset   Tab section".to_string(), t.text_dim),
+                TabKind::BarLayout if self.bar.adding => (
+                    "Up/Down choose   Enter add   Esc back".to_string(),
+                    t.text_dim,
+                ),
+                TabKind::BarLayout => (
+                    "Left/Right section  Up/Down select  Shift+arrows move  A add  Del remove"
+                        .to_string(),
+                    t.text_dim,
+                ),
+                _ if self.capture => (
+                    "Press the new key   Backspace unbinds   Esc cancels".to_string(),
+                    t.text_dim,
+                ),
+                _ if self.editing.is_some() => {
+                    ("Enter to save, Esc to cancel".to_string(), t.text_dim)
+                }
+                _ => (
+                    "Up/Down select   Left/Right adjust   Enter edit   Del reset   Tab section"
+                        .to_string(),
+                    t.text_dim,
+                ),
             },
         };
         let msg = self.ts.ellipsize(&msg, Role::UI, m.small, fw - m.px(40.0));
-        self.ts.draw(&mut pm, &msg, fx + m.px(20.0), fy + (fh - m.small) / 2.0, Role::UI, m.small, color);
+        self.ts.draw(
+            &mut pm,
+            &msg,
+            fx + m.px(20.0),
+            fy + (fh - m.small) / 2.0,
+            Role::UI,
+            m.small,
+            color,
+        );
 
         pm.take()
     }
-
 }
 
 fn parse_swatch(text: &str) -> Option<Color> {
@@ -716,7 +903,12 @@ impl ModalApp for SettingsApp {
         // Round the edges outwards, not the size: x + width must still reach
         // the panel's right edge when x is fractional.
         let (x0, y0) = (x.floor() as i32, y.floor() as i32);
-        vec![(x0, y0, (x + pw).ceil() as i32 - x0, (y + ph).ceil() as i32 - y0)]
+        vec![(
+            x0,
+            y0,
+            (x + pw).ceil() as i32 - x0,
+            (y + ph).ceil() as i32 - y0,
+        )]
     }
 
     fn key(&mut self, key: &Key) -> Flow {
@@ -823,7 +1015,11 @@ impl ModalApp for SettingsApp {
                 let n = self.defs().len();
                 let max_scroll = n.saturating_sub(l.visible);
                 let step = (dy / (56.0 * self.metrics.scale)).round() as isize;
-                let step = if step == 0 { dy.signum() as isize } else { step };
+                let step = if step == 0 {
+                    dy.signum() as isize
+                } else {
+                    step
+                };
                 let next = (self.scroll as isize + step).clamp(0, max_scroll as isize) as usize;
                 if next == self.scroll {
                     return Flow::Idle;
@@ -836,13 +1032,21 @@ impl ModalApp for SettingsApp {
     }
 
     fn next_tick(&self, now: Instant) -> Option<Duration> {
-        let pending = self.pending.as_ref().map(|p| p.due.saturating_duration_since(now));
-        let blink = (self.editing.is_some() || matches!(self.tabs[self.tab].kind, TabKind::Wifi) && matches!(self.wifi.view, WifiView::Password(_))).then(|| {
-            let phase = now.saturating_duration_since(self.blink_epoch).as_millis() % (BLINK.as_millis() * 2);
+        let pending = self
+            .pending
+            .as_ref()
+            .map(|p| p.due.saturating_duration_since(now));
+        let blink = (self.editing.is_some()
+            || matches!(self.tabs[self.tab].kind, TabKind::Wifi)
+                && matches!(self.wifi.view, WifiView::Password(_)))
+        .then(|| {
+            let phase = now.saturating_duration_since(self.blink_epoch).as_millis()
+                % (BLINK.as_millis() * 2);
             BLINK.saturating_sub(Duration::from_millis((phase % BLINK.as_millis()) as u64))
         });
         // Poll the worker while a system tab is open (10 Hz, nothing is redrawn unless it answered).
-        let poll = matches!(self.tabs[self.tab].kind, TabKind::Wifi | TabKind::Audio).then_some(Duration::from_millis(100));
+        let poll = matches!(self.tabs[self.tab].kind, TabKind::Wifi | TabKind::Audio)
+            .then_some(Duration::from_millis(100));
         let displays = self.displays_next_tick(now);
         [pending, blink, poll, displays].into_iter().flatten().min()
     }
@@ -860,9 +1064,12 @@ impl ModalApp for SettingsApp {
             redraw = Flow::Redraw;
         }
         let needs_blink = self.editing.is_some()
-            || matches!(self.tabs[self.tab].kind, TabKind::Wifi) && matches!(self.wifi.view, WifiView::Password(_));
+            || matches!(self.tabs[self.tab].kind, TabKind::Wifi)
+                && matches!(self.wifi.view, WifiView::Password(_));
         if needs_blink {
-            let on = (now.saturating_duration_since(self.blink_epoch).as_millis() / BLINK.as_millis()).is_multiple_of(2);
+            let on = (now.saturating_duration_since(self.blink_epoch).as_millis()
+                / BLINK.as_millis())
+            .is_multiple_of(2);
             if on != self.blink_on {
                 self.blink_on = on;
                 redraw = Flow::Redraw;
@@ -890,7 +1097,9 @@ impl SettingsApp {
                 self.commit(def, Some(EditValue::Str(String::new())));
             }
             _ => match key.text.as_deref() {
-                Some(t) if !key.ctrl && !key.alt && t.chars().count() == 1 && !t.trim().is_empty() => {
+                Some(t)
+                    if !key.ctrl && !key.alt && t.chars().count() == 1 && !t.trim().is_empty() =>
+                {
                     self.capture = false;
                     self.commit(def, Some(EditValue::Str(t.to_string())));
                 }
@@ -902,7 +1111,9 @@ impl SettingsApp {
 
     fn edit_key(&mut self, key: &Key) -> Flow {
         let ctrl = key.ctrl;
-        let Some(edit) = self.editing.as_mut() else { return Flow::Idle };
+        let Some(edit) = self.editing.as_mut() else {
+            return Flow::Idle;
+        };
         let changed = match key.sym {
             Keysym::Escape => {
                 self.editing = None;
@@ -948,4 +1159,3 @@ impl SettingsApp {
 fn inside((x, y, w, h): Rect, px: f32, py: f32) -> bool {
     px >= x && px < x + w && py >= y && py < y + h
 }
-

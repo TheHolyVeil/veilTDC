@@ -218,11 +218,12 @@ pub fn extract_palette(pixels: &[slint::Rgba8Pixel], width: u32, height: u32) ->
             Pick::Rotated(i) => (i, CAST_ROTATION_DEG),
         };
         let w = bin_weights[bin].max(0.0001);
-        let (r, g, b) = rotate_hue(
-            (bin_r[bin] / w, bin_g[bin] / w, bin_b[bin] / w),
-            rot,
+        let (r, g, b) = rotate_hue((bin_r[bin] / w, bin_g[bin] / w, bin_b[bin] / w), rot);
+        let (r, g, b) = (
+            r.clamp(0.0, 255.0),
+            g.clamp(0.0, 255.0),
+            b.clamp(0.0, 255.0),
         );
-        let (r, g, b) = (r.clamp(0.0, 255.0), g.clamp(0.0, 255.0), b.clamp(0.0, 255.0));
 
         // Ensure proper contrast: ensure luma is between 120 and 210 for good readability
         let luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -274,7 +275,11 @@ pub fn contrast(a: Rgb, b: Rgb) -> f32 {
 
 /// Blend `c` toward `to` by `t` (0.0..=1.0).
 fn mix(c: Rgb, to: Rgb, t: f32) -> Rgb {
-    let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round().clamp(0.0, 255.0) as u8;
+    let m = |a: u8, b: u8| {
+        (a as f32 + (b as f32 - a as f32) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
     Rgb(m(c.0, to.0), m(c.1, to.1), m(c.2, to.2))
 }
 
@@ -413,7 +418,11 @@ mod tests {
         // Blue only 55%: not a cast, so no minority override.
         let px = mixed(&[(NORD_BLUE, 55), (NORD_ORANGE, 45)]);
         let pal = extract_palette(&px, 100, 1);
-        assert!(pal.accent.2 > pal.accent.0, "blue should win: {:?}", pal.accent);
+        assert!(
+            pal.accent.2 > pal.accent.0,
+            "blue should win: {:?}",
+            pal.accent
+        );
     }
 
     #[test]
@@ -461,17 +470,37 @@ mod tests {
         // 99% mid-grey, 1% saturated red.
         let mut data = solid(128, 128, 128, 10_000);
         for p in data.iter_mut().take(100) {
-            *p = slint::Rgba8Pixel { r: 230, g: 20, b: 20, a: 255 };
+            *p = slint::Rgba8Pixel {
+                r: 230,
+                g: 20,
+                b: 20,
+                a: 255,
+            };
         }
         let pal = extract_palette(&data, 100, 100);
         // grey in, silver/slate out: red must not dominate
-        assert!(pal.accent.0 < pal.accent.1 + 40, "picked the tiny red logo: {:?}", pal.accent);
+        assert!(
+            pal.accent.0 < pal.accent.1 + 40,
+            "picked the tiny red logo: {:?}",
+            pal.accent
+        );
     }
 
     #[test]
     fn transparent_and_black_images_fall_back_sanely() {
-        let clear = vec![slint::Rgba8Pixel { r: 255, g: 0, b: 0, a: 0 }; 400];
-        assert_eq!(extract_palette(&clear, 20, 20).accent, DEFAULT_PALETTE.accent);
+        let clear = vec![
+            slint::Rgba8Pixel {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 0
+            };
+            400
+        ];
+        assert_eq!(
+            extract_palette(&clear, 20, 20).accent,
+            DEFAULT_PALETTE.accent
+        );
         let black = solid(0, 0, 0, 400);
         let pal = extract_palette(&black, 20, 20);
         assert!(contrast(pal.accent, pal.surface_card) >= MIN_ACCENT_CONTRAST);

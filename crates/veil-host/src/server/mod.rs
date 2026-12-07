@@ -109,31 +109,31 @@ use smithay::backend::allocator::{
 
 use crate::detile::GpuImporter;
 use crate::ipc::IpcServer;
+use crate::launcher::Launcher;
 use crate::layer_shell::{
     kbd_name, layer_name, GrabAction, KeyboardGrabWatchdog, LayerShellManager,
 };
-use smithay::wayland::shell::wlr_layer::KeyboardInteractivity as WlrKbd;
-use crate::supervisor::Supervisor;
-use smithay::desktop::{layer_map_for_output, LayerSurface, WindowSurfaceType};
-use smithay::wayland::shell::wlr_layer::{
-    ExclusiveZone, Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceAttributes, LayerSurfaceCachedState,
-    LayerSurfaceConfigure, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
-};
-use crate::launcher::Launcher;
 use crate::layout::{Layout, LayoutMode, Rect};
 use crate::powermenu::{PowerAction, PowerMenu};
+use crate::supervisor::Supervisor;
 use crate::wallpaper_chooser::WallpaperChooser;
 use crate::{input::InputCmd, sink::Frame};
+use smithay::desktop::{layer_map_for_output, LayerSurface, WindowSurfaceType};
+use smithay::wayland::shell::wlr_layer::KeyboardInteractivity as WlrKbd;
+use smithay::wayland::shell::wlr_layer::{
+    ExclusiveZone, Layer as WlrLayer, LayerSurface as WlrLayerSurface, LayerSurfaceAttributes,
+    LayerSurfaceCachedState, LayerSurfaceConfigure, LayerSurfaceData, WlrLayerShellHandler,
+    WlrLayerShellState,
+};
 
 mod types;
 #[allow(unused_imports)]
 pub use types::*;
 
-
 mod data_control;
 mod ext_workspace;
-mod gamma_control;
 mod foreign_toplevel;
+mod gamma_control;
 mod handlers;
 #[allow(unused_imports)]
 pub use handlers::*;
@@ -312,7 +312,9 @@ pub fn run(
         Ok(k) => k,
         Err(e) => {
             // A typo'd layout must not stop the compositor from starting.
-            eprintln!("[veil-host] [keyboard] config rejected ({e}); using the system default layout");
+            eprintln!(
+                "[veil-host] [keyboard] config rejected ({e}); using the system default layout"
+            );
             seat.add_keyboard(XkbConfig::default(), 200, 16)
                 .map_err(|e| io::Error::other(format!("keyboard: {e}")))?
         }
@@ -348,87 +350,87 @@ pub fn run(
     // nothing the user copies outside Veil is offered to clients inside it.
     if clipboard_sync {
         std::thread::spawn(move || {
-        use std::hash::{Hash, Hasher};
-        use std::io::Read;
-        use wl_clipboard_rs::paste::{
-            get_contents, get_mime_types, ClipboardType, MimeType, Seat as PasteSeat,
-        };
-        let mut last = String::new();
-        let mut last_image_hash: Option<u64> = None;
-        let mut tick = 0u32;
-        loop {
-            std::thread::sleep(Duration::from_millis(1000));
-            tick = tick.wrapping_add(1);
-            if let Ok((mut reader, _)) = get_contents(
-                ClipboardType::Regular,
-                PasteSeat::Unspecified,
-                MimeType::Text,
-            ) {
-                // N9: bounded, so a huge or endless host selection cannot
-                // make this thread buffer without limit.
-                let mut buf = Vec::new();
-                if reader
-                    .by_ref()
-                    .take(CLIP_MAX_BYTES as u64)
-                    .read_to_end(&mut buf)
-                    .is_ok()
-                {
-                    let text = String::from_utf8_lossy(&buf).into_owned();
-                    if !text.is_empty() && text != last {
-                        last.clone_from(&text);
-                        last_image_hash = None;
-                        if clipboard_tx.send(HostClip::Text(text)).is_err() {
-                            break;
-                        }
-                    }
-                }
-                continue;
-            }
-            // No text on the host clipboard: look for an image instead. Reading
-            // a whole image is far dearer than text, so only every 3rd tick,
-            // and only once the host actually advertises an image type.
-            if !tick.is_multiple_of(3) {
-                continue;
-            }
-            let image_mime = get_mime_types(ClipboardType::Regular, PasteSeat::Unspecified)
-                .ok()
-                .and_then(|t| CLIP_IMAGE_MIMES.iter().copied().find(|m| t.contains(*m)));
-            let Some(image_mime) = image_mime else {
-                last_image_hash = None;
-                continue;
+            use std::hash::{Hash, Hasher};
+            use std::io::Read;
+            use wl_clipboard_rs::paste::{
+                get_contents, get_mime_types, ClipboardType, MimeType, Seat as PasteSeat,
             };
-            if let Ok((mut reader, _)) = get_contents(
-                ClipboardType::Regular,
-                PasteSeat::Unspecified,
-                MimeType::Specific(image_mime),
-            ) {
-                let mut buf = Vec::new();
-                if reader
-                    .by_ref()
-                    .take(CLIP_MAX_IMAGE_BYTES as u64 + 1)
-                    .read_to_end(&mut buf)
-                    .is_ok()
-                    && !buf.is_empty()
-                    && buf.len() <= CLIP_MAX_IMAGE_BYTES
-                {
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    image_mime.hash(&mut h);
-                    buf.hash(&mut h);
-                    let h = h.finish();
-                    if last_image_hash != Some(h) {
-                        last_image_hash = Some(h);
-                        last.clear();
-                        let clip = HostClip::Image {
-                            mime: image_mime,
-                            bytes: buf,
-                        };
-                        if clipboard_tx.send(clip).is_err() {
-                            break;
+            let mut last = String::new();
+            let mut last_image_hash: Option<u64> = None;
+            let mut tick = 0u32;
+            loop {
+                std::thread::sleep(Duration::from_millis(1000));
+                tick = tick.wrapping_add(1);
+                if let Ok((mut reader, _)) = get_contents(
+                    ClipboardType::Regular,
+                    PasteSeat::Unspecified,
+                    MimeType::Text,
+                ) {
+                    // N9: bounded, so a huge or endless host selection cannot
+                    // make this thread buffer without limit.
+                    let mut buf = Vec::new();
+                    if reader
+                        .by_ref()
+                        .take(CLIP_MAX_BYTES as u64)
+                        .read_to_end(&mut buf)
+                        .is_ok()
+                    {
+                        let text = String::from_utf8_lossy(&buf).into_owned();
+                        if !text.is_empty() && text != last {
+                            last.clone_from(&text);
+                            last_image_hash = None;
+                            if clipboard_tx.send(HostClip::Text(text)).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                // No text on the host clipboard: look for an image instead. Reading
+                // a whole image is far dearer than text, so only every 3rd tick,
+                // and only once the host actually advertises an image type.
+                if !tick.is_multiple_of(3) {
+                    continue;
+                }
+                let image_mime = get_mime_types(ClipboardType::Regular, PasteSeat::Unspecified)
+                    .ok()
+                    .and_then(|t| CLIP_IMAGE_MIMES.iter().copied().find(|m| t.contains(*m)));
+                let Some(image_mime) = image_mime else {
+                    last_image_hash = None;
+                    continue;
+                };
+                if let Ok((mut reader, _)) = get_contents(
+                    ClipboardType::Regular,
+                    PasteSeat::Unspecified,
+                    MimeType::Specific(image_mime),
+                ) {
+                    let mut buf = Vec::new();
+                    if reader
+                        .by_ref()
+                        .take(CLIP_MAX_IMAGE_BYTES as u64 + 1)
+                        .read_to_end(&mut buf)
+                        .is_ok()
+                        && !buf.is_empty()
+                        && buf.len() <= CLIP_MAX_IMAGE_BYTES
+                    {
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        image_mime.hash(&mut h);
+                        buf.hash(&mut h);
+                        let h = h.finish();
+                        if last_image_hash != Some(h) {
+                            last_image_hash = Some(h);
+                            last.clear();
+                            let clip = HostClip::Image {
+                                mime: image_mime,
+                                bytes: buf,
+                            };
+                            if clipboard_tx.send(clip).is_err() {
+                                break;
+                            }
                         }
                     }
                 }
             }
-        }
         });
     }
 
@@ -626,11 +628,12 @@ pub fn run(
         .trusted_namespaces
         .insert("veil-polkit".into());
     if let Err(e) = data.state.ipc.bind() {
-        let alt = veil_ipc::socket_path().with_file_name(format!(
-            "ipc-{}.sock",
-            bound_name.to_string_lossy()
-        ));
-        tracing::warn!("IPC: default socket unavailable ({e}); using {}", alt.display());
+        let alt = veil_ipc::socket_path()
+            .with_file_name(format!("ipc-{}.sock", bound_name.to_string_lossy()));
+        tracing::warn!(
+            "IPC: default socket unavailable ({e}); using {}",
+            alt.display()
+        );
         data.state.ipc = IpcServer::with_path(alt);
         if let Err(e) = data.state.ipc.bind() {
             tracing::error!("IPC: cannot bind a socket, shell components disabled: {e}");
@@ -703,7 +706,8 @@ pub fn run(
                     } => {
                         tracing::info!("XWayland ready on DISPLAY=:{display_number}");
                         *xd.lock().unwrap() = Some(display_number);
-                        XWAYLAND_DISPLAY.store(display_number, std::sync::atomic::Ordering::Relaxed);
+                        XWAYLAND_DISPLAY
+                            .store(display_number, std::sync::atomic::Ordering::Relaxed);
                         if let Some(client) = x_client.take() {
                             match X11Wm::start_wm(wm_handle.clone(), x11_socket, client) {
                                 Ok(wm) => {
@@ -714,9 +718,9 @@ pub fn run(
                                     "X11Wm::start_wm failed: {e} — X11 apps will not work"
                                 ),
                             }
-                        } else { tracing::warn!(
-                            "XWaylandEvent::Ready fired more than once — ignoring"
-                        ); }
+                        } else {
+                            tracing::warn!("XWaylandEvent::Ready fired more than once — ignoring");
+                        }
                     }
                     XWaylandEvent::Error => {
                         tracing::error!("XWayland startup failed");
@@ -740,7 +744,8 @@ pub fn run(
     let mut tick_n: u32 = 0;
     let mut last_slow_log: Option<Instant> = None;
     let mut idle_ticks: u32 = 0; // N11
-    let (mut acc_total, mut acc_total_max, mut acc_comp, mut acc_comp_max) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut acc_total, mut acc_total_max, mut acc_comp, mut acc_comp_max) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let (mut acc_comp_n, mut acc_serial) = (0u32, 0u64);
     handle
         .insert_source(tick, move |_, (), data| {
@@ -1108,7 +1113,6 @@ pub fn run(
 
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests;

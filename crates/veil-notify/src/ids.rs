@@ -18,7 +18,9 @@ impl IdGen {
     /// A fresh id. Wraps from `u32::MAX` to 1, skipping 0.
     pub fn alloc(&self) -> u32 {
         self.0
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| Some(if v == u32::MAX { 1 } else { v + 1 }))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+                Some(if v == u32::MAX { 1 } else { v + 1 })
+            })
             .unwrap_or(1)
     }
 
@@ -71,7 +73,10 @@ mod tests {
                 std::thread::spawn(move || (0..250).map(|_| g.alloc()).collect::<Vec<_>>())
             })
             .collect();
-        let mut all: Vec<u32> = handles.into_iter().flat_map(|h| h.join().unwrap()).collect();
+        let mut all: Vec<u32> = handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect();
         all.sort_unstable();
         all.dedup();
         assert_eq!(all.len(), 1000, "no id handed out twice");

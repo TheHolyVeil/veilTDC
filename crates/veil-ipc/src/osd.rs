@@ -50,7 +50,13 @@ fn default_timeout() -> u32 {
 impl OsdEvent {
     /// Build an event the way the compositor's `show_osd` has always decided
     /// what it is: a bar means a level, `ERROR` in the title means an error.
-    pub fn new(title: &str, body: &str, progress: Option<u8>, timeout_ms: u32, output: &str) -> Self {
+    pub fn new(
+        title: &str,
+        body: &str,
+        progress: Option<u8>,
+        timeout_ms: u32,
+        output: &str,
+    ) -> Self {
         let kind = if progress.is_some() {
             OsdKind::Level
         } else if title.contains("ERROR") {
@@ -89,11 +95,23 @@ mod tests {
 
     #[test]
     fn kind_follows_the_old_show_osd_rules() {
-        assert_eq!(OsdEvent::new("Volume", "40%", Some(40), 2000, "").kind, OsdKind::Level);
-        assert_eq!(OsdEvent::new("CONFIG ERROR", "line 3", None, 4000, "").kind, OsdKind::Error);
-        assert_eq!(OsdEvent::new("Reloaded", "", None, 2000, "").kind, OsdKind::Info);
+        assert_eq!(
+            OsdEvent::new("Volume", "40%", Some(40), 2000, "").kind,
+            OsdKind::Level
+        );
+        assert_eq!(
+            OsdEvent::new("CONFIG ERROR", "line 3", None, 4000, "").kind,
+            OsdKind::Error
+        );
+        assert_eq!(
+            OsdEvent::new("Reloaded", "", None, 2000, "").kind,
+            OsdKind::Info
+        );
         // A bar wins over the word ERROR.
-        assert_eq!(OsdEvent::new("ERROR rate", "", Some(5), 2000, "").kind, OsdKind::Level);
+        assert_eq!(
+            OsdEvent::new("ERROR rate", "", Some(5), 2000, "").kind,
+            OsdKind::Level
+        );
     }
 
     #[test]
@@ -110,14 +128,18 @@ mod tests {
         .unwrap();
         assert_eq!(ev.progress, Some(100));
         assert_eq!(ev.timeout_ms, MAX_TIMEOUT_MS);
-        let ev = OsdEvent::from_json(&serde_json::json!({ "title": "x", "timeout_ms": 1 })).unwrap();
+        let ev =
+            OsdEvent::from_json(&serde_json::json!({ "title": "x", "timeout_ms": 1 })).unwrap();
         assert_eq!(ev.timeout_ms, MIN_TIMEOUT_MS);
     }
 
     #[test]
     fn missing_fields_take_defaults_and_garbage_is_rejected() {
         let ev = OsdEvent::from_json(&serde_json::json!({ "title": "hi" })).unwrap();
-        assert_eq!((ev.kind, ev.timeout_ms, ev.output.as_str()), (OsdKind::Info, DEFAULT_TIMEOUT_MS, ""));
+        assert_eq!(
+            (ev.kind, ev.timeout_ms, ev.output.as_str()),
+            (OsdKind::Info, DEFAULT_TIMEOUT_MS, "")
+        );
         assert!(OsdEvent::from_json(&serde_json::json!({ "body": "no title" })).is_none());
         assert!(OsdEvent::from_json(&serde_json::json!("nope")).is_none());
     }

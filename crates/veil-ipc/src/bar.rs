@@ -69,7 +69,12 @@ impl Default for BarSettings {
             height: BAR_HEIGHT_DEFAULT,
             left: vec!["workspaces".into(), "window_title".into()],
             center: vec!["clock".into()],
-            right: vec!["cpu".into(), "memory".into(), "battery".into(), "audio".into()],
+            right: vec![
+                "cpu".into(),
+                "memory".into(),
+                "battery".into(),
+                "audio".into(),
+            ],
             clock_format: "%a %b %d  %H:%M".into(),
             disk_mount: "/".into(),
             weather: None,
@@ -87,7 +92,11 @@ impl BarSettings {
     /// (the bar skips them with a warning), blank ones are dropped.
     pub fn sanitized(mut self) -> Self {
         self.height = self.height.clamp(BAR_HEIGHT_MIN, BAR_HEIGHT_MAX);
-        self.position = if self.at_top() { "top".into() } else { "bottom".into() };
+        self.position = if self.at_top() {
+            "top".into()
+        } else {
+            "bottom".into()
+        };
         for section in [&mut self.left, &mut self.center, &mut self.right] {
             section.retain(|n| !n.trim().is_empty());
             for n in section.iter_mut() {
@@ -103,9 +112,14 @@ impl BarSettings {
         if let Some(w) = &mut self.weather {
             w.lat = w.lat.clamp(-90.0, 90.0);
             w.lon = w.lon.clamp(-180.0, 180.0);
-            w.units = if w.units.eq_ignore_ascii_case("imperial") { "imperial".into() } else { "metric".into() };
+            w.units = if w.units.eq_ignore_ascii_case("imperial") {
+                "imperial".into()
+            } else {
+                "metric".into()
+            };
         }
-        self.custom.retain(|c| !c.name.trim().is_empty() && !c.command.trim().is_empty());
+        self.custom
+            .retain(|c| !c.name.trim().is_empty() && !c.command.trim().is_empty());
         for c in &mut self.custom {
             c.interval = c.interval.max(CUSTOM_INTERVAL_MIN);
         }
@@ -118,7 +132,9 @@ impl BarSettings {
 
     /// Lenient: anything that is not an object gives the defaults.
     pub fn from_json(v: &serde_json::Value) -> Self {
-        serde_json::from_value::<Self>(v.clone()).unwrap_or_default().sanitized()
+        serde_json::from_value::<Self>(v.clone())
+            .unwrap_or_default()
+            .sanitized()
     }
 }
 
@@ -142,8 +158,16 @@ mod tests {
             position: "bottom".into(),
             height: 44,
             left: vec!["activities".into()],
-            weather: Some(WeatherSettings { lat: 48.1, lon: 11.5, units: "imperial".into() }),
-            custom: vec![CustomWidget { name: "up".into(), command: "uptime -p".into(), interval: 30 }],
+            weather: Some(WeatherSettings {
+                lat: 48.1,
+                lon: 11.5,
+                units: "imperial".into(),
+            }),
+            custom: vec![CustomWidget {
+                name: "up".into(),
+                command: "uptime -p".into(),
+                interval: 30,
+            }],
             ..Default::default()
         };
         assert_eq!(BarSettings::from_json(&s.to_json()), s);
@@ -153,10 +177,17 @@ mod tests {
     fn partial_and_garbage_payloads_fall_back_to_defaults() {
         assert_eq!(BarSettings::from_json(&json!({})), BarSettings::default());
         assert_eq!(BarSettings::from_json(&json!(null)), BarSettings::default());
-        assert_eq!(BarSettings::from_json(&json!("nope")), BarSettings::default());
+        assert_eq!(
+            BarSettings::from_json(&json!("nope")),
+            BarSettings::default()
+        );
         let s = BarSettings::from_json(&json!({ "height": 40 }));
         assert_eq!(s.height, 40);
-        assert_eq!(s.center, ["clock"], "unmentioned fields keep their defaults");
+        assert_eq!(
+            s.center,
+            ["clock"],
+            "unmentioned fields keep their defaults"
+        );
     }
 
     #[test]
@@ -179,6 +210,9 @@ mod tests {
         assert_eq!((w.lat, w.lon, w.units.as_str()), (90.0, -180.0, "metric"));
         assert_eq!(s.custom.len(), 1);
         assert_eq!(s.custom[0].interval, CUSTOM_INTERVAL_MIN);
-        assert_eq!(BarSettings::from_json(&json!({ "height": 1 })).height, BAR_HEIGHT_MIN);
+        assert_eq!(
+            BarSettings::from_json(&json!({ "height": 1 })).height,
+            BAR_HEIGHT_MIN
+        );
     }
 }

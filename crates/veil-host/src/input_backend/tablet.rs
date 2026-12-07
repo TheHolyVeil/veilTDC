@@ -158,10 +158,7 @@ impl Tablet {
 
     /// Buttons this device wants held right now, bit n = `BTN_LEFT + n`.
     fn wanted(&self) -> u8 {
-        self.mouse
-            | (self.touch as u8)
-            | ((self.stylus as u8) << 1)
-            | ((self.stylus2 as u8) << 2)
+        self.mouse | (self.touch as u8) | ((self.stylus as u8) << 1) | ((self.stylus2 as u8) << 2)
     }
 
     /// SYN_REPORT: emit what this frame amounts to. The move comes first so a
@@ -180,12 +177,18 @@ impl Tablet {
         self.moved = false;
         for n in 0..8u32 {
             if releases & (1 << n) != 0 {
-                out.push(Out::Button { button: BTN_LEFT as u32 + n, pressed: false });
+                out.push(Out::Button {
+                    button: BTN_LEFT as u32 + n,
+                    pressed: false,
+                });
             }
         }
         for n in 0..8u32 {
             if presses & (1 << n) != 0 {
-                out.push(Out::Button { button: BTN_LEFT as u32 + n, pressed: true });
+                out.push(Out::Button {
+                    button: BTN_LEFT as u32 + n,
+                    pressed: true,
+                });
             }
         }
         self.sent = (self.sent & !releases) | presses;
@@ -197,7 +200,10 @@ impl Tablet {
         let held = std::mem::take(&mut self.sent);
         for n in 0..8u32 {
             if held & (1 << n) != 0 {
-                out.push(Out::Button { button: BTN_LEFT as u32 + n, pressed: false });
+                out.push(Out::Button {
+                    button: BTN_LEFT as u32 + n,
+                    pressed: false,
+                });
             }
         }
         self.tools = 0;
@@ -304,13 +310,25 @@ mod tests {
         at(&mut t, 200, 100);
         assert_eq!(
             frame(&mut t),
-            vec![Out::MoveTo(0.2, 0.2), Out::Button { button: LEFT, pressed: true }]
+            vec![
+                Out::MoveTo(0.2, 0.2),
+                Out::Button {
+                    button: LEFT,
+                    pressed: true
+                }
+            ]
         );
         // Dragging: motion only, button stays held.
         at(&mut t, 300, 100);
         assert_eq!(frame(&mut t), vec![Out::MoveTo(0.3, 0.2)]);
         t.key(BTN_TOUCH, false);
-        assert_eq!(frame(&mut t), vec![Out::Button { button: LEFT, pressed: false }]);
+        assert_eq!(
+            frame(&mut t),
+            vec![Out::Button {
+                button: LEFT,
+                pressed: false
+            }]
+        );
     }
 
     #[test]
@@ -322,7 +340,13 @@ mod tests {
         t.key(BTN_TOUCH, true);
         assert_eq!(
             frame(&mut t),
-            vec![Out::MoveTo(0.5, 0.5), Out::Button { button: LEFT, pressed: true }]
+            vec![
+                Out::MoveTo(0.5, 0.5),
+                Out::Button {
+                    button: LEFT,
+                    pressed: true
+                }
+            ]
         );
     }
 
@@ -333,12 +357,21 @@ mod tests {
         at(&mut t, 500, 250);
         frame(&mut t);
         t.key(BTN_STYLUS, true);
-        assert!(frame(&mut t).contains(&Out::Button { button: RIGHT, pressed: true }));
+        assert!(frame(&mut t).contains(&Out::Button {
+            button: RIGHT,
+            pressed: true
+        }));
         t.key(BTN_STYLUS, false);
         t.key(BTN_STYLUS2, true);
         let out = frame(&mut t);
-        assert!(out.contains(&Out::Button { button: RIGHT, pressed: false }));
-        assert!(out.contains(&Out::Button { button: MIDDLE, pressed: true }));
+        assert!(out.contains(&Out::Button {
+            button: RIGHT,
+            pressed: false
+        }));
+        assert!(out.contains(&Out::Button {
+            button: MIDDLE,
+            pressed: true
+        }));
     }
 
     #[test]
@@ -352,8 +385,14 @@ mod tests {
         // Pen yanked away: the tool goes before the tip's own release.
         t.key(BTN_TOOL_PEN, false);
         let out = frame(&mut t);
-        assert!(out.contains(&Out::Button { button: LEFT, pressed: false }));
-        assert!(out.contains(&Out::Button { button: RIGHT, pressed: false }));
+        assert!(out.contains(&Out::Button {
+            button: LEFT,
+            pressed: false
+        }));
+        assert!(out.contains(&Out::Button {
+            button: RIGHT,
+            pressed: false
+        }));
         assert!(!t.in_range());
     }
 
@@ -373,10 +412,22 @@ mod tests {
         t.key(BTN_LEFT, true);
         assert_eq!(
             frame(&mut t),
-            vec![Out::MoveTo(0.25, 0.25), Out::Button { button: LEFT, pressed: true }]
+            vec![
+                Out::MoveTo(0.25, 0.25),
+                Out::Button {
+                    button: LEFT,
+                    pressed: true
+                }
+            ]
         );
         t.key(BTN_LEFT, false);
-        assert_eq!(frame(&mut t), vec![Out::Button { button: LEFT, pressed: false }]);
+        assert_eq!(
+            frame(&mut t),
+            vec![Out::Button {
+                button: LEFT,
+                pressed: false
+            }]
+        );
     }
 
     #[test]
@@ -387,7 +438,13 @@ mod tests {
         at(&mut t, 500, 250);
         assert_eq!(
             frame(&mut t),
-            vec![Out::MoveTo(0.5, 0.5), Out::Button { button: LEFT, pressed: true }]
+            vec![
+                Out::MoveTo(0.5, 0.5),
+                Out::Button {
+                    button: LEFT,
+                    pressed: true
+                }
+            ]
         );
     }
 
@@ -400,7 +457,13 @@ mod tests {
         frame(&mut t);
         let mut out = Vec::new();
         t.release_all(&mut out);
-        assert_eq!(out, vec![Out::Button { button: LEFT, pressed: false }]);
+        assert_eq!(
+            out,
+            vec![Out::Button {
+                button: LEFT,
+                pressed: false
+            }]
+        );
         assert!(frame(&mut t).is_empty());
         out.clear();
         t.release_all(&mut out);

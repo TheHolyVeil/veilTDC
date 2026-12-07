@@ -27,10 +27,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-pub use veil_config::ScreenshotKind;
 use veil_config::ScreenshotConfig;
+pub use veil_config::ScreenshotKind;
 
-const USAGE: &str = "usage: veil shell screenshot [full|area|window] [--no-save] [--no-copy] [--no-notify]";
+const USAGE: &str =
+    "usage: veil shell screenshot [full|area|window] [--no-save] [--no-copy] [--no-notify]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Options {
@@ -58,7 +59,9 @@ pub fn parse_args(args: &[String], cfg: &ScreenshotConfig) -> Result<Options, St
             "--no-copy" => no_copy = true,
             "--no-notify" => no_notify = true,
             other => match ScreenshotKind::parse(other) {
-                Some(_) if kind.is_some() => return Err(format!("only one capture kind allowed\n{USAGE}")),
+                Some(_) if kind.is_some() => {
+                    return Err(format!("only one capture kind allowed\n{USAGE}"))
+                }
                 Some(k) => kind = Some(k),
                 None => return Err(format!("unknown argument `{other}`\n{USAGE}")),
             },
@@ -73,7 +76,12 @@ pub fn parse_args(args: &[String], cfg: &ScreenshotConfig) -> Result<Options, St
             kind.as_str()
         ));
     }
-    Ok(Options { kind, save, copy, notify: cfg.notify && !no_notify })
+    Ok(Options {
+        kind,
+        save,
+        copy,
+        notify: cfg.notify && !no_notify,
+    })
 }
 
 /// `grim -g` geometry from a `window.focused` reply (`x`, `y`, `w`, `h` in
@@ -102,8 +110,15 @@ pub fn expand_home(path: &str, home: Option<&Path>) -> PathBuf {
 
 /// `$VEIL_SCREENSHOT_DIR` (when non-empty), else the config `dir`, else
 /// `<home>/Pictures/Screenshots`.
-pub fn screenshots_dir(env_dir: Option<&str>, cfg_dir: Option<&str>, home: Option<&Path>) -> Result<PathBuf, String> {
-    if let Some(d) = env_dir.filter(|d| !d.is_empty()).or(cfg_dir.filter(|d| !d.is_empty())) {
+pub fn screenshots_dir(
+    env_dir: Option<&str>,
+    cfg_dir: Option<&str>,
+    home: Option<&Path>,
+) -> Result<PathBuf, String> {
+    if let Some(d) = env_dir
+        .filter(|d| !d.is_empty())
+        .or(cfg_dir.filter(|d| !d.is_empty()))
+    {
         return Ok(expand_home(d, home));
     }
     home.map(|h| h.join("Pictures").join("Screenshots"))
@@ -137,7 +152,9 @@ pub fn toast_body(outcome: &Outcome) -> String {
 
 /// Notification bodies are markup; a path may contain `&`, `<` or `>`.
 fn escape_markup(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn tool_missing(name: &str, e: std::io::Error) -> String {
@@ -150,7 +167,9 @@ fn tool_missing(name: &str, e: std::io::Error) -> String {
 
 /// `Ok(None)` when the user cancelled the selection.
 fn pick_area() -> Result<Option<String>, String> {
-    let out = Command::new("slurp").output().map_err(|e| tool_missing("slurp", e))?;
+    let out = Command::new("slurp")
+        .output()
+        .map_err(|e| tool_missing("slurp", e))?;
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if out.status.success() && !stdout.is_empty() {
         return Ok(Some(stdout));
@@ -172,7 +191,10 @@ fn grim_png(geometry: Option<&str>) -> Result<Vec<u8>, String> {
     cmd.arg("-");
     let out = cmd.output().map_err(|e| tool_missing("grim", e))?;
     if !out.status.success() {
-        return Err(format!("grim failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!(
+            "grim failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
     if out.stdout.is_empty() {
         return Err("grim produced no image".into());
@@ -201,26 +223,44 @@ fn copy_to_clipboard(png: &[u8]) -> Result<(), String> {
 
 /// Ask the compositor for the focused window's rectangle.
 fn focused_window() -> Result<serde_json::Value, String> {
-    let sock = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
-    let mut stream = UnixStream::connect(&sock).map_err(|e| format!("cannot reach the compositor at {}: {e}", sock.display()))?;
-    stream.set_read_timeout(Some(Duration::from_secs(3))).map_err(|e| e.to_string())?;
+    let sock =
+        std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
+    let mut stream = UnixStream::connect(&sock)
+        .map_err(|e| format!("cannot reach the compositor at {}: {e}", sock.display()))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .map_err(|e| e.to_string())?;
 
-    let hello = veil_ipc::ClientMessage::Hello { version: veil_ipc::PROTOCOL_VERSION, name: "veil-screenshot".into() };
-    let cmd = veil_ipc::ClientMessage::Cmd { id: 1, cmd: "window.focused".into(), args: serde_json::Value::Null };
+    let hello = veil_ipc::ClientMessage::Hello {
+        version: veil_ipc::PROTOCOL_VERSION,
+        name: "veil-screenshot".into(),
+    };
+    let cmd = veil_ipc::ClientMessage::Cmd {
+        id: 1,
+        cmd: "window.focused".into(),
+        args: serde_json::Value::Null,
+    };
     for msg in [&hello, &cmd] {
-        stream.write_all(&veil_ipc::encode(msg).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        stream
+            .write_all(&veil_ipc::encode(msg).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
     }
 
     let mut frames = veil_ipc::FrameBuffer::new();
     let mut buf = [0u8; 4096];
     loop {
-        let n = stream.read(&mut buf).map_err(|e| format!("no answer from the compositor: {e}"))?;
+        let n = stream
+            .read(&mut buf)
+            .map_err(|e| format!("no answer from the compositor: {e}"))?;
         if n == 0 {
             return Err("the compositor closed the connection".into());
         }
         frames.push(&buf[..n]).map_err(|e| e.to_string())?;
         while let Ok(Some(m)) = frames.next_frame::<veil_ipc::ServerMessage>() {
-            if let veil_ipc::ServerMessage::Reply { ok, error, data, .. } = m {
+            if let veil_ipc::ServerMessage::Reply {
+                ok, error, data, ..
+            } = m
+            {
                 return if ok {
                     data.ok_or_else(|| "empty window.focused reply".to_string())
                 } else {
@@ -236,14 +276,25 @@ fn notify(summary: &str, body: &str) -> Result<(), String> {
     use std::collections::HashMap;
 
     futures_lite::future::block_on(async {
-        let conn = zbus::Connection::session().await.map_err(|e| format!("no session bus: {e}"))?;
+        let conn = zbus::Connection::session()
+            .await
+            .map_err(|e| format!("no session bus: {e}"))?;
         let hints: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
         conn.call_method(
             Some("org.freedesktop.Notifications"),
             "/org/freedesktop/Notifications",
             Some("org.freedesktop.Notifications"),
             "Notify",
-            &("Veil", 0u32, "camera-photo", summary, body, Vec::<&str>::new(), hints, -1i32),
+            &(
+                "Veil",
+                0u32,
+                "camera-photo",
+                summary,
+                body,
+                Vec::<&str>::new(),
+                hints,
+                -1i32,
+            ),
         )
         .await
         .map(|_| ())
@@ -264,14 +315,18 @@ pub fn capture(opts: &Options, cfg: &ScreenshotConfig) -> Result<Option<Outcome>
     };
     let png = grim_png(geometry.as_deref())?;
 
-    let mut outcome = Outcome { saved: None, copied: false };
+    let mut outcome = Outcome {
+        saved: None,
+        copied: false,
+    };
     if opts.save {
         let dir = screenshots_dir(
             std::env::var("VEIL_SCREENSHOT_DIR").ok().as_deref(),
             cfg.dir.as_deref(),
             std::env::var_os("HOME").map(PathBuf::from).as_deref(),
         )?;
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let path = unique_path(&dir, &file_name(chrono::Local::now().naive_local()));
         std::fs::write(&path, &png).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         outcome.saved = Some(path);
@@ -280,7 +335,9 @@ pub fn capture(opts: &Options, cfg: &ScreenshotConfig) -> Result<Option<Outcome>
         match copy_to_clipboard(&png) {
             Ok(()) => outcome.copied = true,
             // A saved file is still a result; only fail if the clipboard was the point.
-            Err(e) if outcome.saved.is_some() => eprintln!("[veil shell screenshot] clipboard: {e}"),
+            Err(e) if outcome.saved.is_some() => {
+                eprintln!("[veil shell screenshot] clipboard: {e}");
+            }
             Err(e) => return Err(e),
         }
     }
@@ -328,15 +385,39 @@ mod tests {
     #[test]
     fn no_args_means_area_with_config_defaults() {
         let o = parse_args(&[], &cfg()).unwrap();
-        assert_eq!(o, Options { kind: ScreenshotKind::Area, save: true, copy: true, notify: true });
+        assert_eq!(
+            o,
+            Options {
+                kind: ScreenshotKind::Area,
+                save: true,
+                copy: true,
+                notify: true
+            }
+        );
     }
 
     #[test]
     fn kinds_and_flags_parse_in_any_order() {
         let o = parse_args(&args(&["--no-copy", "window"]), &cfg()).unwrap();
-        assert_eq!(o, Options { kind: ScreenshotKind::Window, save: true, copy: false, notify: true });
+        assert_eq!(
+            o,
+            Options {
+                kind: ScreenshotKind::Window,
+                save: true,
+                copy: false,
+                notify: true
+            }
+        );
         let o = parse_args(&args(&["full", "--no-save", "--no-notify"]), &cfg()).unwrap();
-        assert_eq!(o, Options { kind: ScreenshotKind::Full, save: false, copy: true, notify: false });
+        assert_eq!(
+            o,
+            Options {
+                kind: ScreenshotKind::Full,
+                save: false,
+                copy: true,
+                notify: false
+            }
+        );
     }
 
     #[test]
@@ -345,7 +426,15 @@ mod tests {
         c.area.copy = false;
         c.notify = false;
         let o = parse_args(&args(&["area"]), &c).unwrap();
-        assert_eq!(o, Options { kind: ScreenshotKind::Area, save: true, copy: false, notify: false });
+        assert_eq!(
+            o,
+            Options {
+                kind: ScreenshotKind::Area,
+                save: true,
+                copy: false,
+                notify: false
+            }
+        );
         // Other kinds are unaffected by area's setting.
         assert!(parse_args(&args(&["full"]), &c).unwrap().copy);
     }
@@ -371,17 +460,32 @@ mod tests {
 
     #[test]
     fn file_name_is_sortable_and_png() {
-        let t = chrono::NaiveDate::from_ymd_opt(2026, 11, 16).unwrap().and_hms_opt(14, 3, 9).unwrap();
+        let t = chrono::NaiveDate::from_ymd_opt(2026, 11, 16)
+            .unwrap()
+            .and_hms_opt(14, 3, 9)
+            .unwrap();
         assert_eq!(file_name(t), "Screenshot_2026-11-16_14-03-09.png");
     }
 
     #[test]
     fn screenshots_dir_precedence_env_then_config_then_home() {
         let home = Path::new("/home/abyss");
-        assert_eq!(screenshots_dir(Some("/tmp/e"), Some("/tmp/c"), Some(home)).unwrap(), PathBuf::from("/tmp/e"));
-        assert_eq!(screenshots_dir(Some(""), Some("/tmp/c"), Some(home)).unwrap(), PathBuf::from("/tmp/c"));
-        assert_eq!(screenshots_dir(None, Some("~/Shots"), Some(home)).unwrap(), PathBuf::from("/home/abyss/Shots"));
-        assert_eq!(screenshots_dir(None, None, Some(home)).unwrap(), PathBuf::from("/home/abyss/Pictures/Screenshots"));
+        assert_eq!(
+            screenshots_dir(Some("/tmp/e"), Some("/tmp/c"), Some(home)).unwrap(),
+            PathBuf::from("/tmp/e")
+        );
+        assert_eq!(
+            screenshots_dir(Some(""), Some("/tmp/c"), Some(home)).unwrap(),
+            PathBuf::from("/tmp/c")
+        );
+        assert_eq!(
+            screenshots_dir(None, Some("~/Shots"), Some(home)).unwrap(),
+            PathBuf::from("/home/abyss/Shots")
+        );
+        assert_eq!(
+            screenshots_dir(None, None, Some(home)).unwrap(),
+            PathBuf::from("/home/abyss/Pictures/Screenshots")
+        );
         assert!(screenshots_dir(None, None, None).is_err());
     }
 
@@ -397,11 +501,23 @@ mod tests {
 
     #[test]
     fn toast_body_lists_clipboard_then_path_and_escapes_markup() {
-        let o = Outcome { saved: Some(PathBuf::from("/h/Pictures/Screenshots/a.png")), copied: true };
-        assert_eq!(toast_body(&o), "Copied to clipboard\n/h/Pictures/Screenshots/a.png");
-        let o = Outcome { saved: Some(PathBuf::from("/h/a&b/<x>.png")), copied: false };
+        let o = Outcome {
+            saved: Some(PathBuf::from("/h/Pictures/Screenshots/a.png")),
+            copied: true,
+        };
+        assert_eq!(
+            toast_body(&o),
+            "Copied to clipboard\n/h/Pictures/Screenshots/a.png"
+        );
+        let o = Outcome {
+            saved: Some(PathBuf::from("/h/a&b/<x>.png")),
+            copied: false,
+        };
         assert_eq!(toast_body(&o), "/h/a&amp;b/&lt;x&gt;.png");
-        let o = Outcome { saved: None, copied: true };
+        let o = Outcome {
+            saved: None,
+            copied: true,
+        };
         assert_eq!(toast_body(&o), "Copied to clipboard");
     }
 
@@ -410,7 +526,11 @@ mod tests {
     #[test]
     #[ignore = "needs a running notification daemon"]
     fn notify_reaches_a_running_daemon() {
-        notify("Veil screenshot test", "Copied to clipboard\n/tmp/example.png").expect("a daemon answers Notify");
+        notify(
+            "Veil screenshot test",
+            "Copied to clipboard\n/tmp/example.png",
+        )
+        .expect("a daemon answers Notify");
     }
 
     #[test]
@@ -423,6 +543,9 @@ mod tests {
         let second = unique_path(dir.path(), name);
         assert_eq!(second, dir.path().join("Screenshot_x-1.png"));
         std::fs::write(&second, b"b").unwrap();
-        assert_eq!(unique_path(dir.path(), name), dir.path().join("Screenshot_x-2.png"));
+        assert_eq!(
+            unique_path(dir.path(), name),
+            dir.path().join("Screenshot_x-2.png")
+        );
     }
 }

@@ -109,12 +109,25 @@ mod tests {
 
     #[test]
     fn presets_keep_their_authored_text_and_accent() {
-        for name in [ThemeName::Nord, ThemeName::Dracula, ThemeName::DeepSage, ThemeName::Default] {
+        for name in [
+            ThemeName::Nord,
+            ThemeName::Dracula,
+            ThemeName::DeepSage,
+            ThemeName::Default,
+        ] {
             let t = Theme::for_name(name);
             let tok = tokens_for_preset(&t);
             assert_eq!(tok.text, [t.text[0], t.text[1], t.text[2]], "{name:?}");
-            assert_eq!(tok.accent, [t.accent[0], t.accent[1], t.accent[2]], "{name:?}");
-            assert_eq!(tok.bg, [t.panel_bg[0], t.panel_bg[1], t.panel_bg[2]], "{name:?}");
+            assert_eq!(
+                tok.accent,
+                [t.accent[0], t.accent[1], t.accent[2]],
+                "{name:?}"
+            );
+            assert_eq!(
+                tok.bg,
+                [t.panel_bg[0], t.panel_bg[1], t.panel_bg[2]],
+                "{name:?}"
+            );
         }
     }
 
@@ -122,7 +135,10 @@ mod tests {
     fn wallpaper_theme_starts_from_the_default_tokens() {
         let t = Theme::for_name(ThemeName::Wallpaper);
         assert_eq!(initial_tokens(ThemeName::Wallpaper, &t), Tokens::default());
-        assert_ne!(initial_tokens(ThemeName::Nord, &Theme::for_name(ThemeName::Nord)), Tokens::default());
+        assert_ne!(
+            initial_tokens(ThemeName::Nord, &Theme::for_name(ThemeName::Nord)),
+            Tokens::default()
+        );
     }
 
     #[test]
@@ -138,8 +154,23 @@ mod tests {
     #[test]
     fn json_has_every_token_as_hex() {
         let j = to_json(&Tokens::default());
-        for name in ["bg", "surface", "surface_hi", "border", "text", "text_dim", "accent", "accent_text", "ok", "warn", "err"] {
-            let v = j.get(name).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("missing {name}"));
+        for name in [
+            "bg",
+            "surface",
+            "surface_hi",
+            "border",
+            "text",
+            "text_dim",
+            "accent",
+            "accent_text",
+            "ok",
+            "warn",
+            "err",
+        ] {
+            let v = j
+                .get(name)
+                .and_then(|v| v.as_str())
+                .unwrap_or_else(|| panic!("missing {name}"));
             assert!(veil_palette::parse_hex(v).is_some(), "{name} = {v}");
         }
     }

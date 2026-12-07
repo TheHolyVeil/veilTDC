@@ -35,7 +35,10 @@ impl Default for TempWidget {
 
 impl TempWidget {
     pub fn new() -> Self {
-        Self { temps: Temps::default(), last: None }
+        Self {
+            temps: Temps::default(),
+            last: None,
+        }
     }
 }
 
@@ -45,11 +48,17 @@ impl Widget for TempWidget {
     }
 
     fn update(&mut self, now: Instant) -> bool {
-        if self.last.is_some_and(|l| now.duration_since(l) < Duration::from_secs(5)) {
+        if self
+            .last
+            .is_some_and(|l| now.duration_since(l) < Duration::from_secs(5))
+        {
             return false;
         }
         self.last = Some(now);
-        let fresh = read_temps(Path::new("/sys/class/hwmon"), Path::new("/sys/class/thermal"));
+        let fresh = read_temps(
+            Path::new("/sys/class/hwmon"),
+            Path::new("/sys/class/thermal"),
+        );
         let changed = fresh != self.temps;
         self.temps = fresh;
         changed
@@ -69,7 +78,16 @@ impl Widget for TempWidget {
         for (icon, t) in [("󰔏", self.temps.cpu), ("󰢮", self.temps.gpu)] {
             if let Some(c) = t {
                 let s = format!("{icon} {c:.0}°");
-                used += label(pixmap, text, m, x + used, y, h, &s, level_color(theme, c, 70.0, 85.0));
+                used += label(
+                    pixmap,
+                    text,
+                    m,
+                    x + used,
+                    y,
+                    h,
+                    &s,
+                    level_color(theme, c, 70.0, 85.0),
+                );
             }
         }
         used
@@ -99,16 +117,26 @@ pub fn read_temps(hwmon: &Path, thermal: &Path) -> Temps {
         .find_map(|d| hwmon_by_name(hwmon, d).and_then(|p| read_millideg(&p.join("temp1_input"))))
         .or_else(|| {
             // No hwmon CPU sensor: the package thermal zone, if there is one.
-            fs::read_dir(thermal).ok()?.flatten().map(|e| e.path()).find_map(|zone| {
-                let kind = fs::read_to_string(zone.join("type")).ok()?;
-                (kind.trim() == "x86_pkg_temp").then(|| read_millideg(&zone.join("temp"))).flatten()
-            })
+            fs::read_dir(thermal)
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .find_map(|zone| {
+                    let kind = fs::read_to_string(zone.join("type")).ok()?;
+                    (kind.trim() == "x86_pkg_temp")
+                        .then(|| read_millideg(&zone.join("temp")))
+                        .flatten()
+                })
         });
 
     // amdgpu: temp1 is the edge, temp2 the junction (the hot spot).
     let gpu = hwmon_by_name(hwmon, "amdgpu")
-        .and_then(|p| read_millideg(&p.join("temp2_input")).or_else(|| read_millideg(&p.join("temp1_input"))))
-        .or_else(|| hwmon_by_name(hwmon, "nouveau").and_then(|p| read_millideg(&p.join("temp1_input"))));
+        .and_then(|p| {
+            read_millideg(&p.join("temp2_input")).or_else(|| read_millideg(&p.join("temp1_input")))
+        })
+        .or_else(|| {
+            hwmon_by_name(hwmon, "nouveau").and_then(|p| read_millideg(&p.join("temp1_input")))
+        });
 
     Temps { cpu, gpu }
 }
@@ -132,9 +160,21 @@ mod tests {
         let hw = t.path().join("hwmon");
         sensor(&hw, "hwmon7", "nvme", &[("temp1_input", "41000")]);
         sensor(&hw, "hwmon3", "k10temp", &[("temp1_input", "52500")]);
-        sensor(&hw, "hwmon1", "amdgpu", &[("temp1_input", "44000"), ("temp2_input", "61000")]);
+        sensor(
+            &hw,
+            "hwmon1",
+            "amdgpu",
+            &[("temp1_input", "44000"), ("temp2_input", "61000")],
+        );
         let r = read_temps(&hw, &t.path().join("thermal"));
-        assert_eq!(r, Temps { cpu: Some(52.5), gpu: Some(61.0) }, "junction temp, not edge");
+        assert_eq!(
+            r,
+            Temps {
+                cpu: Some(52.5),
+                gpu: Some(61.0)
+            },
+            "junction temp, not edge"
+        );
     }
 
     #[test]
@@ -153,7 +193,10 @@ mod tests {
         fs::create_dir_all(&zone).unwrap();
         fs::write(zone.join("type"), "x86_pkg_temp\n").unwrap();
         fs::write(zone.join("temp"), "48000\n").unwrap();
-        assert_eq!(read_temps(&t.path().join("none"), &t.path().join("thermal")).cpu, Some(48.0));
+        assert_eq!(
+            read_temps(&t.path().join("none"), &t.path().join("thermal")).cpu,
+            Some(48.0)
+        );
     }
 
     #[test]

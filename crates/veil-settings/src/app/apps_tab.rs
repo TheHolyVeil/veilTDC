@@ -24,20 +24,44 @@ impl SettingsApp {
         let add = (cx + cw - pad - add_w, y, add_w, bh);
         let list_y = y + bh + m.px(12.0);
         let list = (cx, list_y, cw, (cy + ch - list_y).max(1.0));
-        let prompt = (cx + pad, list_y + m.px(8.0), (cw - pad * 2.0).max(1.0), m.font * 1.6);
-        let edit = (cx + pad, prompt.1 + prompt.3 + m.px(8.0), (cw - pad * 2.0).max(1.0), m.px(40.0));
-        AppsGeo { hint, add, list, prompt, edit, row_h: m.px(52.0) }
+        let prompt = (
+            cx + pad,
+            list_y + m.px(8.0),
+            (cw - pad * 2.0).max(1.0),
+            m.font * 1.6,
+        );
+        let edit = (
+            cx + pad,
+            prompt.1 + prompt.3 + m.px(8.0),
+            (cw - pad * 2.0).max(1.0),
+            m.px(40.0),
+        );
+        AppsGeo {
+            hint,
+            add,
+            list,
+            prompt,
+            edit,
+            row_h: m.px(52.0),
+        }
     }
 
     /// The selected launcher, kept inside the list.
     pub(super) fn apps_sel(&self) -> usize {
-        self.apps.sel.min(model::launchers(&self.cfg).len().saturating_sub(1))
+        self.apps
+            .sel
+            .min(model::launchers(&self.cfg).len().saturating_sub(1))
     }
 
     /// Save the whole launcher list as one `config.set`.
     pub(super) fn save_launchers(&mut self, entries: Vec<model::Launcher>, ok: &str) -> bool {
         self.flush();
-        let items = EditValue::List(entries.iter().map(|l| format!("{} {}", l.key, l.command)).collect());
+        let items = EditValue::List(
+            entries
+                .iter()
+                .map(|l| format!("{} {}", l.key, l.command))
+                .collect(),
+        );
         if let Some(def) = veil_config::schema::find("keybinds.apps") {
             if let Err(e) = def.check(&items) {
                 self.status = Status::Err(e);
@@ -71,7 +95,9 @@ impl SettingsApp {
     }
 
     pub(super) fn apps_start_edit(&mut self, i: usize) -> Flow {
-        let Some(l) = model::launchers(&self.cfg).into_iter().nth(i) else { return Flow::Idle };
+        let Some(l) = model::launchers(&self.cfg).into_iter().nth(i) else {
+            return Flow::Idle;
+        };
         let mut e = LineEdit::default();
         e.set(&l.command);
         self.editing = Some(e);
@@ -144,7 +170,11 @@ impl SettingsApp {
             }
             Keysym::Return | Keysym::KP_Enter => "enter".to_string(),
             _ => match key.text.as_deref() {
-                Some(t) if !key.ctrl && !key.alt && t.chars().count() == 1 && !t.trim().is_empty() => t.to_ascii_lowercase(),
+                Some(t)
+                    if !key.ctrl && !key.alt && t.chars().count() == 1 && !t.trim().is_empty() =>
+                {
+                    t.to_ascii_lowercase()
+                }
                 _ => return Flow::Idle,
             },
         };
@@ -165,7 +195,11 @@ impl SettingsApp {
                 return Flow::Redraw;
             };
             l.key.clone_from(&chosen);
-            let said = format!("{} now runs {}", model::key_label(&self.cfg, &chosen), l.command);
+            let said = format!(
+                "{} now runs {}",
+                model::key_label(&self.cfg, &chosen),
+                l.command
+            );
             self.save_launchers(entries, &said);
             self.apps.mode = AppsMode::List;
         } else {
@@ -179,7 +213,9 @@ impl SettingsApp {
     }
 
     pub(super) fn apps_finish_command(&mut self) -> Flow {
-        let Some(edit) = self.editing.as_ref() else { return Flow::Idle };
+        let Some(edit) = self.editing.as_ref() else {
+            return Flow::Idle;
+        };
         let command = edit.text().trim().to_string();
         if command.is_empty() {
             self.status = Status::Err("Type a command, or press Esc to cancel".into());
@@ -198,7 +234,10 @@ impl SettingsApp {
                     return Flow::Redraw;
                 };
                 l.command.clone_from(&command);
-                (format!("{} now runs {command}", model::key_label(&self.cfg, &l.key)), i)
+                (
+                    format!("{} now runs {command}", model::key_label(&self.cfg, &l.key)),
+                    i,
+                )
             }
             _ => return Flow::Idle,
         };
@@ -247,7 +286,17 @@ impl SettingsApp {
             let first = centered_first(n, sel, visible);
             (first..n.min(first + visible))
                 .enumerate()
-                .map(|(vi, ni)| (ni, (g.list.0 + 4.0, g.list.1 + vi as f32 * g.row_h, g.list.2 - 8.0, g.row_h)))
+                .map(|(vi, ni)| {
+                    (
+                        ni,
+                        (
+                            g.list.0 + 4.0,
+                            g.list.1 + vi as f32 * g.row_h,
+                            g.list.2 - 8.0,
+                            g.row_h,
+                        ),
+                    )
+                })
                 .collect()
         } else {
             Vec::new()
@@ -261,7 +310,9 @@ impl SettingsApp {
                     self.apps_cancel();
                     return Flow::Redraw;
                 }
-                let Some((i, _)) = rows.into_iter().find(|(_, r)| inside(*r, x, y)) else { return Flow::Idle };
+                let Some((i, _)) = rows.into_iter().find(|(_, r)| inside(*r, x, y)) else {
+                    return Flow::Idle;
+                };
                 if i == sel {
                     return self.apps_start_edit(i);
                 }
@@ -269,7 +320,9 @@ impl SettingsApp {
                 Flow::Redraw
             }
             Pointer::Move { x, y } => {
-                let Some((i, _)) = rows.into_iter().find(|(_, r)| inside(*r, x, y)) else { return Flow::Idle };
+                let Some((i, _)) = rows.into_iter().find(|(_, r)| inside(*r, x, y)) else {
+                    return Flow::Idle;
+                };
                 if i == sel {
                     return Flow::Idle;
                 }
@@ -280,7 +333,8 @@ impl SettingsApp {
                 if !listing {
                     return Flow::Idle;
                 }
-                let next = (sel as isize + if dy > 0.0 { 1 } else { -1 }).clamp(0, n.saturating_sub(1) as isize) as usize;
+                let next = (sel as isize + if dy > 0.0 { 1 } else { -1 })
+                    .clamp(0, n.saturating_sub(1) as isize) as usize;
                 if next == sel {
                     return Flow::Idle;
                 }
@@ -296,16 +350,48 @@ impl SettingsApp {
         let (m, t) = (self.metrics, self.theme.clone());
         let listing = self.apps.mode == AppsMode::List;
 
-        let hint = format!("{} + key runs a command. Bar tiles follow this order.", self.cfg.keybinds.mod_key.label());
+        let hint = format!(
+            "{} + key runs a command. Bar tiles follow this order.",
+            self.cfg.keybinds.mod_key.label()
+        );
         let hint = self.ts.ellipsize(&hint, Role::UI, m.small, g.hint.2);
-        self.ts.draw(pm, &hint, g.hint.0, g.hint.1 + (g.hint.3 - m.small) / 2.0, Role::UI, m.small, t.text_dim);
+        self.ts.draw(
+            pm,
+            &hint,
+            g.hint.0,
+            g.hint.1 + (g.hint.3 - m.small) / 2.0,
+            Role::UI,
+            m.small,
+            t.text_dim,
+        );
 
         let (ax, ay, aw, ah) = g.add;
-        fill_rounded_rect(pm, ax, ay, aw, ah, m.px(8.0), if listing { t.surface_hi } else { t.accent });
-        let label = self.ts.ellipsize(if listing { "+ Add" } else { "Cancel" }, Role::UI, m.font, aw - m.px(12.0));
+        fill_rounded_rect(
+            pm,
+            ax,
+            ay,
+            aw,
+            ah,
+            m.px(8.0),
+            if listing { t.surface_hi } else { t.accent },
+        );
+        let label = self.ts.ellipsize(
+            if listing { "+ Add" } else { "Cancel" },
+            Role::UI,
+            m.font,
+            aw - m.px(12.0),
+        );
         let (lw, _) = self.ts.measure(&label, Role::UI, m.font);
         let color = if listing { t.text } else { t.accent_text };
-        self.ts.draw(pm, &label, ax + (aw - lw) / 2.0, ay + (ah - m.font) / 2.0, Role::UI, m.font, color);
+        self.ts.draw(
+            pm,
+            &label,
+            ax + (aw - lw) / 2.0,
+            ay + (ah - m.font) / 2.0,
+            Role::UI,
+            m.font,
+            color,
+        );
 
         let entries = model::launchers(&self.cfg);
         let prompt = |ts: &mut TextSystem, pm: &mut Pixmap, text: &str, color| {
@@ -324,24 +410,56 @@ impl SettingsApp {
                 for (vi, ni) in (first..entries.len().min(first + visible)).enumerate() {
                     let title = model::key_label(&self.cfg, &entries[ni].key);
                     let y = g.list.1 + vi as f32 * g.row_h;
-                    self.draw_bar_row(pm, g.list.0, y, g.list.2, g.row_h, ni == sel, &title, &entries[ni].command, false);
+                    self.draw_bar_row(
+                        pm,
+                        g.list.0,
+                        y,
+                        g.list.2,
+                        g.row_h,
+                        ni == sel,
+                        &title,
+                        &entries[ni].command,
+                        false,
+                    );
                 }
             }
-            AppsMode::AddKey => prompt(&mut self.ts, pm, "Press the key for the new launcher (Enter works too)", t.accent),
+            AppsMode::AddKey => prompt(
+                &mut self.ts,
+                pm,
+                "Press the key for the new launcher (Enter works too)",
+                t.accent,
+            ),
             AppsMode::Rebind(i) => {
-                let what = entries.get(i).map(|l| l.command.clone()).unwrap_or_default();
-                prompt(&mut self.ts, pm, &format!("Press the new key for {what}"), t.accent);
+                let what = entries
+                    .get(i)
+                    .map(|l| l.command.clone())
+                    .unwrap_or_default();
+                prompt(
+                    &mut self.ts,
+                    pm,
+                    &format!("Press the new key for {what}"),
+                    t.accent,
+                );
             }
             AppsMode::AddCommand(key) => {
-                prompt(&mut self.ts, pm, &format!("Command for {}", model::key_label(&self.cfg, &key)), t.text_dim);
+                prompt(
+                    &mut self.ts,
+                    pm,
+                    &format!("Command for {}", model::key_label(&self.cfg, &key)),
+                    t.text_dim,
+                );
                 self.draw_editor(pm, g.edit);
             }
             AppsMode::EditCommand(i) => {
                 let key = entries.get(i).map(|l| l.key.clone()).unwrap_or_default();
-                prompt(&mut self.ts, pm, &format!("Command for {}", model::key_label(&self.cfg, &key)), t.text_dim);
+                prompt(
+                    &mut self.ts,
+                    pm,
+                    &format!("Command for {}", model::key_label(&self.cfg, &key)),
+                    t.text_dim,
+                );
                 self.draw_editor(pm, g.edit);
             }
         }
     }
 }
-

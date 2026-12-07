@@ -11,7 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dbus::{is_already_registered, register_agent, resolve_session, AgentContext, PolkitAgent, AGENT_OBJECT_PATH};
+use dbus::{
+    is_already_registered, register_agent, resolve_session, AgentContext, PolkitAgent,
+    AGENT_OBJECT_PATH,
+};
 use veil_ipc::{encode, ClientMessage};
 
 /// Main entry point for `veil shell polkit`.
@@ -53,7 +56,11 @@ pub fn run_polkit() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     // 3. Build agent context and D-Bus interface
-    let ctx = AgentContext { tokens, font_cfg, active: Arc::new(Mutex::new(HashMap::new())) };
+    let ctx = AgentContext {
+        tokens,
+        font_cfg,
+        active: Arc::new(Mutex::new(HashMap::new())),
+    };
     let agent = PolkitAgent::new(ctx);
 
     // 4. Connect to system bus, export the interface, register with polkit.

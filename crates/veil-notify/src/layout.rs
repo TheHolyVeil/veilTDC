@@ -38,7 +38,12 @@ pub struct StackConfig {
 
 impl Default for StackConfig {
     fn default() -> Self {
-        StackConfig { margin_top: 8, margin_right: 12, gap: 8, max_height: 900 }
+        StackConfig {
+            margin_top: 8,
+            margin_right: 12,
+            gap: 8,
+            max_height: 900,
+        }
     }
 }
 
@@ -90,10 +95,21 @@ mod tests {
 
     #[test]
     fn the_first_toast_is_always_shown_later_ones_need_room() {
-        let cfg = StackConfig { max_height: 200, ..StackConfig::default() };
-        assert_eq!(place(&cfg, &[500]).shown(), 1, "even when it alone is too tall");
+        let cfg = StackConfig {
+            max_height: 200,
+            ..StackConfig::default()
+        };
+        assert_eq!(
+            place(&cfg, &[500]).shown(),
+            1,
+            "even when it alone is too tall"
+        );
         assert_eq!(place(&cfg, &[120, 120, 120]).shown(), 1);
-        assert_eq!(place(&cfg, &[80, 80, 80]).shown(), 2, "80 + 8 + 80 fits, a third would not");
+        assert_eq!(
+            place(&cfg, &[80, 80, 80]).shown(),
+            2,
+            "80 + 8 + 80 fits, a third would not"
+        );
     }
 
     #[test]
@@ -104,13 +120,22 @@ mod tests {
 
     #[test]
     fn huge_values_do_not_overflow() {
-        let cfg = StackConfig { margin_top: u32::MAX - 1, max_height: u32::MAX, ..StackConfig::default() };
+        let cfg = StackConfig {
+            margin_top: u32::MAX - 1,
+            max_height: u32::MAX,
+            ..StackConfig::default()
+        };
         let _ = place(&cfg, &[u32::MAX, u32::MAX, 5]);
     }
 
     #[test]
     fn rect_contains_is_half_open() {
-        let r = Rect { x: 10, y: 10, w: 5, h: 5 };
+        let r = Rect {
+            x: 10,
+            y: 10,
+            w: 5,
+            h: 5,
+        };
         assert!(r.contains(10, 10) && r.contains(14, 14));
         assert!(!r.contains(15, 10) && !r.contains(9, 10) && !r.contains(10, 15));
     }

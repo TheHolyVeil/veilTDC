@@ -20,12 +20,18 @@ pub struct Arranged {
 }
 
 fn overlaps(a: &Rect, b: &Rect) -> bool {
-    a.x < b.x + b.w as i32 && b.x < a.x + a.w as i32 && a.y < b.y + b.h as i32 && b.y < a.y + a.h as i32
+    a.x < b.x + b.w as i32
+        && b.x < a.x + a.w as i32
+        && a.y < b.y + b.h as i32
+        && b.y < a.y + a.h as i32
 }
 
 /// Shift so the top-left of the bounding box is (0, 0).
 fn normalize(mut p: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
-    let (min_x, min_y) = (p.iter().map(|q| q.0).min().unwrap_or(0), p.iter().map(|q| q.1).min().unwrap_or(0));
+    let (min_x, min_y) = (
+        p.iter().map(|q| q.0).min().unwrap_or(0),
+        p.iter().map(|q| q.1).min().unwrap_or(0),
+    );
     for q in &mut p {
         q.0 -= min_x;
         q.1 -= min_y;
@@ -39,7 +45,11 @@ fn normalize(mut p: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
 /// Veil always used. Overlapping rectangles would make pointer routing
 /// ambiguous, so any overlap rejects the configured positions and falls back
 /// to the plain row, with a warning saying why.
-pub fn arrange(names: &[String], sizes: &[(u32, u32)], cfg: &BTreeMap<String, DisplayConfig>) -> Arranged {
+pub fn arrange(
+    names: &[String],
+    sizes: &[(u32, u32)],
+    cfg: &BTreeMap<String, DisplayConfig>,
+) -> Arranged {
     let row = || {
         let mut x = 0i32;
         sizes
@@ -54,15 +64,28 @@ pub fn arrange(names: &[String], sizes: &[(u32, u32)], cfg: &BTreeMap<String, Di
 
     let mut placed: Vec<Rect> = Vec::with_capacity(sizes.len());
     for (i, &(w, h)) in sizes.iter().enumerate() {
-        let c = names.get(i).and_then(|n| cfg.get(n)).cloned().unwrap_or_default();
+        let c = names
+            .get(i)
+            .and_then(|n| cfg.get(n))
+            .cloned()
+            .unwrap_or_default();
         let auto_x = placed.iter().map(|r| r.x + r.w as i32).max().unwrap_or(0);
-        placed.push(Rect { x: c.x.unwrap_or(auto_x), y: c.y.unwrap_or(0), w, h });
+        placed.push(Rect {
+            x: c.x.unwrap_or(auto_x),
+            y: c.y.unwrap_or(0),
+            w,
+            h,
+        });
     }
 
     for (i, a) in placed.iter().enumerate() {
         if let Some(j) = placed[i + 1..].iter().position(|b| overlaps(a, b)) {
             let j = i + 1 + j;
-            let name = |k: usize| names.get(k).map_or_else(|| format!("#{k}"), std::clone::Clone::clone);
+            let name = |k: usize| {
+                names
+                    .get(k)
+                    .map_or_else(|| format!("#{k}"), std::clone::Clone::clone)
+            };
             return Arranged {
                 positions: row(),
                 warning: Some(format!(
@@ -73,14 +96,27 @@ pub fn arrange(names: &[String], sizes: &[(u32, u32)], cfg: &BTreeMap<String, Di
             };
         }
     }
-    Arranged { positions: normalize(placed.iter().map(|r| (r.x, r.y)).collect()), warning: None }
+    Arranged {
+        positions: normalize(placed.iter().map(|r| (r.x, r.y)).collect()),
+        warning: None,
+    }
 }
 
 /// Width and height of the box that holds every rectangle, assuming the
 /// arrangement starts at (0, 0) as [`arrange`] guarantees.
 pub fn extent(rects: &[Rect]) -> (u32, u32) {
-    let w = rects.iter().map(|r| r.x + r.w as i32).max().unwrap_or(0).max(0) as u32;
-    let h = rects.iter().map(|r| r.y + r.h as i32).max().unwrap_or(0).max(0) as u32;
+    let w = rects
+        .iter()
+        .map(|r| r.x + r.w as i32)
+        .max()
+        .unwrap_or(0)
+        .max(0) as u32;
+    let h = rects
+        .iter()
+        .map(|r| r.y + r.h as i32)
+        .max()
+        .unwrap_or(0)
+        .max(0) as u32;
     (w, h)
 }
 
@@ -136,7 +172,10 @@ mod tests {
         n.iter().map(std::string::ToString::to_string).collect()
     }
     fn cfg(entries: &[(&str, Option<i32>, Option<i32>)]) -> BTreeMap<String, DisplayConfig> {
-        entries.iter().map(|&(n, x, y)| (n.to_string(), DisplayConfig { x, y, mode: None })).collect()
+        entries
+            .iter()
+            .map(|&(n, x, y)| (n.to_string(), DisplayConfig { x, y, mode: None }))
+            .collect()
     }
     fn r(x: i32, y: i32, w: u32, h: u32) -> Rect {
         Rect { x, y, w, h }
@@ -144,14 +183,28 @@ mod tests {
 
     #[test]
     fn no_config_is_the_plain_left_to_right_row() {
-        let a = arrange(&names(&["eDP-1", "DP-1"]), &[(1920, 1080), (2560, 1440)], &BTreeMap::new());
-        assert_eq!(a, Arranged { positions: vec![(0, 0), (1920, 0)], warning: None });
+        let a = arrange(
+            &names(&["eDP-1", "DP-1"]),
+            &[(1920, 1080), (2560, 1440)],
+            &BTreeMap::new(),
+        );
+        assert_eq!(
+            a,
+            Arranged {
+                positions: vec![(0, 0), (1920, 0)],
+                warning: None
+            }
+        );
     }
 
     #[test]
     fn a_configured_monitor_goes_where_it_was_told() {
         let c = cfg(&[("DP-1", Some(0), Some(0)), ("eDP-1", Some(2560), Some(360))]);
-        let a = arrange(&names(&["eDP-1", "DP-1"]), &[(1920, 1080), (2560, 1440)], &c);
+        let a = arrange(
+            &names(&["eDP-1", "DP-1"]),
+            &[(1920, 1080), (2560, 1440)],
+            &c,
+        );
         assert_eq!(a.positions, vec![(2560, 360), (0, 0)]);
         assert_eq!(a.warning, None);
     }
@@ -159,7 +212,11 @@ mod tests {
     #[test]
     fn negative_positions_are_shifted_so_the_layout_starts_at_zero() {
         let c = cfg(&[("DP-1", Some(-2560), Some(-200))]);
-        let a = arrange(&names(&["eDP-1", "DP-1"]), &[(1920, 1080), (2560, 1440)], &c);
+        let a = arrange(
+            &names(&["eDP-1", "DP-1"]),
+            &[(1920, 1080), (2560, 1440)],
+            &c,
+        );
         // DP-1 at (-2560,-200), eDP-1 automatic to its right at (0, 0)... shifted by (2560, 200).
         assert_eq!(a.positions, vec![(2560, 200), (0, 0)]);
     }
@@ -167,7 +224,11 @@ mod tests {
     #[test]
     fn an_unconfigured_monitor_lands_right_of_what_is_already_placed() {
         let c = cfg(&[("eDP-1", Some(3000), None)]);
-        let a = arrange(&names(&["eDP-1", "DP-1"]), &[(1920, 1080), (1920, 1080)], &c);
+        let a = arrange(
+            &names(&["eDP-1", "DP-1"]),
+            &[(1920, 1080), (1920, 1080)],
+            &c,
+        );
         // eDP-1 at x=3000 ends at 4920, so DP-1 follows at 4920; shifted to start at 0.
         assert_eq!(a.positions, vec![(0, 0), (1920, 0)]);
     }
@@ -175,22 +236,38 @@ mod tests {
     #[test]
     fn overlap_falls_back_to_the_row_with_a_warning() {
         let c = cfg(&[("DP-1", Some(100), Some(0))]);
-        let a = arrange(&names(&["eDP-1", "DP-1"]), &[(1920, 1080), (1920, 1080)], &c);
+        let a = arrange(
+            &names(&["eDP-1", "DP-1"]),
+            &[(1920, 1080), (1920, 1080)],
+            &c,
+        );
         assert_eq!(a.positions, vec![(0, 0), (1920, 0)]);
-        assert!(a.warning.as_deref().is_some_and(|w| w.contains("eDP-1") && w.contains("DP-1")), "{a:?}");
+        assert!(
+            a.warning
+                .as_deref()
+                .is_some_and(|w| w.contains("eDP-1") && w.contains("DP-1")),
+            "{a:?}"
+        );
     }
 
     #[test]
     fn touching_edges_are_not_an_overlap() {
         let c = cfg(&[("DP-1", Some(1920), Some(-1080))]);
-        let a = arrange(&names(&["eDP-1", "DP-1"]), &[(1920, 1080), (1920, 1080)], &c);
+        let a = arrange(
+            &names(&["eDP-1", "DP-1"]),
+            &[(1920, 1080), (1920, 1080)],
+            &c,
+        );
         assert_eq!(a.warning, None);
         assert_eq!(a.positions, vec![(0, 1080), (1920, 0)]);
     }
 
     #[test]
     fn extent_covers_every_rectangle() {
-        assert_eq!(extent(&[r(0, 0, 1920, 1080), r(1920, 360, 2560, 1440)]), (4480, 1800));
+        assert_eq!(
+            extent(&[r(0, 0, 1920, 1080), r(1920, 360, 2560, 1440)]),
+            (4480, 1800)
+        );
         assert_eq!(extent(&[]), (0, 0));
     }
 

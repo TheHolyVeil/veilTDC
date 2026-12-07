@@ -8,9 +8,7 @@ use veil_text::{FontConfig, TextSystem};
 use veil_ui::{clear, fill_rect, Action, Metrics, Theme, Widget};
 
 use crate::registry;
-use crate::widgets::{
-    AudioWidget, NotificationsWidget, WindowTitleWidget, WorkspacesWidget,
-};
+use crate::widgets::{AudioWidget, NotificationsWidget, WindowTitleWidget, WorkspacesWidget};
 
 const LEFT: usize = 0;
 const CENTER: usize = 1;
@@ -55,7 +53,14 @@ impl Default for BarLayout {
 impl BarLayout {
     /// A bar with the default sections at `height` px.
     pub fn new(height: u32) -> Self {
-        Self::with_settings(BarSettings { height, ..Default::default() }.sanitized(), &FontConfig::default())
+        Self::with_settings(
+            BarSettings {
+                height,
+                ..Default::default()
+            }
+            .sanitized(),
+            &FontConfig::default(),
+        )
     }
 
     pub fn with_settings(settings: BarSettings, font: &FontConfig) -> Self {
@@ -91,13 +96,17 @@ impl BarLayout {
         for (si, names) in wanted.into_iter().enumerate() {
             for name in names {
                 let opts = registry::options_key(name, &settings);
-                let reuse = old.get_mut(name).and_then(|v| {
-                    v.iter().position(|e| e.opts == opts).map(|i| v.remove(i))
-                });
+                let reuse = old
+                    .get_mut(name)
+                    .and_then(|v| v.iter().position(|e| e.opts == opts).map(|i| v.remove(i)));
                 let entry = match reuse {
                     Some(e) => e,
                     None => match registry::build(name, &settings) {
-                        Ok(widget) => Entry { name: name.clone(), opts, widget },
+                        Ok(widget) => Entry {
+                            name: name.clone(),
+                            opts,
+                            widget,
+                        },
                         Err(why) => {
                             tracing::warn!("bar: skipping widget '{name}': {why}");
                             continue;
@@ -233,7 +242,15 @@ impl BarLayout {
         let mut widths: [Vec<f32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         for (si, section_widths) in widths.iter_mut().enumerate() {
             for e in &mut self.sections[si] {
-                section_widths.push(e.widget.draw(&mut scratch, &mut self.text, &self.theme, &m, 0.0, 0.0, h));
+                section_widths.push(e.widget.draw(
+                    &mut scratch,
+                    &mut self.text,
+                    &self.theme,
+                    &m,
+                    0.0,
+                    0.0,
+                    h,
+                ));
             }
         }
         let total = |ws: &Vec<f32>| -> f32 {
@@ -248,14 +265,25 @@ impl BarLayout {
         let right_start = (w - total(&widths[RIGHT]) - m.pad).max(center_end + m.gap);
 
         let mut hits = Vec::new();
-        for (si, start) in [(LEFT, left_start), (CENTER, center_start), (RIGHT, right_start)] {
+        for (si, start) in [
+            (LEFT, left_start),
+            (CENTER, center_start),
+            (RIGHT, right_start),
+        ] {
             let mut x = start;
             for (idx, e) in self.sections[si].iter_mut().enumerate() {
                 if widths[si][idx] <= 0.0 {
                     continue; // hidden right now (no player, nothing to show)
                 }
-                let adv = e.widget.draw(&mut pixmap, &mut self.text, &self.theme, &m, x, 0.0, h);
-                hits.push(Hit { section: si, idx, x0: x, x1: x + adv });
+                let adv = e
+                    .widget
+                    .draw(&mut pixmap, &mut self.text, &self.theme, &m, x, 0.0, h);
+                hits.push(Hit {
+                    section: si,
+                    idx,
+                    x0: x,
+                    x1: x + adv,
+                });
                 x += adv + m.gap;
             }
         }
@@ -265,7 +293,10 @@ impl BarLayout {
     // ─── clicks ─────────────────────────────────────────────────────────────
 
     fn hit_at(&self, output: &str, x: f32) -> Option<&Hit> {
-        self.hits.get(output)?.iter().find(|h| x >= h.x0 && x < h.x1)
+        self.hits
+            .get(output)?
+            .iter()
+            .find(|h| x >= h.x0 && x < h.x1)
     }
 
     /// A left click at `x` on `output`'s bar.
@@ -306,15 +337,25 @@ mod tests {
         let [l, c, r] = bar.layout_names();
         assert_eq!(l, ["activities", "workspaces"]);
         assert!(c.is_empty());
-        assert_eq!(r, ["clock", "disk"], "an unknown widget is skipped, not fatal");
+        assert_eq!(
+            r,
+            ["clock", "disk"],
+            "an unknown widget is skipped, not fatal"
+        );
     }
 
     #[test]
     fn height_scales_with_font_size_and_comes_from_config() {
-        let s = BarSettings { height: 40, ..Default::default() };
+        let s = BarSettings {
+            height: 40,
+            ..Default::default()
+        };
         let mut bar = BarLayout::with_settings(s, &FontConfig::default());
         assert_eq!(bar.height(), 40);
-        let big = FontConfig { size: 28.0, ..FontConfig::default() };
+        let big = FontConfig {
+            size: 28.0,
+            ..FontConfig::default()
+        };
         assert!(bar.set_font(&big), "a new size counts as a change");
         assert_eq!(bar.height(), 80);
         assert!(!bar.set_font(&big), "the same font again changes nothing");
@@ -348,18 +389,36 @@ mod tests {
         bar.on_notifications(4, false);
         bar.apply_settings(s);
         let find = |bar: &mut BarLayout, name: &str| -> usize {
-            bar.sections.iter().flatten().position(|e| e.name == name).unwrap()
+            bar.sections
+                .iter()
+                .flatten()
+                .position(|e| e.name == name)
+                .unwrap()
         };
         let i = find(&mut bar, "window_title");
         let w = bar.sections.iter_mut().flatten().nth(i).unwrap();
-        assert_eq!(w.widget.as_any_mut().downcast_mut::<WindowTitleWidget>().unwrap().title, "my window");
+        assert_eq!(
+            w.widget
+                .as_any_mut()
+                .downcast_mut::<WindowTitleWidget>()
+                .unwrap()
+                .title,
+            "my window"
+        );
         let i = find(&mut bar, "audio");
         let w = bar.sections.iter_mut().flatten().nth(i).unwrap();
         let a = w.widget.as_any_mut().downcast_mut::<AudioWidget>().unwrap();
         assert_eq!((a.volume, a.muted), (80, true));
         let i = find(&mut bar, "notifications");
         let w = bar.sections.iter_mut().flatten().nth(i).unwrap();
-        assert_eq!(w.widget.as_any_mut().downcast_mut::<NotificationsWidget>().unwrap().count, 4);
+        assert_eq!(
+            w.widget
+                .as_any_mut()
+                .downcast_mut::<NotificationsWidget>()
+                .unwrap()
+                .count,
+            4
+        );
     }
 
     #[test]
@@ -373,8 +432,16 @@ mod tests {
         let mut bar = BarLayout::with_settings(s, &FontConfig::default());
         bar.render_for("veil-host-0", 800, 36);
         // The workspaces pill row starts at the left padding.
-        let act = bar.on_press("veil-host-0", 8.0 + 35.0).expect("workspace click");
-        assert_eq!(act, Action::Ipc { cmd: "workspace.switch".into(), args: serde_json::json!({ "n": 2 }) });
+        let act = bar
+            .on_press("veil-host-0", 8.0 + 35.0)
+            .expect("workspace click");
+        assert_eq!(
+            act,
+            Action::Ipc {
+                cmd: "workspace.switch".into(),
+                args: serde_json::json!({ "n": 2 })
+            }
+        );
         // Far right, inside the audio widget: mute toggle.
         let act = bar.on_press("veil-host-0", 790.0).expect("audio click");
         assert!(matches!(act, Action::Ipc { ref cmd, .. } if cmd == "volume.step"));
@@ -386,20 +453,41 @@ mod tests {
 
     #[test]
     fn scrolling_over_audio_changes_the_volume() {
-        let s = BarSettings { left: vec![], center: vec![], right: vec!["audio".into()], ..Default::default() };
+        let s = BarSettings {
+            left: vec![],
+            center: vec![],
+            right: vec!["audio".into()],
+            ..Default::default()
+        };
         let mut bar = BarLayout::with_settings(s, &FontConfig::default());
         bar.render_for("veil-host-0", 800, 36);
         let up = bar.on_scroll("veil-host-0", 790.0, -1.0).unwrap();
-        assert_eq!(up, Action::Ipc { cmd: "volume.step".into(), args: serde_json::json!({ "delta": 5 }) });
+        assert_eq!(
+            up,
+            Action::Ipc {
+                cmd: "volume.step".into(),
+                args: serde_json::json!({ "delta": 5 })
+            }
+        );
         let down = bar.on_scroll("veil-host-0", 790.0, 1.0).unwrap();
-        assert_eq!(down, Action::Ipc { cmd: "volume.step".into(), args: serde_json::json!({ "delta": -5 }) });
+        assert_eq!(
+            down,
+            Action::Ipc {
+                cmd: "volume.step".into(),
+                args: serde_json::json!({ "delta": -5 })
+            }
+        );
     }
 
     #[test]
     fn custom_widgets_resolve_through_the_settings() {
         let s = BarSettings {
             center: vec!["custom:hi".into(), "custom:missing".into()],
-            custom: vec![CustomCfg { name: "hi".into(), command: "echo hi".into(), interval: 30 }],
+            custom: vec![CustomCfg {
+                name: "hi".into(),
+                command: "echo hi".into(),
+                interval: 30,
+            }],
             ..Default::default()
         };
         let bar = BarLayout::with_settings(s, &FontConfig::default());
@@ -408,13 +496,25 @@ mod tests {
 
     #[test]
     fn a_bottom_bar_puts_its_border_on_top() {
-        let top = BarSettings { left: vec![], center: vec![], right: vec![], ..Default::default() };
-        let bottom = BarSettings { position: "bottom".into(), ..top.clone() };
+        let top = BarSettings {
+            left: vec![],
+            center: vec![],
+            right: vec![],
+            ..Default::default()
+        };
+        let bottom = BarSettings {
+            position: "bottom".into(),
+            ..top.clone()
+        };
         let mut a = BarLayout::with_settings(top, &FontConfig::default());
         let mut b = BarLayout::with_settings(bottom, &FontConfig::default());
         let (pa, pb) = (a.render(40, 36), b.render(40, 36));
         let row = |p: &Vec<u8>, y: usize| p[y * 40 * 4..(y + 1) * 40 * 4].to_vec();
-        assert_eq!(row(&pa, 35), row(&pb, 0), "the border row moves to the screen-facing edge");
+        assert_eq!(
+            row(&pa, 35),
+            row(&pb, 0),
+            "the border row moves to the screen-facing edge"
+        );
         assert_ne!(row(&pa, 0), row(&pa, 35));
     }
 }

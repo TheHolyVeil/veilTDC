@@ -15,7 +15,9 @@ pub(super) fn parse_wallpaper(root: &Table) -> Option<WallpaperConfig> {
         Value::Table(t) => {
             if let Some(engine) = string(t, "engine") {
                 if !engine.eq_ignore_ascii_case("static") {
-                    eprintln!("[config] wallpaper.engine = {engine:?} is not supported (only \"static\")");
+                    eprintln!(
+                        "[config] wallpaper.engine = {engine:?} is not supported (only \"static\")"
+                    );
                     return None;
                 }
             }
@@ -62,8 +64,7 @@ pub(super) fn parse_font(root: &Table, default: &FontSettings) -> FontSettings {
                 size: float(t, "size")
                     .filter(|s| *s > 0.0)
                     .map(|s| (s as f32).clamp(8.0, 48.0)),
-                weight: string(t, "weight")
-                    .map_or(default.weight, |s| FontWeight::from_str(&s)),
+                weight: string(t, "weight").map_or(default.weight, |s| FontWeight::from_str(&s)),
             }
         }
         _ => default.clone(),
@@ -77,11 +78,20 @@ pub(super) fn parse_notify(root: &Table, default: &NotifyConfig) -> NotifyConfig
     let shell = get_bool(nt, "shell", default.shell);
     let dnd_critical = get_bool(nt, "dnd_critical", default.dnd_critical);
     let timeout = uint(nt, "timeout").unwrap_or(u64::from(default.timeout_ms));
-    let timeout_ms = if timeout == 0 { 0 } else { timeout.clamp(500, 3_600_000) as u32 };
+    let timeout_ms = if timeout == 0 {
+        0
+    } else {
+        timeout.clamp(500, 3_600_000) as u32
+    };
     let max_visible = uint(nt, "max_visible")
         .filter(|n| *n > 0)
         .map_or(default.max_visible, |n| n.min(10) as u32);
-    NotifyConfig { shell, timeout_ms, max_visible: max_visible.clamp(1, 10), dnd_critical }
+    NotifyConfig {
+        shell,
+        timeout_ms,
+        max_visible: max_visible.clamp(1, 10),
+        dnd_critical,
+    }
 }
 
 pub(super) fn parse_windows(root: &Table, default: &WindowsConfig) -> WindowsConfig {
@@ -98,14 +108,18 @@ pub(super) fn parse_osd(root: &Table, default: &OsdConfig) -> OsdConfig {
     let Some(ot) = tbl(root, "osd") else {
         return default.clone();
     };
-    OsdConfig { shell: get_bool(ot, "shell", default.shell) }
+    OsdConfig {
+        shell: get_bool(ot, "shell", default.shell),
+    }
 }
 
 pub(super) fn parse_polkit(root: &Table, default: &PolkitConfig) -> PolkitConfig {
     let Some(pt) = tbl(root, "polkit") else {
         return default.clone();
     };
-    PolkitConfig { shell: get_bool(pt, "shell", default.shell) }
+    PolkitConfig {
+        shell: get_bool(pt, "shell", default.shell),
+    }
 }
 
 pub(super) fn parse_blur(root: &Table, default: &BlurConfig) -> BlurConfig {
@@ -135,8 +149,8 @@ pub(super) fn parse_idle(root: &Table, default: &IdleConfig) -> IdleConfig {
     let Some(it) = tbl(root, "idle") else {
         return default.clone();
     };
-    let lid_action = string(it, "lid_action")
-        .map_or(default.lid_action, |s| LidAction::parse_str(&s));
+    let lid_action =
+        string(it, "lid_action").map_or(default.lid_action, |s| LidAction::parse_str(&s));
 
     IdleConfig {
         enabled: get_bool(it, "enabled", default.enabled),
@@ -159,7 +173,8 @@ pub(super) fn parse_keyboard(root: &Table, default: &KeyboardConfig) -> Keyboard
         variant: text("variant", &default.variant),
         options: text("options", &default.options),
         // Clamped so a typo can't make every key repeat instantly, or never.
-        repeat_delay_ms: uint32(kt, "repeat_delay").map_or(default.repeat_delay_ms, |n| n.clamp(100, 2000)),
+        repeat_delay_ms: uint32(kt, "repeat_delay")
+            .map_or(default.repeat_delay_ms, |n| n.clamp(100, 2000)),
         repeat_rate: uint32(kt, "repeat_rate").map_or(default.repeat_rate, |n| n.min(100)),
     }
 }
@@ -170,11 +185,13 @@ pub(super) fn parse_touchpad(root: &Table, default: &TouchpadConfig) -> Touchpad
     };
     TouchpadConfig {
         dwt: get_bool(tt, "dwt", default.dwt),
-        dwt_timeout_ms: uint32(tt, "dwt_timeout").map_or(default.dwt_timeout_ms, |n| n.clamp(50, 5000)),
+        dwt_timeout_ms: uint32(tt, "dwt_timeout")
+            .map_or(default.dwt_timeout_ms, |n| n.clamp(50, 5000)),
         natural_scroll: get_bool(tt, "natural_scroll", default.natural_scroll),
         tap_to_click: get_bool(tt, "tap_to_click", default.tap_to_click),
         // Clamped so a typo can't freeze the pointer or fling it across the screen.
-        pointer_speed: uint32(tt, "pointer_speed").map_or(default.pointer_speed, |n| n.clamp(25, 300)),
+        pointer_speed: uint32(tt, "pointer_speed")
+            .map_or(default.pointer_speed, |n| n.clamp(25, 300)),
     }
 }
 
@@ -187,16 +204,23 @@ pub(super) fn parse_displays(root: &Table) -> std::collections::BTreeMap<String,
     dt.iter()
         .filter_map(|(name, v)| {
             let t = v.as_table()?;
-            Some((name.clone(), DisplayConfig {
+            Some((
+                name.clone(),
+                DisplayConfig {
                     x: int32(t, "x"),
                     y: int32(t, "y"),
                     mode: string(t, "mode").and_then(|s| ModeSpec::parse(&s)),
-                }))
+                },
+            ))
         })
         .collect()
 }
 
-pub(super) fn parse_screenshot_mode(parent: &Table, kind: ScreenshotKind, default: &ScreenshotMode) -> ScreenshotMode {
+pub(super) fn parse_screenshot_mode(
+    parent: &Table,
+    kind: ScreenshotKind,
+    default: &ScreenshotMode,
+) -> ScreenshotMode {
     let Some(t) = tbl(parent, kind.as_str()) else {
         return default.clone();
     };
@@ -211,7 +235,10 @@ pub(super) fn parse_screenshot_mode(parent: &Table, kind: ScreenshotKind, defaul
                 match Chord::parse(s) {
                     Ok(c) => Some(c),
                     Err(e) => {
-                        eprintln!("[config] screenshot.{}.keys: {e}; keeping the default", kind.as_str());
+                        eprintln!(
+                            "[config] screenshot.{}.keys: {e}; keeping the default",
+                            kind.as_str()
+                        );
                         default.keys.clone()
                     }
                 }
@@ -249,11 +276,12 @@ pub(super) fn parse_bar(root: &Table, default: &BarConfig) -> BarConfig {
         return default.clone();
     };
     let enabled = get_bool(bt, "enabled", default.enabled);
-    let position = string(bt, "position")
-        .map_or(default.position, |s| BarPosition::from_str(&s));
+    let position = string(bt, "position").map_or(default.position, |s| BarPosition::from_str(&s));
     let shell = get_bool(bt, "shell", default.shell);
 
-    let height = uint32(bt, "height").filter(|h| *h > 0).unwrap_or(default.height);
+    let height = uint32(bt, "height")
+        .filter(|h| *h > 0)
+        .unwrap_or(default.height);
     let list = |key: &str, d: &Vec<String>| -> Vec<String> {
         match bt.get(key) {
             Some(Value::Array(_)) => strings(bt, key).unwrap_or_default(),
@@ -266,7 +294,8 @@ pub(super) fn parse_bar(root: &Table, default: &BarConfig) -> BarConfig {
     let widgets = tbl(bt, "widgets");
     let sub = |name: &str| widgets.and_then(|w| tbl(w, name));
     let text = |t: Option<&Table>, key: &str| -> Option<String> {
-        t.and_then(|t| string(t, key)).filter(|s| !s.trim().is_empty())
+        t.and_then(|t| string(t, key))
+            .filter(|s| !s.trim().is_empty())
     };
 
     let clock_format = text(sub("clock"), "format").unwrap_or_else(|| default.clock_format.clone());
@@ -291,9 +320,15 @@ pub(super) fn parse_bar(root: &Table, default: &BarConfig) -> BarConfig {
     if let Some(ct) = sub("custom") {
         for (name, v) in ct {
             let Some(t) = v.as_table() else { continue };
-            let Some(command) = string(t, "command") else { continue };
+            let Some(command) = string(t, "command") else {
+                continue;
+            };
             let interval = uint32(t, "interval").filter(|n| *n > 0).unwrap_or(10);
-            custom.push(BarCustom { name: name.clone(), command, interval });
+            custom.push(BarCustom {
+                name: name.clone(),
+                command,
+                interval,
+            });
         }
         custom.sort_by(|a, b| a.name.cmp(&b.name));
     } else {
@@ -376,4 +411,3 @@ pub(super) fn strings(t: &Table, key: &str) -> Option<Vec<String>> {
 pub(super) fn test_root(src: &str) -> Table {
     src.parse().expect("test config is valid TOML")
 }
-

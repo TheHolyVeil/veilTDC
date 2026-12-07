@@ -39,7 +39,16 @@ pub(super) struct DisplaysState {
 
 impl DisplaysState {
     pub(super) fn new() -> Self {
-        Self { outputs: Vec::new(), sel: 0, row: 1, loaded: false, error: None, source: None, confirm: None, reload_at: None }
+        Self {
+            outputs: Vec::new(),
+            sel: 0,
+            row: 1,
+            loaded: false,
+            error: None,
+            source: None,
+            confirm: None,
+            reload_at: None,
+        }
     }
 }
 
@@ -73,7 +82,10 @@ impl SettingsApp {
             Ok(outputs) => {
                 self.displays.error = None;
                 self.displays.outputs = outputs;
-                self.displays.sel = self.displays.sel.min(self.displays.outputs.len().saturating_sub(1));
+                self.displays.sel = self
+                    .displays
+                    .sel
+                    .min(self.displays.outputs.len().saturating_sub(1));
             }
             Err(e) => {
                 self.displays.error = Some(e);
@@ -138,8 +150,13 @@ impl SettingsApp {
         if self.save(&args, "Applied") {
             self.displays.reload_at = Some(Instant::now() + SETTLE);
             if mode_changed {
-                self.displays.confirm = Some(Confirm { undo, deadline: Instant::now() + CONFIRM_FOR });
-                self.status = Status::Warn("Keep these display settings? Enter keeps them, Esc undoes them".into());
+                self.displays.confirm = Some(Confirm {
+                    undo,
+                    deadline: Instant::now() + CONFIRM_FOR,
+                });
+                self.status = Status::Warn(
+                    "Keep these display settings? Enter keeps them, Esc undoes them".into(),
+                );
             }
         }
         Flow::Redraw
@@ -154,7 +171,9 @@ impl SettingsApp {
     /// Put the file back as it was. Also what a timeout, leaving the tab or
     /// closing the window does: a mode that was never confirmed is undone.
     pub(super) fn displays_revert(&mut self) -> Flow {
-        let Some(c) = self.displays.confirm.take() else { return Flow::Idle };
+        let Some(c) = self.displays.confirm.take() else {
+            return Flow::Idle;
+        };
         if self.save(&c.undo, "Reverted the display settings") {
             self.displays.reload_at = Some(Instant::now() + SETTLE);
         }
@@ -164,7 +183,12 @@ impl SettingsApp {
     /// Timers: the revert countdown, and the re-read after a save.
     pub(super) fn displays_tick(&mut self, now: Instant) -> bool {
         let mut changed = false;
-        if self.displays.confirm.as_ref().is_some_and(|c| now >= c.deadline) {
+        if self
+            .displays
+            .confirm
+            .as_ref()
+            .is_some_and(|c| now >= c.deadline)
+        {
             self.displays_revert();
             changed = true;
         } else if self.displays.confirm.is_some() {
@@ -180,8 +204,15 @@ impl SettingsApp {
     }
 
     pub(super) fn displays_next_tick(&self, now: Instant) -> Option<Duration> {
-        let confirm = self.displays.confirm.as_ref().map(|c| c.deadline.saturating_duration_since(now).min(Duration::from_millis(250)));
-        let reload = self.displays.reload_at.map(|t| t.saturating_duration_since(now));
+        let confirm = self.displays.confirm.as_ref().map(|c| {
+            c.deadline
+                .saturating_duration_since(now)
+                .min(Duration::from_millis(250))
+        });
+        let reload = self
+            .displays
+            .reload_at
+            .map(|t| t.saturating_duration_since(now));
         [confirm, reload].into_iter().flatten().min()
     }
 
@@ -230,7 +261,9 @@ impl SettingsApp {
     // ── pointer ───────────────────────────────────────────────────────────
 
     pub(super) fn displays_pointer(&mut self, ev: Pointer, w: u32, h: u32) -> Flow {
-        let Pointer::Click { x, y } = ev else { return Flow::Idle };
+        let Pointer::Click { x, y } = ev else {
+            return Flow::Idle;
+        };
         let l = self.displays_layout(w, h);
         if self.displays.confirm.is_some() {
             if inside(l.keep, x, y) {
@@ -270,30 +303,74 @@ impl SettingsApp {
         let (cx, cy, cw, ch) = self.content_rect(w, h);
         let m = self.metrics;
         let pad = m.px(16.0);
-        let map = (cx + pad, cy + m.px(8.0), cw - 2.0 * pad, (ch * 0.42).max(m.px(120.0)));
+        let map = (
+            cx + pad,
+            cy + m.px(8.0),
+            cw - 2.0 * pad,
+            (ch * 0.42).max(m.px(120.0)),
+        );
 
         let rects: Vec<_> = self.displays.outputs.iter().map(Output::rect).collect();
-        let (min_x, min_y) = (rects.iter().map(|r| r.0).min().unwrap_or(0), rects.iter().map(|r| r.1).min().unwrap_or(0));
-        let (max_x, max_y) = (rects.iter().map(|r| r.0 + r.2).max().unwrap_or(1), rects.iter().map(|r| r.1 + r.3).max().unwrap_or(1));
-        let (bw, bh) = (((max_x - min_x).max(1)) as f32, ((max_y - min_y).max(1)) as f32);
+        let (min_x, min_y) = (
+            rects.iter().map(|r| r.0).min().unwrap_or(0),
+            rects.iter().map(|r| r.1).min().unwrap_or(0),
+        );
+        let (max_x, max_y) = (
+            rects.iter().map(|r| r.0 + r.2).max().unwrap_or(1),
+            rects.iter().map(|r| r.1 + r.3).max().unwrap_or(1),
+        );
+        let (bw, bh) = (
+            ((max_x - min_x).max(1)) as f32,
+            ((max_y - min_y).max(1)) as f32,
+        );
         let inner = m.px(14.0);
-        let scale = ((map.2 - 2.0 * inner) / bw).min((map.3 - 2.0 * inner) / bh).max(0.0001);
-        let (ox, oy) = (map.0 + (map.2 - bw * scale) / 2.0, map.1 + (map.3 - bh * scale) / 2.0);
+        let scale = ((map.2 - 2.0 * inner) / bw)
+            .min((map.3 - 2.0 * inner) / bh)
+            .max(0.0001);
+        let (ox, oy) = (
+            map.0 + (map.2 - bw * scale) / 2.0,
+            map.1 + (map.3 - bh * scale) / 2.0,
+        );
         let outputs = rects
             .iter()
             .enumerate()
-            .map(|(i, r)| (i, (ox + (r.0 - min_x) as f32 * scale, oy + (r.1 - min_y) as f32 * scale, r.2 as f32 * scale, r.3 as f32 * scale)))
+            .map(|(i, r)| {
+                (
+                    i,
+                    (
+                        ox + (r.0 - min_x) as f32 * scale,
+                        oy + (r.1 - min_y) as f32 * scale,
+                        r.2 as f32 * scale,
+                        r.3 as f32 * scale,
+                    ),
+                )
+            })
             .collect();
 
         let top = map.1 + map.3 + m.px(12.0);
         let row_h = m.px(52.0);
-        let rows = std::array::from_fn(|i| (cx + pad, top + i as f32 * row_h, cw - 2.0 * pad, row_h - m.px(4.0)));
+        let rows = std::array::from_fn(|i| {
+            (
+                cx + pad,
+                top + i as f32 * row_h,
+                cw - 2.0 * pad,
+                row_h - m.px(4.0),
+            )
+        });
         let (bwid, bhei) = (m.px(140.0), m.px(34.0));
         let by = top + ROWS as f32 * row_h + m.px(8.0);
         let apply = (cx + cw - pad - bwid, by, bwid, bhei);
         let keep = (cx + pad, top + m.px(44.0), bwid, bhei);
         let revert = (cx + pad + bwid + m.px(12.0), top + m.px(44.0), bwid, bhei);
-        DLayout { map, outputs, rows, apply, keep, revert, note: (cx + pad, by + (bhei - m.small) / 2.0) }
+        DLayout {
+            map,
+            outputs,
+            rows,
+            apply,
+            keep,
+            revert,
+            note: (cx + pad, by + (bhei - m.small) / 2.0),
+        }
     }
 
     pub(super) fn draw_displays_tab(&mut self, pm: &mut Pixmap, w: u32, h: u32) {
@@ -302,10 +379,20 @@ impl SettingsApp {
         let (cx, cy, cw, ch) = self.content_rect(w, h);
 
         if self.displays.outputs.is_empty() {
-            let msg = self.displays.error.clone().unwrap_or_else(|| "No displays to configure (this needs the DRM backend)".to_string());
+            let msg = self.displays.error.clone().unwrap_or_else(|| {
+                "No displays to configure (this needs the DRM backend)".to_string()
+            });
             let msg = self.ts.ellipsize(&msg, Role::UI, m.font, cw - m.px(40.0));
             let (mw, _) = self.ts.measure(&msg, Role::UI, m.font);
-            self.ts.draw(pm, &msg, cx + (cw - mw) / 2.0, cy + ch / 2.0, Role::UI, m.font, t.text_dim);
+            self.ts.draw(
+                pm,
+                &msg,
+                cx + (cw - mw) / 2.0,
+                cy + ch / 2.0,
+                Role::UI,
+                m.font,
+                t.text_dim,
+            );
             return;
         }
 
@@ -318,18 +405,58 @@ impl SettingsApp {
         for (i, (rx, ry, rw, rh)) in l.outputs.clone() {
             let o = &self.displays.outputs[i];
             let changed = o.mode_changed() || o.moved();
-            fill_rounded_rect(pm, rx, ry, rw, rh, m.px(6.0), if i == sel { t.surface_hi } else { t.surface });
+            fill_rounded_rect(
+                pm,
+                rx,
+                ry,
+                rw,
+                rh,
+                m.px(6.0),
+                if i == sel { t.surface_hi } else { t.surface },
+            );
             let edge = if i == sel { t.accent } else { t.border };
-            stroke_rounded_rect(pm, rx + 0.5, ry + 0.5, rw - 1.0, rh - 1.0, m.px(6.0), edge, if i == sel { 2.0 } else { 1.0 });
+            stroke_rounded_rect(
+                pm,
+                rx + 0.5,
+                ry + 0.5,
+                rw - 1.0,
+                rh - 1.0,
+                m.px(6.0),
+                edge,
+                if i == sel { 2.0 } else { 1.0 },
+            );
             let (width, height) = o.size();
             let title = format!("{}{}", o.name, if changed { " •" } else { "" });
-            let title = self.ts.ellipsize(&title, Role::UI, m.small, rw - m.px(10.0));
-            let dims = self.ts.ellipsize(&format!("{width} x {height}"), Role::UI, m.small, rw - m.px(10.0));
+            let title = self
+                .ts
+                .ellipsize(&title, Role::UI, m.small, rw - m.px(10.0));
+            let dims = self.ts.ellipsize(
+                &format!("{width} x {height}"),
+                Role::UI,
+                m.small,
+                rw - m.px(10.0),
+            );
             let (tw, _) = self.ts.measure(&title, Role::UI, m.small);
             let (dw, _) = self.ts.measure(&dims, Role::UI, m.small);
             let ty = ry + (rh - m.small * 2.4) / 2.0;
-            self.ts.draw(pm, &title, rx + (rw - tw) / 2.0, ty, Role::UI, m.small, t.text);
-            self.ts.draw(pm, &dims, rx + (rw - dw) / 2.0, ty + m.small * 1.3, Role::UI, m.small, t.text_dim);
+            self.ts.draw(
+                pm,
+                &title,
+                rx + (rw - tw) / 2.0,
+                ty,
+                Role::UI,
+                m.small,
+                t.text,
+            );
+            self.ts.draw(
+                pm,
+                &dims,
+                rx + (rw - dw) / 2.0,
+                ty + m.small * 1.3,
+                Role::UI,
+                m.small,
+                t.text_dim,
+            );
         }
 
         if self.displays.confirm.is_some() {
@@ -343,7 +470,12 @@ impl SettingsApp {
         let (width, height) = o.size();
         let live = &o.modes[o.live_mode];
         let rows = [
-            ("Display", "Left/Right picks which display to change".to_string(), o.name.clone(), false),
+            (
+                "Display",
+                "Left/Right picks which display to change".to_string(),
+                o.name.clone(),
+                false,
+            ),
             (
                 "Resolution",
                 "Only sizes the display itself lists".to_string(),
@@ -361,42 +493,140 @@ impl SettingsApp {
             let (x, y, rw, rh) = l.rows[i];
             if i == self.displays.row {
                 fill_rounded_rect(pm, x, y, rw, rh, m.px(10.0), t.surface_hi);
-                fill_rounded_rect(pm, x, y + rh * 0.22, m.px(3.0), rh * 0.56, m.px(1.5), t.accent);
+                fill_rounded_rect(
+                    pm,
+                    x,
+                    y + rh * 0.22,
+                    m.px(3.0),
+                    rh * 0.56,
+                    m.px(1.5),
+                    t.accent,
+                );
             }
-            self.ts.draw(pm, label, x + m.px(14.0), y + rh * 0.16, Role::UI, m.font, t.text);
+            self.ts.draw(
+                pm,
+                label,
+                x + m.px(14.0),
+                y + rh * 0.16,
+                Role::UI,
+                m.font,
+                t.text,
+            );
             let help = self.ts.ellipsize(help, Role::UI, m.small, rw * 0.5);
-            self.ts.draw(pm, &help, x + m.px(14.0), y + rh * 0.16 + m.font * 1.3, Role::UI, m.small, t.text_dim);
+            self.ts.draw(
+                pm,
+                &help,
+                x + m.px(14.0),
+                y + rh * 0.16 + m.font * 1.3,
+                Role::UI,
+                m.small,
+                t.text_dim,
+            );
             let arrows = i != 0 || n > 1;
-            let text = if arrows { format!("<  {value}  >") } else { value.clone() };
+            let text = if arrows {
+                format!("<  {value}  >")
+            } else {
+                value.clone()
+            };
             let text = self.ts.ellipsize(&text, Role::UI, m.font, rw * 0.42);
             let (tw, _) = self.ts.measure(&text, Role::UI, m.font);
-            self.ts.draw(pm, &text, x + rw - tw - m.px(14.0), y + (rh - m.font) / 2.0, Role::UI, m.font, if *changed { t.accent } else { t.text });
+            self.ts.draw(
+                pm,
+                &text,
+                x + rw - tw - m.px(14.0),
+                y + (rh - m.font) / 2.0,
+                Role::UI,
+                m.font,
+                if *changed { t.accent } else { t.text },
+            );
         }
 
         // Position, and Apply.
         let dirty = displays::dirty(&self.displays.outputs);
-        let note = format!("Position {}, {}   Shift+arrows snap it beside another display", o.pos.0, o.pos.1);
-        let note = self.ts.ellipsize(&note, Role::UI, m.small, l.apply.0 - l.note.0 - m.px(12.0));
-        self.ts.draw(pm, &note, l.note.0, l.note.1, Role::UI, m.small, if o.moved() { t.accent } else { t.text_dim });
+        let note = format!(
+            "Position {}, {}   Shift+arrows snap it beside another display",
+            o.pos.0, o.pos.1
+        );
+        let note = self
+            .ts
+            .ellipsize(&note, Role::UI, m.small, l.apply.0 - l.note.0 - m.px(12.0));
+        self.ts.draw(
+            pm,
+            &note,
+            l.note.0,
+            l.note.1,
+            Role::UI,
+            m.small,
+            if o.moved() { t.accent } else { t.text_dim },
+        );
         let (ax, ay, aw, ah) = l.apply;
-        fill_rounded_rect(pm, ax, ay, aw, ah, m.px(8.0), if dirty { t.accent } else { t.border });
+        fill_rounded_rect(
+            pm,
+            ax,
+            ay,
+            aw,
+            ah,
+            m.px(8.0),
+            if dirty { t.accent } else { t.border },
+        );
         let (lw, _) = self.ts.measure("Apply", Role::UI, m.font);
-        self.ts.draw(pm, "Apply", ax + (aw - lw) / 2.0, ay + (ah - m.font) / 2.0, Role::UI, m.font, if dirty { t.accent_text } else { t.text_dim });
+        self.ts.draw(
+            pm,
+            "Apply",
+            ax + (aw - lw) / 2.0,
+            ay + (ah - m.font) / 2.0,
+            Role::UI,
+            m.font,
+            if dirty { t.accent_text } else { t.text_dim },
+        );
     }
 
     fn draw_displays_confirm(&mut self, pm: &mut Pixmap, l: &DLayout) {
         let m = self.metrics;
         let t = self.theme.clone();
-        let left = self.displays.confirm.as_ref().map_or(0, |c| c.deadline.saturating_duration_since(Instant::now()).as_secs() + 1);
+        let left = self.displays.confirm.as_ref().map_or(0, |c| {
+            c.deadline
+                .saturating_duration_since(Instant::now())
+                .as_secs()
+                + 1
+        });
         let (x, y, ..) = l.rows[0];
-        self.ts.draw(pm, "Keep these display settings?", x, y, Role::UI, m.font * 1.1, t.text);
+        self.ts.draw(
+            pm,
+            "Keep these display settings?",
+            x,
+            y,
+            Role::UI,
+            m.font * 1.1,
+            t.text,
+        );
         let sub = format!("They are undone in {left}s unless you keep them.");
-        self.ts.draw(pm, &sub, x, y + m.font * 1.5, Role::UI, m.small, t.warn);
-        for (rect, label, primary) in [(l.keep, "Keep  (Enter)", true), (l.revert, "Undo  (Esc)", false)] {
+        self.ts
+            .draw(pm, &sub, x, y + m.font * 1.5, Role::UI, m.small, t.warn);
+        for (rect, label, primary) in [
+            (l.keep, "Keep  (Enter)", true),
+            (l.revert, "Undo  (Esc)", false),
+        ] {
             let (bx, by, bw, bh) = rect;
-            fill_rounded_rect(pm, bx, by, bw, bh, m.px(8.0), if primary { t.accent } else { t.border });
+            fill_rounded_rect(
+                pm,
+                bx,
+                by,
+                bw,
+                bh,
+                m.px(8.0),
+                if primary { t.accent } else { t.border },
+            );
             let (lw, _) = self.ts.measure(label, Role::UI, m.font);
-            self.ts.draw(pm, label, bx + (bw - lw) / 2.0, by + (bh - m.font) / 2.0, Role::UI, m.font, if primary { t.accent_text } else { t.text });
+            self.ts.draw(
+                pm,
+                label,
+                bx + (bw - lw) / 2.0,
+                by + (bh - m.font) / 2.0,
+                Role::UI,
+                m.font,
+                if primary { t.accent_text } else { t.text },
+            );
         }
     }
 }

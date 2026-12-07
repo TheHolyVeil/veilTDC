@@ -15,8 +15,14 @@ use crate::{parse_hex_color, Chord, ChordAction, ScreenshotKind, VeilConfig, KEY
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Bool,
-    Int { min: i64, max: i64 },
-    Float { min: f64, max: f64 },
+    Int {
+        min: i64,
+        max: i64,
+    },
+    Float {
+        min: f64,
+        max: f64,
+    },
     /// One of a fixed set of strings (compared case-insensitively, stored
     /// in the spelling listed here).
     Choice(&'static [&'static str]),
@@ -69,13 +75,30 @@ const MAX_SEGMENT: usize = 64;
 
 macro_rules! def {
     ($path:expr, $kind:expr, $tab:expr, $help:expr) => {
-        SettingDef { path: $path, kind: $kind, tab: $tab, help: $help, exec: false }
+        SettingDef {
+            path: $path,
+            kind: $kind,
+            tab: $tab,
+            help: $help,
+            exec: false,
+        }
     };
 }
 
 pub const THEMES: &[&str] = &[
-    "default", "nord", "dracula", "catppuccin", "gruvbox", "everforest", "tokyonight",
-    "solarized", "rosepine", "monokai", "onedark", "deepsage", "wallpaper",
+    "default",
+    "nord",
+    "dracula",
+    "catppuccin",
+    "gruvbox",
+    "everforest",
+    "tokyonight",
+    "solarized",
+    "rosepine",
+    "monokai",
+    "onedark",
+    "deepsage",
+    "wallpaper",
 ];
 
 /// Every built-in bar widget with a line on what it shows, in the order the
@@ -83,7 +106,10 @@ pub const THEMES: &[&str] = &[
 /// extra. veil-bar's registry keeps its own list of what it can build, and a
 /// test there checks the two name the same widgets.
 pub const BAR_WIDGETS: &[(&str, &str)] = &[
-    ("workspaces", "Numbered workspace pills, active and occupied"),
+    (
+        "workspaces",
+        "Numbered workspace pills, active and occupied",
+    ),
     ("window_title", "Title of the focused window"),
     ("clock", "Date and time (format under Bar)"),
     ("battery", "Charge, charging state and time left"),
@@ -96,7 +122,10 @@ pub const BAR_WIDGETS: &[(&str, &str)] = &[
     ("media", "Now playing from any MPRIS player; click to pause"),
     ("weather", "Temperature from Open-Meteo; needs a location"),
     ("systray", "Tray icons from apps that use StatusNotifier"),
-    ("notifications", "Bell with the unread count; click opens history"),
+    (
+        "notifications",
+        "Bell with the unread count; click opens history",
+    ),
     ("control_center", "Button that opens these settings"),
     ("activities", "Button that opens the launcher"),
 ];
@@ -277,11 +306,24 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
     }
     if let Some(field) = path.strip_prefix("keybinds.").filter(|f| *f != "mod_key") {
         let (_, action) = KEYBIND_FIELDS.iter().find(|(name, _)| *name == field)?;
-        let key = cfg.keybinds.binds.iter().find(|(_, a)| a == action).map(|(c, _)| c.to_string());
+        let key = cfg
+            .keybinds
+            .binds
+            .iter()
+            .find(|(_, a)| a == action)
+            .map(|(c, _)| c.to_string());
         return Some(Str(key.unwrap_or_default()));
     }
-    if let Some(kind) = path.strip_prefix("screenshot.").and_then(|p| p.strip_suffix(".keys")).and_then(ScreenshotKind::parse) {
-        let chord = cfg.keybinds.chords.iter().find(|(_, a)| *a == ChordAction::Screenshot(kind));
+    if let Some(kind) = path
+        .strip_prefix("screenshot.")
+        .and_then(|p| p.strip_suffix(".keys"))
+        .and_then(ScreenshotKind::parse)
+    {
+        let chord = cfg
+            .keybinds
+            .chords
+            .iter()
+            .find(|(_, a)| *a == ChordAction::Screenshot(kind));
         return Some(Str(chord.map(|(c, _)| c.to_string()).unwrap_or_default()));
     }
     Some(match path {
@@ -292,7 +334,10 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
             let [r, g, b] = cfg.background;
             Str(format!("#{r:02x}{g:02x}{b:02x}"))
         }
-        "wallpaper.paths" => List(wp.map(|w| w.paths.iter().map(|p| p.display().to_string()).collect()).unwrap_or_default()),
+        "wallpaper.paths" => List(
+            wp.map(|w| w.paths.iter().map(|p| p.display().to_string()).collect())
+                .unwrap_or_default(),
+        ),
         "wallpaper.interval" => Int(wp.map_or(0, |w| w.interval_secs).min(i64::MAX as u64) as i64),
         "wallpaper.shuffle" => Bool(wp.is_some_and(|w| w.shuffle)),
         "wallpaper.fit" => s(wp.map_or("fill", |w| w.fit.label())),
@@ -363,7 +408,11 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
 /// One `keybinds.apps` entry as the settings list holds it: `key command`,
 /// with `enter` spelled out for Return.
 pub fn launcher_item(key: char, command: &str) -> String {
-    let key = if key == '\r' { "enter".to_string() } else { key.to_string() };
+    let key = if key == '\r' {
+        "enter".to_string()
+    } else {
+        key.to_string()
+    };
     format!("{key} {command}")
 }
 
@@ -388,7 +437,9 @@ pub fn launcher_char(key: &str) -> Option<char> {
 fn segment_ok(seg: &str) -> bool {
     !seg.is_empty()
         && seg.len() <= MAX_SEGMENT
-        && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The definition for a dotted `path`, matching `*` segments.
@@ -476,8 +527,16 @@ impl SettingDef {
                 // Keysym names are ASCII words and digits (`Print`, `F12`,
                 // `XF86AudioMute`); the compositor resolves them, this only
                 // keeps junk out of the file.
-                if chord.key.len() > 32 || !chord.key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                    return Err(format!("`{path}` needs a key name like Print or F12, not `{}`", chord.key));
+                if chord.key.len() > 32
+                    || !chord
+                        .key
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                {
+                    return Err(format!(
+                        "`{path}` needs a key name like Print or F12, not `{}`",
+                        chord.key
+                    ));
                 }
                 Ok(EditValue::Str(chord.to_string()))
             }
@@ -490,8 +549,9 @@ impl SettingDef {
                 for item in items {
                     let (key, command) = split_launcher(item)
                         .ok_or_else(|| format!("`{path}`: `{item}` needs a key and a command"))?;
-                    let ch = launcher_char(key)
-                        .ok_or_else(|| format!("`{path}`: a key is one character or `enter`, not `{key}`"))?;
+                    let ch = launcher_char(key).ok_or_else(|| {
+                        format!("`{path}`: a key is one character or `enter`, not `{key}`")
+                    })?;
                     if command.is_empty() {
                         return Err(format!("`{path}`: `{key}` has no command"));
                     }
@@ -520,7 +580,11 @@ mod tests {
                 assert_ne!(a.path, b.path, "duplicate setting");
             }
             let top = a.path.split('.').next().unwrap();
-            assert!(crate::TOP_KEYS.contains(&top), "`{}` is not a known top-level key", a.path);
+            assert!(
+                crate::TOP_KEYS.contains(&top),
+                "`{}` is not a known top-level key",
+                a.path
+            );
         }
     }
 
@@ -576,16 +640,29 @@ mod tests {
     fn custom_widget_command_is_flagged_as_exec() {
         assert!(find("bar.widgets.custom.uptime.command").unwrap().exec);
         assert!(!find("bar.widgets.custom.uptime.interval").unwrap().exec);
-        assert_eq!(SETTINGS.iter().filter(|d| d.exec).count(), 2, "the custom widget command and the launchers");
+        assert_eq!(
+            SETTINGS.iter().filter(|d| d.exec).count(),
+            2,
+            "the custom widget command and the launchers"
+        );
         assert!(find("keybinds.apps").unwrap().exec);
     }
 
     #[test]
     fn launchers_are_normalised_and_checked() {
-        let a = |items: &[&str]| check("keybinds.apps", &EditValue::List(items.iter().map(std::string::ToString::to_string).collect()));
+        let a = |items: &[&str]| {
+            check(
+                "keybinds.apps",
+                &EditValue::List(items.iter().map(std::string::ToString::to_string).collect()),
+            )
+        };
         assert_eq!(
             a(&["T foot", "Enter  kitty --single-instance", "=   calc"]),
-            Ok(EditValue::List(vec!["t foot".into(), "enter kitty --single-instance".into(), "= calc".into()]))
+            Ok(EditValue::List(vec![
+                "t foot".into(),
+                "enter kitty --single-instance".into(),
+                "= calc".into()
+            ]))
         );
         assert_eq!(a(&[]), Ok(EditValue::List(vec![])));
         assert!(a(&["t"]).is_err(), "no command");
@@ -594,7 +671,9 @@ mod tests {
         assert!(a(&["t foo\tbar"]).is_err(), "control characters");
         assert!(a(&[" "]).is_err());
         assert!(check("keybinds.apps", &EditValue::Str("t foot".into())).is_err());
-        let many: Vec<String> = (0..=MAX_LIST).map(|i| format!("{} x", char::from(b'a' + (i % 26) as u8))).collect();
+        let many: Vec<String> = (0..=MAX_LIST)
+            .map(|i| format!("{} x", char::from(b'a' + (i % 26) as u8)))
+            .collect();
         assert!(check("keybinds.apps", &EditValue::List(many)).is_err());
     }
 
@@ -602,9 +681,19 @@ mod tests {
     fn launchers_read_back_in_parser_order_and_round_trip() {
         let cfg = crate::parse_config("[keybinds]\napps = [[\"enter\", \"kitty\"], { key = \"b\", exec = \"helium-browser\" }]\n").unwrap();
         let cur = current(&cfg, "keybinds.apps").unwrap();
-        assert_eq!(cur, EditValue::List(vec!["enter kitty".into(), "b helium-browser".into()]));
-        assert_eq!(check("keybinds.apps", &cur), Ok(cur.clone()), "what it shows, it accepts");
-        assert_eq!(current(&VeilConfig::default(), "keybinds.apps"), Some(EditValue::List(vec![])));
+        assert_eq!(
+            cur,
+            EditValue::List(vec!["enter kitty".into(), "b helium-browser".into()])
+        );
+        assert_eq!(
+            check("keybinds.apps", &cur),
+            Ok(cur.clone()),
+            "what it shows, it accepts"
+        );
+        assert_eq!(
+            current(&VeilConfig::default(), "keybinds.apps"),
+            Some(EditValue::List(vec![]))
+        );
         assert_eq!(launcher_char("Enter"), Some('\r'));
         assert_eq!(launcher_char("Q"), Some('q'));
         assert_eq!(launcher_char("qq"), None);
@@ -613,11 +702,16 @@ mod tests {
     #[test]
     fn every_keybind_field_has_a_row_and_every_row_a_field() {
         for (field, _) in &KEYBIND_FIELDS {
-            let d = find(&format!("keybinds.{field}")).unwrap_or_else(|| panic!("no row for keybinds.{field}"));
+            let d = find(&format!("keybinds.{field}"))
+                .unwrap_or_else(|| panic!("no row for keybinds.{field}"));
             assert_eq!(d.kind, Kind::Key);
         }
         let rows = SETTINGS.iter().filter(|d| d.kind == Kind::Key).count();
-        assert_eq!(rows, KEYBIND_FIELDS.len(), "a row with no field would never be read back");
+        assert_eq!(
+            rows,
+            KEYBIND_FIELDS.len(),
+            "a row with no field would never be read back"
+        );
     }
 
     #[test]
@@ -628,8 +722,14 @@ mod tests {
         assert_eq!(k("!"), Ok(EditValue::Str("!".into())));
         assert_eq!(k(""), Ok(EditValue::Str(String::new())));
         assert!(k("xy").is_err());
-        assert!(k("enter").is_err(), "the action fields read one character, so `enter` would bind `e`");
-        assert!(k("\t").is_ok(), "whitespace trims to nothing, which unbinds");
+        assert!(
+            k("enter").is_err(),
+            "the action fields read one character, so `enter` would bind `e`"
+        );
+        assert!(
+            k("\t").is_ok(),
+            "whitespace trims to nothing, which unbinds"
+        );
         assert!(k("\u{7}").is_err());
     }
 
@@ -637,7 +737,10 @@ mod tests {
     fn chords_are_validated_and_written_canonically() {
         let c = |s: &str| check("screenshot.window.keys", &EditValue::Str(s.into()));
         assert_eq!(c("ctrl+Print"), Ok(EditValue::Str("Ctrl+Print".into())));
-        assert_eq!(c("Shift + Super+F12"), Ok(EditValue::Str("Super+Shift+F12".into())));
+        assert_eq!(
+            c("Shift + Super+F12"),
+            Ok(EditValue::Str("Super+Shift+F12".into()))
+        );
         assert_eq!(c(""), Ok(EditValue::Str(String::new())));
         assert!(c("Ctrl+").is_err());
         assert!(c("Ctrl+Print+F1").is_err());
@@ -661,15 +764,37 @@ mod tests {
         let get = |p: &str| current(&cfg, p).unwrap_or_else(|| panic!("{p}"));
         assert_eq!(get("keybinds.mod_key"), EditValue::Str("alt".into()));
         assert_eq!(get("keybinds.close"), EditValue::Str("x".into()));
-        assert_eq!(get("keybinds.swap"), EditValue::Str(String::new()), "unbound");
+        assert_eq!(
+            get("keybinds.swap"),
+            EditValue::Str(String::new()),
+            "unbound"
+        );
         assert_eq!(get("keybinds.volume_up"), EditValue::Str("u".into()));
-        assert_eq!(get("keybinds.focus_left"), EditValue::Str("h".into()), "default");
-        assert_eq!(get("screenshot.area.keys"), EditValue::Str("Ctrl+Shift+Print".into()));
-        assert_eq!(get("screenshot.full.keys"), EditValue::Str(String::new()), "unbound by keys = \"\"");
-        assert_eq!(get("screenshot.window.keys"), EditValue::Str("Ctrl+Print".into()), "table exists, so the default is live");
+        assert_eq!(
+            get("keybinds.focus_left"),
+            EditValue::Str("h".into()),
+            "default"
+        );
+        assert_eq!(
+            get("screenshot.area.keys"),
+            EditValue::Str("Ctrl+Shift+Print".into())
+        );
+        assert_eq!(
+            get("screenshot.full.keys"),
+            EditValue::Str(String::new()),
+            "unbound by keys = \"\""
+        );
+        assert_eq!(
+            get("screenshot.window.keys"),
+            EditValue::Str("Ctrl+Print".into()),
+            "table exists, so the default is live"
+        );
         // No screenshot table at all: nothing is grabbed, so nothing is shown as bound.
         let none = crate::parse_config("").unwrap();
-        assert_eq!(current(&none, "screenshot.full.keys"), Some(EditValue::Str(String::new())));
+        assert_eq!(
+            current(&none, "screenshot.full.keys"),
+            Some(EditValue::Str(String::new()))
+        );
     }
 
     #[test]
@@ -681,19 +806,33 @@ mod tests {
         .unwrap();
         let get = |p: &str| current(&cfg, p).unwrap_or_else(|| panic!("{p}"));
         assert_eq!(get("windows.float_defaults"), EditValue::Bool(false));
-        assert_eq!(get("windows.float"), EditValue::List(vec!["pavucontrol".into(), "title:Preferences".into()]));
+        assert_eq!(
+            get("windows.float"),
+            EditValue::List(vec!["pavucontrol".into(), "title:Preferences".into()])
+        );
         assert_eq!(get("screenshot.dir"), EditValue::Str("~/Shots".into()));
         assert_eq!(get("screenshot.notify"), EditValue::Bool(false));
         assert_eq!(get("screenshot.area.copy"), EditValue::Bool(false));
-        assert_eq!(get("screenshot.area.save"), EditValue::Bool(true), "default");
-        assert_eq!(get("screenshot.full.copy"), EditValue::Bool(true), "default");
+        assert_eq!(
+            get("screenshot.area.save"),
+            EditValue::Bool(true),
+            "default"
+        );
+        assert_eq!(
+            get("screenshot.full.copy"),
+            EditValue::Bool(true),
+            "default"
+        );
     }
 
     #[test]
     fn the_widget_catalogue_has_no_duplicates_or_blank_lines() {
         for (i, (name, about)) in BAR_WIDGETS.iter().enumerate() {
             assert!(!about.trim().is_empty(), "{name} has no description");
-            assert!(BAR_WIDGETS[i + 1..].iter().all(|(n, _)| n != name), "{name} listed twice");
+            assert!(
+                BAR_WIDGETS[i + 1..].iter().all(|(n, _)| n != name),
+                "{name} listed twice"
+            );
         }
     }
 
@@ -708,8 +847,14 @@ mod tests {
         // would show a value it then refuses to write back. Catch it here.
         let cfg = VeilConfig::default();
         for d in SETTINGS.iter().filter(|d| !has_no_current(d.path)) {
-            let cur = current(&cfg, d.path).unwrap_or_else(|| panic!("no current value for `{}`", d.path));
-            assert!(d.check(&cur).is_ok(), "`{}` shows {cur:?}, which the schema rejects: {:?}", d.path, d.check(&cur));
+            let cur = current(&cfg, d.path)
+                .unwrap_or_else(|| panic!("no current value for `{}`", d.path));
+            assert!(
+                d.check(&cur).is_ok(),
+                "`{}` shows {cur:?}, which the schema rejects: {:?}",
+                d.path,
+                d.check(&cur)
+            );
         }
     }
 
@@ -735,7 +880,10 @@ mod tests {
         assert_eq!(get("keyboard.layout"), EditValue::Str("de".into()));
         assert_eq!(get("keyboard.repeat_rate"), EditValue::Int(30));
         assert_eq!(get("idle.lid_action"), EditValue::Str("lock".into()));
-        assert_eq!(get("wallpaper.paths"), EditValue::List(vec!["/a.png".into()]));
+        assert_eq!(
+            get("wallpaper.paths"),
+            EditValue::List(vec!["/a.png".into()])
+        );
         assert_eq!(get("wallpaper.interval"), EditValue::Int(60));
         assert_eq!(get("wallpaper.fit"), EditValue::Str("fit".into()));
         assert_eq!(get("bar.position"), EditValue::Str("top".into()));
@@ -743,7 +891,13 @@ mod tests {
         assert_eq!(get("bar.widgets.weather.lat"), EditValue::Float(52.5));
         assert_eq!(get("bar.widgets.weather.lon"), EditValue::Float(13.4));
         // No location configured: nothing to show for the coordinates.
-        assert_eq!(current(&VeilConfig::default(), "bar.widgets.weather.lat"), None);
-        assert_eq!(current(&VeilConfig::default(), "bar.widgets.custom.x.command"), None);
+        assert_eq!(
+            current(&VeilConfig::default(), "bar.widgets.weather.lat"),
+            None
+        );
+        assert_eq!(
+            current(&VeilConfig::default(), "bar.widgets.custom.x.command"),
+            None
+        );
     }
 }

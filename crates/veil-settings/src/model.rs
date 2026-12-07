@@ -71,25 +71,61 @@ pub fn tabs() -> Vec<TabDef> {
                 .iter()
                 .filter(|d| d.tab == *name && !d.path.contains('*') && d.path != "wallpaper.path")
                 .collect();
-            TabDef { name, kind: TabKind::Config(defs) }
+            TabDef {
+                name,
+                kind: TabKind::Config(defs),
+            }
         })
         .filter(|t| !t.defs().is_empty())
         .collect();
 
     // The bar editor sits right after the Bar tab's raw rows.
-    let at = result.iter().position(|t| t.name == BAR_LAYOUT_AFTER).map_or(result.len(), |i| i + 1);
-    result.insert(at, TabDef { name: "Bar layout", kind: TabKind::BarLayout });
+    let at = result
+        .iter()
+        .position(|t| t.name == BAR_LAYOUT_AFTER)
+        .map_or(result.len(), |i| i + 1);
+    result.insert(
+        at,
+        TabDef {
+            name: "Bar layout",
+            kind: TabKind::BarLayout,
+        },
+    );
     // Launchers follow the Keybinds rows, since they are binds too.
-    let at = result.iter().position(|t| t.name == "Keybinds").map_or(result.len(), |i| i + 1);
-    result.insert(at, TabDef { name: "App launchers", kind: TabKind::Apps });
+    let at = result
+        .iter()
+        .position(|t| t.name == "Keybinds")
+        .map_or(result.len(), |i| i + 1);
+    result.insert(
+        at,
+        TabDef {
+            name: "App launchers",
+            kind: TabKind::Apps,
+        },
+    );
 
     // Displays sit with the other hardware input settings.
-    let at = result.iter().position(|t| t.name == "Input").map_or(result.len(), |i| i + 1);
-    result.insert(at, TabDef { name: "Displays", kind: TabKind::Displays });
+    let at = result
+        .iter()
+        .position(|t| t.name == "Input")
+        .map_or(result.len(), |i| i + 1);
+    result.insert(
+        at,
+        TabDef {
+            name: "Displays",
+            kind: TabKind::Displays,
+        },
+    );
 
     // Append system tabs.
-    result.push(TabDef { name: "WiFi", kind: TabKind::Wifi });
-    result.push(TabDef { name: "Audio", kind: TabKind::Audio });
+    result.push(TabDef {
+        name: "WiFi",
+        kind: TabKind::Wifi,
+    });
+    result.push(TabDef {
+        name: "Audio",
+        kind: TabKind::Audio,
+    });
     result
 }
 
@@ -101,7 +137,10 @@ pub fn label(path: &str) -> String {
         Some(p) if p.starts_with("screenshot.") => p,
         _ => path,
     };
-    let path = path.strip_prefix("bar.widgets.").or_else(|| path.strip_prefix("keybinds.")).unwrap_or(path);
+    let path = path
+        .strip_prefix("bar.widgets.")
+        .or_else(|| path.strip_prefix("keybinds."))
+        .unwrap_or(path);
     let spaced = path.replace(['.', '_'], " ");
     let mut chars = spaced.chars();
     match chars.next() {
@@ -149,7 +188,9 @@ pub fn is_text_kind(def: &SettingDef) -> bool {
 
 fn int_step(min: i64, max: i64) -> i64 {
     let range = max.saturating_sub(min).max(1) as u64;
-    10_i64.saturating_pow(range.ilog10().saturating_sub(2)).max(1)
+    10_i64
+        .saturating_pow(range.ilog10().saturating_sub(2))
+        .max(1)
 }
 
 /// What Left (`dir < 0`) or Right (`dir > 0`) does: flip a switch, cycle a
@@ -174,7 +215,10 @@ pub fn step(def: &SettingDef, current: &EditValue, dir: i32) -> Option<EditValue
             ((next - f).abs() > f64::EPSILON).then_some(EditValue::Float(next))
         }
         (Kind::Choice(options), EditValue::Str(s)) => {
-            let at = options.iter().position(|o| o.eq_ignore_ascii_case(s)).map_or(0, |i| i as i64);
+            let at = options
+                .iter()
+                .position(|o| o.eq_ignore_ascii_case(s))
+                .map_or(0, |i| i as i64);
             let next = (at + dir).rem_euclid(options.len() as i64) as usize;
             Some(EditValue::Str(options[next].to_string()))
         }
@@ -192,17 +236,26 @@ pub fn parse_input(def: &SettingDef, text: &str) -> Result<EditValue, String> {
             "false" | "off" | "no" | "0" => Ok(EditValue::Bool(false)),
             _ => Err("type on or off".into()),
         },
-        Kind::Int { .. } => t.parse::<i64>().map(EditValue::Int).map_err(|_| "type a whole number".into()),
+        Kind::Int { .. } => t
+            .parse::<i64>()
+            .map(EditValue::Int)
+            .map_err(|_| "type a whole number".into()),
         Kind::Float { .. } => t
             .parse::<f64>()
             .ok()
             .filter(|f| f.is_finite())
             .map(EditValue::Float)
             .ok_or_else(|| "type a number".into()),
-        Kind::Choice(_) | Kind::Color | Kind::Key | Kind::Chord => Ok(EditValue::Str(t.to_string())),
+        Kind::Choice(_) | Kind::Color | Kind::Key | Kind::Chord => {
+            Ok(EditValue::Str(t.to_string()))
+        }
         Kind::Text => Ok(EditValue::Str(text.to_string())),
         Kind::TextList => Ok(EditValue::List(
-            text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
+            text.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect(),
         )),
         // Launchers are edited as rows on their own tab, never as one typed line.
         Kind::Apps => Err("edit launchers on the App launchers tab".into()),
@@ -248,7 +301,9 @@ pub fn request(path: &str, value: Option<&EditValue>) -> Value {
 /// Only the first bind for a key ever fires, so a silent clash makes one of
 /// the two actions dead; refusing it is kinder than saving it.
 pub fn conflict(cfg: &VeilConfig, def: &SettingDef, value: &EditValue) -> Option<String> {
-    let EditValue::Str(v) = value else { return None };
+    let EditValue::Str(v) = value else {
+        return None;
+    };
     if v.is_empty() {
         return None;
     }
@@ -257,7 +312,11 @@ pub fn conflict(cfg: &VeilConfig, def: &SettingDef, value: &EditValue) -> Option
             let key = v.chars().next()?;
             let field = def.path.strip_prefix("keybinds.")?;
             let (_, mine) = KEYBIND_FIELDS.iter().find(|(f, _)| *f == field)?;
-            let (_, other) = cfg.keybinds.binds.iter().find(|(c, a)| *c == key && a != mine)?;
+            let (_, other) = cfg
+                .keybinds
+                .binds
+                .iter()
+                .find(|(c, a)| *c == key && a != mine)?;
             Some(format!(
                 "{}+{key} is already bound to {}. Unbind or change that first",
                 cfg.keybinds.mod_key.label(),
@@ -265,11 +324,22 @@ pub fn conflict(cfg: &VeilConfig, def: &SettingDef, value: &EditValue) -> Option
             ))
         }
         Kind::Chord => {
-            let kind = ScreenshotKind::parse(def.path.strip_prefix("screenshot.")?.strip_suffix(".keys")?)?;
+            let kind = ScreenshotKind::parse(
+                def.path
+                    .strip_prefix("screenshot.")?
+                    .strip_suffix(".keys")?,
+            )?;
             let chord = Chord::parse(v).ok()?;
             let mine = ChordAction::Screenshot(kind);
-            let (_, ChordAction::Screenshot(other)) = cfg.keybinds.chords.iter().find(|(c, a)| *c == chord && *a != mine)?;
-            Some(format!("{chord} already takes the {} screenshot", other.as_str()))
+            let (_, ChordAction::Screenshot(other)) = cfg
+                .keybinds
+                .chords
+                .iter()
+                .find(|(c, a)| *c == chord && *a != mine)?;
+            Some(format!(
+                "{chord} already takes the {} screenshot",
+                other.as_str()
+            ))
         }
         _ => None,
     }
@@ -286,24 +356,38 @@ pub struct Launcher {
 
 /// The configured launchers in the order they are saved and shown.
 pub fn launchers(cfg: &VeilConfig) -> Vec<Launcher> {
-    let Some(EditValue::List(items)) = veil_config::schema::current(cfg, "keybinds.apps") else { return Vec::new() };
+    let Some(EditValue::List(items)) = veil_config::schema::current(cfg, "keybinds.apps") else {
+        return Vec::new();
+    };
     items
         .iter()
         .filter_map(|i| veil_config::schema::split_launcher(i))
-        .map(|(k, c)| Launcher { key: k.to_string(), command: c.to_string() })
+        .map(|(k, c)| Launcher {
+            key: k.to_string(),
+            command: c.to_string(),
+        })
         .collect()
 }
 
 /// `Super+T` style label for a launcher key.
 pub fn key_label(cfg: &VeilConfig, key: &str) -> String {
-    let shown = if key.eq_ignore_ascii_case("enter") { "Enter".to_string() } else { key.to_string() };
+    let shown = if key.eq_ignore_ascii_case("enter") {
+        "Enter".to_string()
+    } else {
+        key.to_string()
+    };
     format!("{}+{shown}", cfg.keybinds.mod_key.label())
 }
 
 /// What `key` would collide with: another launcher (other than `at`, the one
 /// being edited) or one of the built-in actions. Without this, the later
 /// bind would silently take the key from the earlier.
-pub fn launcher_clash(cfg: &VeilConfig, entries: &[Launcher], at: Option<usize>, key: &str) -> Option<String> {
+pub fn launcher_clash(
+    cfg: &VeilConfig,
+    entries: &[Launcher],
+    at: Option<usize>,
+    key: &str,
+) -> Option<String> {
     let ch = veil_config::schema::launcher_char(key)?;
     let label = key_label(cfg, key);
     if let Some(other) = entries
@@ -314,20 +398,34 @@ pub fn launcher_clash(cfg: &VeilConfig, entries: &[Launcher], at: Option<usize>,
     {
         return Some(format!("{label} already launches {}", other.command));
     }
-    let (_, action) = cfg.keybinds.binds.iter().find(|(c, a)| *c == ch && !matches!(a, Action::Launch(_)))?;
-    Some(format!("{label} is already bound to {}. Unbind or change that first", action.label()))
+    let (_, action) = cfg
+        .keybinds
+        .binds
+        .iter()
+        .find(|(c, a)| *c == ch && !matches!(a, Action::Launch(_)))?;
+    Some(format!(
+        "{label} is already bound to {}. Unbind or change that first",
+        action.label()
+    ))
 }
 
 /// The `config.set` arguments that save the whole launcher list.
 pub fn launchers_request(entries: &[Launcher]) -> Value {
-    let items: Vec<String> = entries.iter().map(|l| format!("{} {}", l.key, l.command)).collect();
+    let items: Vec<String> = entries
+        .iter()
+        .map(|l| format!("{} {}", l.key, l.command))
+        .collect();
     json!({ "set": { "keybinds.apps": items } })
 }
 
 // ── Bar layout ─────────────────────────────────────────────────────────────
 
 /// The bar's sections in drawing order: a heading and the config path of each.
-pub const SECTIONS: [(&str, &str); 3] = [("Left", "bar.left"), ("Center", "bar.center"), ("Right", "bar.right")];
+pub const SECTIONS: [(&str, &str); 3] = [
+    ("Left", "bar.left"),
+    ("Center", "bar.center"),
+    ("Right", "bar.right"),
+];
 
 /// The widget names in section `i` (0 left, 1 center, 2 right), as the file holds them.
 pub fn section(cfg: &VeilConfig, i: usize) -> &[String] {
@@ -356,13 +454,16 @@ pub fn describe(cfg: &VeilConfig, name: &str) -> String {
 /// Why the bar would leave `name` out, when it would.
 pub fn problem(cfg: &VeilConfig, name: &str) -> Option<String> {
     match name {
-        "weather" if cfg.bar.weather.is_none() => {
-            Some("Weather shows nothing until it has a location: set Weather lat and lon on the Bar tab".into())
-        }
+        "weather" if cfg.bar.weather.is_none() => Some(
+            "Weather shows nothing until it has a location: set Weather lat and lon on the Bar tab"
+                .into(),
+        ),
         n if BAR_WIDGETS.iter().any(|(b, _)| *b == n) => None,
         n => match n.strip_prefix("custom:") {
             Some(c) if cfg.bar.custom.iter().any(|w| w.name == c) => None,
-            Some(c) => Some(format!("There is no bar.widgets.custom.{c} entry, so the bar skips it")),
+            Some(c) => Some(format!(
+                "There is no bar.widgets.custom.{c} entry, so the bar skips it"
+            )),
             None => Some(format!("`{n}` is not a widget, so the bar skips it")),
         },
     }
@@ -384,7 +485,10 @@ pub fn addable(cfg: &VeilConfig) -> Vec<Addable> {
         .map(|(n, _)| (*n).to_string())
         .chain(cfg.bar.custom.iter().map(|w| format!("custom:{}", w.name)))
         .filter(|n| !placed(n))
-        .map(|name| Addable { about: describe(cfg, &name), name })
+        .map(|name| Addable {
+            about: describe(cfg, &name),
+            name,
+        })
         .collect()
 }
 
@@ -402,20 +506,31 @@ pub fn shifted(list: &[String], i: usize, dir: i32) -> Option<(Vec<String>, usiz
 
 /// `list` without item `i`.
 pub fn without(list: &[String], i: usize) -> Option<Vec<String>> {
-    (i < list.len()).then(|| list.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, s)| s.clone()).collect())
+    (i < list.len()).then(|| {
+        list.iter()
+            .enumerate()
+            .filter(|(k, _)| *k != i)
+            .map(|(_, s)| s.clone())
+            .collect()
+    })
 }
 
 /// `list` with `name` on the end.
 pub fn appended(list: &[String], name: &str) -> Vec<String> {
-    list.iter().cloned().chain(std::iter::once(name.to_string())).collect()
+    list.iter()
+        .cloned()
+        .chain(std::iter::once(name.to_string()))
+        .collect()
 }
 
 /// The `config.set` arguments that write whole sections: `(section index,
 /// widget names)` pairs, saved together so a move between sections is one
 /// write, never a window where the widget is in both or neither.
 pub fn layout_request(changes: &[(usize, Vec<String>)]) -> Value {
-    let set: serde_json::Map<String, Value> =
-        changes.iter().map(|(i, list)| (SECTIONS[*i].1.to_string(), json!(list))).collect();
+    let set: serde_json::Map<String, Value> = changes
+        .iter()
+        .map(|(i, list)| (SECTIONS[*i].1.to_string(), json!(list)))
+        .collect();
     json!({ "set": set })
 }
 
@@ -436,9 +551,16 @@ mod tests {
         assert!(last_two.contains(&"WiFi"));
         assert!(last_two.contains(&"Audio"));
         // Config tabs come first.
-        let config_names: Vec<_> = t.iter().filter(|t| matches!(t.kind, TabKind::Config(_))).map(|t| t.name).collect();
+        let config_names: Vec<_> = t
+            .iter()
+            .filter(|t| matches!(t.kind, TabKind::Config(_)))
+            .map(|t| t.name)
+            .collect();
         assert_eq!(config_names, CONFIG_TAB_ORDER);
-        let all: Vec<_> = t.iter().flat_map(|t| t.defs().iter().map(|d| d.path)).collect();
+        let all: Vec<_> = t
+            .iter()
+            .flat_map(|t| t.defs().iter().map(|d| d.path))
+            .collect();
         assert!(all.iter().all(|p| !p.contains('*')), "no per-name tables");
         assert!(!all.contains(&"wallpaper.path"));
         assert!(all.contains(&"wallpaper.paths") && all.contains(&"keyboard.layout"));
@@ -446,7 +568,12 @@ mod tests {
         let eligible = SETTINGS
             .iter()
             // The launchers and bar sections have tabs of their own, not rows.
-            .filter(|d| !d.path.contains('*') && d.path != "wallpaper.path" && d.tab != "App launchers" && d.tab != "Bar layout")
+            .filter(|d| {
+                !d.path.contains('*')
+                    && d.path != "wallpaper.path"
+                    && d.tab != "App launchers"
+                    && d.tab != "Bar layout"
+            })
             .count();
         assert_eq!(all.len(), eligible);
     }
@@ -475,12 +602,25 @@ mod tests {
 
     #[test]
     fn stepping_flips_cycles_and_nudges_within_limits() {
-        assert_eq!(step(def("bar.enabled"), &EditValue::Bool(true), 1), Some(EditValue::Bool(false)));
+        assert_eq!(
+            step(def("bar.enabled"), &EditValue::Bool(true), 1),
+            Some(EditValue::Bool(false))
+        );
 
         let theme = def("theme");
-        assert_eq!(step(theme, &EditValue::Str("default".into()), 1), Some(EditValue::Str("nord".into())));
-        assert_eq!(step(theme, &EditValue::Str("default".into()), -1), Some(EditValue::Str("wallpaper".into())), "wraps");
-        assert_eq!(step(theme, &EditValue::Str("wallpaper".into()), 1), Some(EditValue::Str("default".into())));
+        assert_eq!(
+            step(theme, &EditValue::Str("default".into()), 1),
+            Some(EditValue::Str("nord".into()))
+        );
+        assert_eq!(
+            step(theme, &EditValue::Str("default".into()), -1),
+            Some(EditValue::Str("wallpaper".into())),
+            "wraps"
+        );
+        assert_eq!(
+            step(theme, &EditValue::Str("wallpaper".into()), 1),
+            Some(EditValue::Str("default".into()))
+        );
 
         let h = def("bar.height"); // 24..=64: step 1
         assert_eq!(step(h, &EditValue::Int(40), 1), Some(EditValue::Int(41)));
@@ -494,13 +634,27 @@ mod tests {
         assert_eq!(step(big, &EditValue::Int(0), -1), None);
 
         let size = def("font.size"); // 8..=48: step 0.5
-        assert_eq!(step(size, &EditValue::Float(14.0), 1), Some(EditValue::Float(14.5)));
+        assert_eq!(
+            step(size, &EditValue::Float(14.0), 1),
+            Some(EditValue::Float(14.5))
+        );
         assert_eq!(step(size, &EditValue::Float(8.0), -1), None);
         let lat = def("bar.widgets.weather.lat"); // -90..=90: range 180, step 1
-        assert_eq!(step(lat, &EditValue::Float(52.5), 1), Some(EditValue::Float(53.5)));
-        assert_eq!(step(lat, &EditValue::Float(52.3), 1), Some(EditValue::Float(53.3)), "typed values keep their decimals");
+        assert_eq!(
+            step(lat, &EditValue::Float(52.5), 1),
+            Some(EditValue::Float(53.5))
+        );
+        assert_eq!(
+            step(lat, &EditValue::Float(52.3), 1),
+            Some(EditValue::Float(53.3)),
+            "typed values keep their decimals"
+        );
 
-        assert_eq!(step(def("keyboard.layout"), &EditValue::Str("us".into()), 1), None, "text is edited, not stepped");
+        assert_eq!(
+            step(def("keyboard.layout"), &EditValue::Str("us".into()), 1),
+            None,
+            "text is edited, not stepped"
+        );
         assert_eq!(step(h, &EditValue::Int(40), 0), None);
     }
 
@@ -519,19 +673,40 @@ mod tests {
         assert_eq!(parse_input(def("fps"), " 90 "), Ok(EditValue::Int(90)));
         assert!(parse_input(def("fps"), "ninety").is_err());
         assert!(parse_input(def("fps"), "9.5").is_err());
-        assert_eq!(parse_input(def("font.size"), "13.5"), Ok(EditValue::Float(13.5)));
+        assert_eq!(
+            parse_input(def("font.size"), "13.5"),
+            Ok(EditValue::Float(13.5))
+        );
         assert!(parse_input(def("font.size"), "nan").is_err());
-        assert_eq!(parse_input(def("bar.left"), "launcher, ,clock,"), Ok(EditValue::List(vec!["launcher".into(), "clock".into()])));
-        assert_eq!(parse_input(def("bar.left"), ""), Ok(EditValue::List(vec![])));
-        assert_eq!(parse_input(def("keyboard.layout"), "us,de"), Ok(EditValue::Str("us,de".into())));
-        assert_eq!(parse_input(def("bar.enabled"), "Off"), Ok(EditValue::Bool(false)));
+        assert_eq!(
+            parse_input(def("bar.left"), "launcher, ,clock,"),
+            Ok(EditValue::List(vec!["launcher".into(), "clock".into()]))
+        );
+        assert_eq!(
+            parse_input(def("bar.left"), ""),
+            Ok(EditValue::List(vec![]))
+        );
+        assert_eq!(
+            parse_input(def("keyboard.layout"), "us,de"),
+            Ok(EditValue::Str("us,de".into()))
+        );
+        assert_eq!(
+            parse_input(def("bar.enabled"), "Off"),
+            Ok(EditValue::Bool(false))
+        );
         assert!(parse_input(def("bar.enabled"), "maybe").is_err());
     }
 
     #[test]
     fn save_requests_are_literal_set_and_unset_calls() {
-        assert_eq!(request("fps", Some(&EditValue::Int(90))), json!({ "set": { "fps": 90 } }));
-        assert_eq!(request("font.size", Some(&EditValue::Float(14.0))), json!({ "set": { "font.size": 14.0 } }));
+        assert_eq!(
+            request("fps", Some(&EditValue::Int(90))),
+            json!({ "set": { "fps": 90 } })
+        );
+        assert_eq!(
+            request("font.size", Some(&EditValue::Float(14.0))),
+            json!({ "set": { "font.size": 14.0 } })
+        );
         assert_eq!(request("fps", None), json!({ "unset": ["fps"] }));
         assert_eq!(
             request("bar.left", Some(&EditValue::List(vec!["a".into()]))),
@@ -546,7 +721,10 @@ mod tests {
             request("wallpaper.paths", Some(&v)),
             json!({ "set": { "wallpaper.paths": ["/a.png"] }, "unset": ["wallpaper.path"] })
         );
-        assert_eq!(request("wallpaper.paths", None), json!({ "unset": ["wallpaper.paths", "wallpaper.path"] }));
+        assert_eq!(
+            request("wallpaper.paths", None),
+            json!({ "unset": ["wallpaper.paths", "wallpaper.path"] })
+        );
     }
 
     #[test]
@@ -566,9 +744,19 @@ mod tests {
                 Kind::Chord => EditValue::Str("Ctrl+Print".into()),
                 Kind::Apps => EditValue::List(vec!["t foot".into()]),
             };
-            assert!(d.check(&sample).is_ok(), "{}: {:?}", d.path, d.check(&sample));
+            assert!(
+                d.check(&sample).is_ok(),
+                "{}: {:?}",
+                d.path,
+                d.check(&sample)
+            );
             let args = request(d.path, Some(&sample));
-            assert!(args["set"][d.path].is_boolean() || args["set"][d.path].is_number() || args["set"][d.path].is_string() || args["set"][d.path].is_array());
+            assert!(
+                args["set"][d.path].is_boolean()
+                    || args["set"][d.path].is_number()
+                    || args["set"][d.path].is_string()
+                    || args["set"][d.path].is_array()
+            );
         }
     }
 
@@ -577,7 +765,10 @@ mod tests {
     }
 
     fn l(key: &str, command: &str) -> Launcher {
-        Launcher { key: key.into(), command: command.into() }
+        Launcher {
+            key: key.into(),
+            command: command.into(),
+        }
     }
 
     #[test]
@@ -586,13 +777,19 @@ mod tests {
         let at = t.iter().position(|t| t.name == "Keybinds").unwrap();
         assert_eq!(t[at + 1].name, "App launchers");
         assert!(matches!(t[at + 1].kind, TabKind::Apps));
-        assert!(parse_input(def("keybinds.apps"), "t foot").is_err(), "never typed as one line");
+        assert!(
+            parse_input(def("keybinds.apps"), "t foot").is_err(),
+            "never typed as one line"
+        );
     }
 
     #[test]
     fn launchers_come_back_in_file_order_with_enter_spelled_out() {
         let c = cfg("[keybinds]\napps = [[\"enter\", \"kitty\"], [\"b\", \"helium-browser --incognito\"]]\n");
-        assert_eq!(launchers(&c), vec![l("enter", "kitty"), l("b", "helium-browser --incognito")]);
+        assert_eq!(
+            launchers(&c),
+            vec![l("enter", "kitty"), l("b", "helium-browser --incognito")]
+        );
         assert_eq!(launchers(&cfg("")), vec![]);
         assert_eq!(key_label(&c, "enter"), "Super+Enter");
         assert_eq!(key_label(&c, "b"), "Super+b");
@@ -603,18 +800,33 @@ mod tests {
         let c = cfg("[keybinds.apps]\nt = \"foot\"\n");
         let all = launchers(&c);
         assert_eq!(launcher_clash(&c, &all, None, "b"), None);
-        assert!(launcher_clash(&c, &all, None, "T").unwrap().contains("already launches foot"));
-        assert_eq!(launcher_clash(&c, &all, Some(0), "t"), None, "its own key is not a clash");
+        assert!(launcher_clash(&c, &all, None, "T")
+            .unwrap()
+            .contains("already launches foot"));
+        assert_eq!(
+            launcher_clash(&c, &all, Some(0), "t"),
+            None,
+            "its own key is not a clash"
+        );
         let msg = launcher_clash(&c, &all, None, "q").unwrap();
         assert!(msg.contains("Super+q") && msg.contains("close"), "{msg}");
-        assert!(launcher_clash(&c, &all, None, "1").unwrap().contains("workspace 1"));
-        assert_eq!(launcher_clash(&c, &all, None, "no"), None, "a bad key is the schema's to refuse");
+        assert!(launcher_clash(&c, &all, None, "1")
+            .unwrap()
+            .contains("workspace 1"));
+        assert_eq!(
+            launcher_clash(&c, &all, None, "no"),
+            None,
+            "a bad key is the schema's to refuse"
+        );
     }
 
     #[test]
     fn a_launcher_save_sends_the_whole_list_in_order() {
         let args = launchers_request(&[l("t", "foot"), l("enter", "kitty -1")]);
-        assert_eq!(args, json!({ "set": { "keybinds.apps": ["t foot", "enter kitty -1"] } }));
+        assert_eq!(
+            args,
+            json!({ "set": { "keybinds.apps": ["t foot", "enter kitty -1"] } })
+        );
         assert_eq!(veil_config::wire::edits_from_args(&args).unwrap().len(), 1);
     }
 
@@ -624,7 +836,12 @@ mod tests {
         let bar = t.iter().position(|t| t.name == "Bar").unwrap();
         assert_eq!(t[bar + 1].name, "Bar layout");
         assert!(matches!(t[bar + 1].kind, TabKind::BarLayout));
-        assert_eq!(t.iter().filter(|t| matches!(t.kind, TabKind::BarLayout)).count(), 1);
+        assert_eq!(
+            t.iter()
+                .filter(|t| matches!(t.kind, TabKind::BarLayout))
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -636,7 +853,10 @@ mod tests {
         let close = def("keybinds.close");
         assert_eq!(show_for(close, &EditValue::Str(String::new())), "(unbound)");
         assert_eq!(show_for(close, &EditValue::Str("q".into())), "q");
-        assert_eq!(show_for(def("keyboard.layout"), &EditValue::Str(String::new())), "(default)");
+        assert_eq!(
+            show_for(def("keyboard.layout"), &EditValue::Str(String::new())),
+            "(default)"
+        );
     }
 
     #[test]
@@ -644,27 +864,49 @@ mod tests {
         let c = cfg("");
         let x = |s: &str| EditValue::Str(s.into());
         let msg = conflict(&c, def("keybinds.close"), &x("h")).expect("h is focus left");
-        assert!(msg.contains("Super+h") && msg.contains("focus left"), "{msg}");
-        assert!(conflict(&c, def("keybinds.close"), &x("1")).unwrap().contains("workspace 1"));
-        assert_eq!(conflict(&c, def("keybinds.close"), &x("q")), None, "its own key is not a clash");
+        assert!(
+            msg.contains("Super+h") && msg.contains("focus left"),
+            "{msg}"
+        );
+        assert!(conflict(&c, def("keybinds.close"), &x("1"))
+            .unwrap()
+            .contains("workspace 1"));
+        assert_eq!(
+            conflict(&c, def("keybinds.close"), &x("q")),
+            None,
+            "its own key is not a clash"
+        );
         assert_eq!(conflict(&c, def("keybinds.close"), &x("z")), None);
-        assert_eq!(conflict(&c, def("keybinds.close"), &x("")), None, "unbinding never clashes");
-        assert_eq!(conflict(&c, def("bar.enabled"), &EditValue::Bool(true)), None);
+        assert_eq!(
+            conflict(&c, def("keybinds.close"), &x("")),
+            None,
+            "unbinding never clashes"
+        );
+        assert_eq!(
+            conflict(&c, def("bar.enabled"), &EditValue::Bool(true)),
+            None
+        );
         // An app launcher that took a key counts too.
         let apps = cfg("[keybinds.apps]\nt = \"foot\"\n");
-        assert!(conflict(&apps, def("keybinds.close"), &x("t")).unwrap().contains("launch: foot"));
+        assert!(conflict(&apps, def("keybinds.close"), &x("t"))
+            .unwrap()
+            .contains("launch: foot"));
     }
 
     #[test]
     fn a_chord_clash_is_between_screenshot_kinds_only() {
         let c = cfg("[screenshot]\n");
         let x = |s: &str| EditValue::Str(s.into());
-        let msg = conflict(&c, def("screenshot.area.keys"), &x("Print")).expect("Print is the full screenshot");
+        let msg = conflict(&c, def("screenshot.area.keys"), &x("Print"))
+            .expect("Print is the full screenshot");
         assert!(msg.contains("full"), "{msg}");
         assert_eq!(conflict(&c, def("screenshot.full.keys"), &x("Print")), None);
         assert_eq!(conflict(&c, def("screenshot.area.keys"), &x("F11")), None);
         // Without the table nothing is grabbed, so nothing can clash.
-        assert_eq!(conflict(&cfg(""), def("screenshot.area.keys"), &x("Print")), None);
+        assert_eq!(
+            conflict(&cfg(""), def("screenshot.area.keys"), &x("Print")),
+            None
+        );
     }
 
     #[test]
@@ -672,7 +914,9 @@ mod tests {
         let c = cfg("[bar]\nleft = [\"workspaces\"]\ncenter = [\"clock\"]\nright = [\"cpu\"]\n");
         let names: Vec<String> = addable(&c).into_iter().map(|a| a.name).collect();
         assert_eq!(names.len(), BAR_WIDGETS.len() - 3);
-        assert!(!names.iter().any(|n| n == "workspaces" || n == "clock" || n == "cpu"));
+        assert!(!names
+            .iter()
+            .any(|n| n == "workspaces" || n == "clock" || n == "cpu"));
         assert_eq!(names[0], "window_title", "catalogue order");
         assert!(addable(&c).iter().all(|a| !a.about.is_empty()));
     }
@@ -684,8 +928,15 @@ mod tests {
                    [bar.widgets.custom.load]\ncommand = \"cat /proc/loadavg\"\n";
         let c = cfg(src);
         let all = addable(&c);
-        assert_eq!(all.last().map(|a| a.name.as_str()), Some("custom:load"), "defined, not yet placed");
-        assert!(!all.iter().any(|a| a.name == "custom:up"), "already on the bar");
+        assert_eq!(
+            all.last().map(|a| a.name.as_str()),
+            Some("custom:load"),
+            "defined, not yet placed"
+        );
+        assert!(
+            !all.iter().any(|a| a.name == "custom:up"),
+            "already on the bar"
+        );
         assert_eq!(describe(&c, "custom:up"), "Runs `uptime -p` every 30s");
         assert_eq!(problem(&c, "custom:up"), None);
     }
@@ -696,7 +947,9 @@ mod tests {
         assert_eq!(problem(&c, "clock"), None);
         assert!(problem(&c, "weather").unwrap().contains("lat and lon"));
         assert!(problem(&c, "bogus").unwrap().contains("not a widget"));
-        assert!(problem(&c, "custom:nope").unwrap().contains("bar.widgets.custom.nope"));
+        assert!(problem(&c, "custom:nope")
+            .unwrap()
+            .contains("bar.widgets.custom.nope"));
         let located = cfg("[bar.widgets.weather]\nlat = 1.5\nlon = 2.5\n");
         assert_eq!(problem(&located, "weather"), None);
         assert_eq!(describe(&c, "bogus"), "Not a widget Veil knows");
@@ -704,13 +957,26 @@ mod tests {
 
     #[test]
     fn list_edits_stop_at_the_ends_and_never_mutate() {
-        let l: Vec<String> = ["a", "b", "c"].iter().map(std::string::ToString::to_string).collect();
-        assert_eq!(shifted(&l, 1, 1), Some((vec!["a".into(), "c".into(), "b".into()], 2)));
-        assert_eq!(shifted(&l, 1, -1), Some((vec!["b".into(), "a".into(), "c".into()], 0)));
+        let l: Vec<String> = ["a", "b", "c"]
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
+        assert_eq!(
+            shifted(&l, 1, 1),
+            Some((vec!["a".into(), "c".into(), "b".into()], 2))
+        );
+        assert_eq!(
+            shifted(&l, 1, -1),
+            Some((vec!["b".into(), "a".into(), "c".into()], 0))
+        );
         assert_eq!(shifted(&l, 0, -1), None);
         assert_eq!(shifted(&l, 2, 1), None);
         assert_eq!(shifted(&l, 9, 1), None);
-        assert_eq!(shifted(&l, 1, 0), Some((l.clone(), 1)), "no direction is a no-op move");
+        assert_eq!(
+            shifted(&l, 1, 0),
+            Some((l.clone(), 1)),
+            "no direction is a no-op move"
+        );
         assert_eq!(without(&l, 1), Some(vec!["a".into(), "c".into()]));
         assert_eq!(without(&l, 3), None);
         assert_eq!(appended(&l, "d").len(), 4);
@@ -726,6 +992,9 @@ mod tests {
         let args = layout_request(&[(1, vec!["clock".into()])]);
         let edits = veil_config::wire::edits_from_args(&args).expect("the host accepts it");
         assert_eq!(edits.len(), 1);
-        assert!(veil_config::schema::check("bar.center", &EditValue::List(vec!["clock".into()])).is_ok());
+        assert!(
+            veil_config::schema::check("bar.center", &EditValue::List(vec!["clock".into()]))
+                .is_ok()
+        );
     }
 }

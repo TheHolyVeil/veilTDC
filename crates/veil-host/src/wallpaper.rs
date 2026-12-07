@@ -290,7 +290,10 @@ mod tests {
         for fit in [WallpaperFit::Fill, WallpaperFit::Fit, WallpaperFit::Stretch] {
             let out = scale(&src, (16, 9), fit, [1, 2, 3, 255]);
             assert_eq!(out.len(), 16 * 9 * 4, "{fit:?}");
-            assert!(out.as_chunks::<4>().0.iter().all(|p| p[3] == 255), "{fit:?}");
+            assert!(
+                out.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+                "{fit:?}"
+            );
         }
     }
 

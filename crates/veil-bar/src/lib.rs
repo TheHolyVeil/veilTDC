@@ -39,7 +39,11 @@ impl Ipc {
     fn send_cmd(&mut self, cmd: &str, args: Value) {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(&ClientMessage::Cmd { id, cmd: cmd.into(), args });
+        self.send(&ClientMessage::Cmd {
+            id,
+            cmd: cmd.into(),
+            args,
+        });
     }
 }
 
@@ -60,7 +64,11 @@ struct App {
 /// Anchor, size and exclusive zone for a bar on the top or bottom edge.
 fn surface_geometry(at_top: bool, height: u32) -> (Anchor, (u32, u32), i32) {
     let edge = if at_top { Anchor::TOP } else { Anchor::BOTTOM };
-    (edge | Anchor::LEFT | Anchor::RIGHT, (0, height), height as i32)
+    (
+        edge | Anchor::LEFT | Anchor::RIGHT,
+        (0, height),
+        height as i32,
+    )
 }
 
 impl App {
@@ -104,11 +112,19 @@ impl App {
                             .map(|arr| {
                                 arr.iter()
                                     .map(|m| {
-                                        let active = m.get("active").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize;
+                                        let active = m
+                                            .get("active")
+                                            .and_then(serde_json::Value::as_u64)
+                                            .unwrap_or(1)
+                                            as usize;
                                         let occupied = m
                                             .get("occupied")
                                             .and_then(|v| v.as_array())
-                                            .map(|a| a.iter().filter_map(|v| v.as_u64().map(|n| n as usize)).collect())
+                                            .map(|a| {
+                                                a.iter()
+                                                    .filter_map(|v| v.as_u64().map(|n| n as usize))
+                                                    .collect()
+                                            })
                                             .unwrap_or_default();
                                         (active, occupied)
                                     })
@@ -118,21 +134,40 @@ impl App {
                         self.bar.on_workspaces(monitors);
                         self.needs_redraw = true;
                     }
-                    "palette" => self.fade = Some((self.shown, tokens_from_json(&data), Instant::now())),
+                    "palette" => {
+                        self.fade = Some((self.shown, tokens_from_json(&data), Instant::now()));
+                    }
                     "focus" => {
-                        let title = data.get("title").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                        let title = data
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string();
                         self.bar.on_focus(title);
                         self.needs_redraw = true;
                     }
                     "volume" => {
-                        let vol = data.get("volume").and_then(serde_json::Value::as_u64).unwrap_or(50).min(100) as u8;
-                        let muted = data.get("muted").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                        let vol = data
+                            .get("volume")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(50)
+                            .min(100) as u8;
+                        let muted = data
+                            .get("muted")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
                         self.bar.on_volume(vol, muted);
                         self.needs_redraw = true;
                     }
                     "notifications" => {
-                        let count = data.get("count").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
-                        let dnd = data.get("dnd").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                        let count = data
+                            .get("count")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0) as u32;
+                        let dnd = data
+                            .get("dnd")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
                         self.bar.on_notifications(count, dnd);
                         self.needs_redraw = true;
                     }
@@ -140,7 +175,9 @@ impl App {
                     _ => {}
                 }
             }
-            ServerMessage::Hello { palette, config, .. } => {
+            ServerMessage::Hello {
+                palette, config, ..
+            } => {
                 // First palette: no fade, there is nothing to fade from.
                 if palette.is_object() {
                     self.shown = tokens_from_json(&palette);
@@ -150,8 +187,13 @@ impl App {
                 }
                 self.apply_config(&config);
             }
-            ServerMessage::Reply { ok: false, error, .. } => {
-                tracing::info!("bar: compositor refused a command: {}", error.unwrap_or_default());
+            ServerMessage::Reply {
+                ok: false, error, ..
+            } => {
+                tracing::info!(
+                    "bar: compositor refused a command: {}",
+                    error.unwrap_or_default()
+                );
             }
             _ => {}
         }
@@ -191,7 +233,9 @@ impl App {
         let mut actions = Vec::new();
         while let Ok(ev) = self.client.input_rx.try_recv() {
             match ev {
-                UiInputEvent::Press { x, output, .. } => actions.extend(self.bar.on_press(&output, x as f32)),
+                UiInputEvent::Press { x, output, .. } => {
+                    actions.extend(self.bar.on_press(&output, x as f32));
+                }
                 UiInputEvent::Scroll { x, dy, output, .. } => {
                     actions.extend(self.bar.on_scroll(&output, x as f32, dy as f32));
                 }
@@ -208,7 +252,13 @@ impl App {
     fn run_action(&mut self, action: Action) {
         match action {
             Action::Exec(cmd) => spawn_detached(&cmd),
-            Action::Ipc { cmd, args } => if let Some(ipc) = &mut self.ipc { ipc.send_cmd(&cmd, args) } else { tracing::warn!("bar: no compositor connection for '{cmd}'") },
+            Action::Ipc { cmd, args } => {
+                if let Some(ipc) = &mut self.ipc {
+                    ipc.send_cmd(&cmd, args);
+                } else {
+                    tracing::warn!("bar: no compositor connection for '{cmd}'");
+                }
+            }
         }
         self.needs_redraw = true;
     }
@@ -256,22 +306,40 @@ fn spawn_detached(cmd: &str) {
 /// reply so the first surface already has the right height, edge and font.
 /// Everything that arrives before the hello is handed back in order.
 fn connect_ipc() -> (Option<Ipc>, Vec<ServerMessage>) {
-    let socket_path = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), std::path::PathBuf::from);
+    let socket_path = std::env::var("VEIL_IPC_SOCKET")
+        .map_or_else(|_| veil_ipc::socket_path(), std::path::PathBuf::from);
     let stream = match UnixStream::connect(&socket_path) {
         Ok(s) => s,
         Err(e) => {
-            tracing::warn!("Could not connect to Veil IPC socket at {}: {e}", socket_path.display());
+            tracing::warn!(
+                "Could not connect to Veil IPC socket at {}: {e}",
+                socket_path.display()
+            );
             return (None, Vec::new());
         }
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
-    let mut ipc = Ipc { stream, frames: FrameBuffer::new(), next_id: 0 };
-    ipc.send(&ClientMessage::Hello { version: veil_ipc::PROTOCOL_VERSION, name: "bar".into() });
+    let mut ipc = Ipc {
+        stream,
+        frames: FrameBuffer::new(),
+        next_id: 0,
+    };
+    ipc.send(&ClientMessage::Hello {
+        version: veil_ipc::PROTOCOL_VERSION,
+        name: "bar".into(),
+    });
     ipc.send(&ClientMessage::Subscribe {
-        topics: ["workspaces", "focus", "volume", "notifications", "palette", "config"]
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect(),
+        topics: [
+            "workspaces",
+            "focus",
+            "volume",
+            "notifications",
+            "palette",
+            "config",
+        ]
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect(),
     });
 
     let mut early = Vec::new();
@@ -283,7 +351,11 @@ fn connect_ipc() -> (Option<Ipc>, Vec<ServerMessage>) {
             Ok(n) => {
                 let _ = ipc.frames.push(&buf[..n]);
             }
-            Err(ref e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(ref e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
             Err(_) => break,
         }
         while let Ok(Some(msg)) = ipc.frames.next_frame::<ServerMessage>() {
@@ -321,7 +393,10 @@ pub fn run_bar() -> Result<(), String> {
     let mut shown = veil_palette::Tokens::default();
     let mut config = Value::Null;
     for msg in &early {
-        if let ServerMessage::Hello { palette, config: c, .. } = msg {
+        if let ServerMessage::Hello {
+            palette, config: c, ..
+        } = msg
+        {
             if palette.is_object() {
                 shown = tokens_from_json(palette);
             }
@@ -341,14 +416,29 @@ pub fn run_bar() -> Result<(), String> {
     let client = LayerShellClient::new(
         "veil-bar",
         Layer::Top,
-        if geometry.0 { SurfacePosition::Top } else { SurfacePosition::Bottom },
+        if geometry.0 {
+            SurfacePosition::Top
+        } else {
+            SurfacePosition::Bottom
+        },
         geometry.1,
         true,
     )?;
 
-    let mut app = App { bar, client, ipc: ipc.take(), shown, fade: None, needs_redraw: true, geometry };
+    let mut app = App {
+        bar,
+        client,
+        ipc: ipc.take(),
+        shown,
+        fade: None,
+        needs_redraw: true,
+        geometry,
+    };
     // Anything that arrived after the hello but before the surface existed.
-    for msg in early.into_iter().filter(|m| !matches!(m, ServerMessage::Hello { .. })) {
+    for msg in early
+        .into_iter()
+        .filter(|m| !matches!(m, ServerMessage::Hello { .. }))
+    {
         app.handle_message(msg);
     }
 
@@ -356,7 +446,8 @@ pub fn run_bar() -> Result<(), String> {
     let mut last_ping = Instant::now();
 
     // Initial render
-    app.client.present_for_each(|out, w, h| app.bar.render_for(out, w, h));
+    app.client
+        .present_for_each(|out, w, h| app.bar.render_for(out, w, h));
 
     loop {
         // Dispatch Wayland events
@@ -402,7 +493,8 @@ pub fn run_bar() -> Result<(), String> {
             app.needs_redraw = false;
             tracing::debug!("bar: presenting");
             let bar = &mut app.bar;
-            app.client.present_for_each(|out, w, h| bar.render_for(out, w, h));
+            app.client
+                .present_for_each(|out, w, h| bar.render_for(out, w, h));
         }
 
         // Sleep to cap wakeups; ~60 fps while a palette fade is running.

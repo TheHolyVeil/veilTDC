@@ -12,7 +12,8 @@
 use image::{Rgb, RgbImage};
 use std::fmt::Write as _;
 use veil_render::{
-    rgba_to_braille_with, rgba_to_halfblocks, rgba_to_quadrant_with, BrailleCell, Threshold, QUAD_CP,
+    rgba_to_braille_with, rgba_to_halfblocks, rgba_to_quadrant_with, BrailleCell, Threshold,
+    QUAD_CP,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -81,7 +82,11 @@ fn main() {
         Mode::Quadrant => rgba_to_quadrant_with(raw, w, h, cols, rows, thr),
         Mode::Halfblock => rgba_to_halfblocks(raw, w, h, cols, rows)
             .into_iter()
-            .map(|c| BrailleCell { ch: '▀', fg: c.fg, bg: c.bg })
+            .map(|c| BrailleCell {
+                ch: '▀',
+                fg: c.fg,
+                bg: c.bg,
+            })
             .collect(),
     };
 
@@ -121,7 +126,8 @@ fn main() {
                 }
             }
         }
-        im.save(&png).unwrap_or_else(|e| eprintln!("can't write {png}: {e}"));
+        im.save(&png)
+            .unwrap_or_else(|e| eprintln!("can't write {png}: {e}"));
         eprintln!("wrote {png} ({}×{})", im.width(), im.height());
     }
 }

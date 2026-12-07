@@ -234,8 +234,14 @@ mod tests {
     fn roundtrip_ping_pong() {
         let ping = ClientMessage::Ping;
         let pong = ServerMessage::Pong;
-        assert_eq!(decode::<ClientMessage>(&encode(&ping).unwrap()).unwrap(), ping);
-        assert_eq!(decode::<ServerMessage>(&encode(&pong).unwrap()).unwrap(), pong);
+        assert_eq!(
+            decode::<ClientMessage>(&encode(&ping).unwrap()).unwrap(),
+            ping
+        );
+        assert_eq!(
+            decode::<ServerMessage>(&encode(&pong).unwrap()).unwrap(),
+            pong
+        );
     }
 
     #[test]

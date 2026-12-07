@@ -53,7 +53,13 @@ pub fn search(apps: &[App], query: &str, boost: &dyn Fn(&App) -> i32) -> Vec<Hit
     hits.sort_by(|a, b| {
         b.score
             .cmp(&a.score)
-            .then_with(|| apps[a.index].name.chars().count().cmp(&apps[b.index].name.chars().count()))
+            .then_with(|| {
+                apps[a.index]
+                    .name
+                    .chars()
+                    .count()
+                    .cmp(&apps[b.index].name.chars().count())
+            })
             .then_with(|| apps[a.index].name_lc.cmp(&apps[b.index].name_lc))
             .then_with(|| a.index.cmp(&b.index))
     });
@@ -85,7 +91,12 @@ fn token_score(app: &App, t: &str) -> Option<i32> {
         take(PROGRAM_SUBSTRING);
     }
 
-    for tag in app.keywords_lc.iter().map(String::as_str).chain(std::iter::once(app.generic_lc.as_str())) {
+    for tag in app
+        .keywords_lc
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once(app.generic_lc.as_str()))
+    {
         if tag.is_empty() {
             continue;
         }
@@ -180,12 +191,25 @@ mod tests {
             app("Firefox", "firefox-bin-x3"),   // substring
             app("Flat Orange Xylophone", "x4"), // fuzzy f-o-x
         ];
-        assert_eq!(q(&apps, "fox"), ["fox", "Fox Editor", "Red Fox Viewer", "Firefox", "Flat Orange Xylophone"]);
+        assert_eq!(
+            q(&apps, "fox"),
+            [
+                "fox",
+                "Fox Editor",
+                "Red Fox Viewer",
+                "Firefox",
+                "Flat Orange Xylophone"
+            ]
+        );
     }
 
     #[test]
     fn every_token_must_match_and_they_may_hit_different_words() {
-        let apps = [app("Firefox Web Browser", "firefox"), app("Web Inspector", "inspector"), app("Terminal", "foot")];
+        let apps = [
+            app("Firefox Web Browser", "firefox"),
+            app("Web Inspector", "inspector"),
+            app("Terminal", "foot"),
+        ];
         assert_eq!(q(&apps, "web fire"), ["Firefox Web Browser"]);
         assert_eq!(q(&apps, "web"), ["Web Inspector", "Firefox Web Browser"]);
         assert!(q(&apps, "web terminal").is_empty());
@@ -193,12 +217,18 @@ mod tests {
 
     #[test]
     fn what_you_would_type_in_a_shell_finds_the_app() {
-        let apps = [app("Visual Studio Code", "code"), app("Codec Pack", "codecs")];
+        let apps = [
+            app("Visual Studio Code", "code"),
+            app("Codec Pack", "codecs"),
+        ];
         assert_eq!(q(&apps, "code"), ["Codec Pack", "Visual Studio Code"]);
         // exact program beats a name prefix only through the program score, so
         // check the score directly rather than rely on tie-breaks
         let hits = search(&apps, "code", &|_| 0);
-        let vsc = hits.iter().find(|h| apps[h.index].program == "code").unwrap();
+        let vsc = hits
+            .iter()
+            .find(|h| apps[h.index].program == "code")
+            .unwrap();
         assert_eq!(vsc.score, NAME_WORD.max(PROGRAM_EXACT));
     }
 
@@ -244,14 +274,28 @@ mod tests {
 
     #[test]
     fn a_boost_lifts_a_weaker_match_but_not_past_an_exact_one() {
-        let apps = [app("Terminal", "foot"), app("Termite", "termite"), app("Term", "term")];
-        let boosted = search(&apps, "term", &|a| if a.name == "Terminal" { 200 } else { 0 });
+        let apps = [
+            app("Terminal", "foot"),
+            app("Termite", "termite"),
+            app("Term", "term"),
+        ];
+        let boosted = search(&apps, "term", &|a| {
+            if a.name == "Terminal" {
+                200
+            } else {
+                0
+            }
+        });
         assert_eq!(names(&apps, &boosted), ["Term", "Terminal", "Termite"]);
     }
 
     #[test]
     fn ties_prefer_the_shorter_name_then_alphabetical() {
-        let apps = [app("Zed Pro Max", "z1"), app("Zed Pro", "z2"), app("Zed Aaa", "z3")];
+        let apps = [
+            app("Zed Pro Max", "z1"),
+            app("Zed Pro", "z2"),
+            app("Zed Aaa", "z3"),
+        ];
         assert_eq!(q(&apps, "zed"), ["Zed Aaa", "Zed Pro", "Zed Pro Max"]);
     }
 

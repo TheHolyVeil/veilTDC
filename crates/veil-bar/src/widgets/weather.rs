@@ -43,12 +43,20 @@ impl WeatherWidget {
             // Keep showing the last good reading, and try again sooner.
             None => (last_good, RETRY),
         });
-        Self { imperial, poll, seen: Seen::default() }
+        Self {
+            imperial,
+            poll,
+            seen: Seen::default(),
+        }
     }
 }
 
 pub fn request_url(s: &WeatherSettings) -> String {
-    let unit = if s.units == "imperial" { "fahrenheit" } else { "celsius" };
+    let unit = if s.units == "imperial" {
+        "fahrenheit"
+    } else {
+        "celsius"
+    };
     format!(
         "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code&temperature_unit={unit}",
         s.lat, s.lon
@@ -60,7 +68,13 @@ fn fetch(url: &str) -> Option<Reading> {
         .timeout_global(Some(REQUEST_TIMEOUT))
         .build()
         .into();
-    let body = agent.get(url).call().ok()?.body_mut().read_to_string().ok()?;
+    let body = agent
+        .get(url)
+        .call()
+        .ok()?
+        .body_mut()
+        .read_to_string()
+        .ok()?;
     parse_current(&body)
 }
 
@@ -77,13 +91,13 @@ pub fn parse_current(body: &str) -> Option<Reading> {
 /// WMO weather code to a Nerd Font icon.
 pub fn wmo_icon(code: u32) -> &'static str {
     match code {
-        0 => "\u{f0599}",                 // clear sky
-        1..=3 => "\u{f0595}",             // partly cloudy
-        45 | 48 => "\u{f0591}",           // fog
+        0 => "\u{f0599}",                           // clear sky
+        1..=3 => "\u{f0595}",                       // partly cloudy
+        45 | 48 => "\u{f0591}",                     // fog
         51..=57 | 61..=67 | 80..=82 => "\u{f0597}", // drizzle, rain, showers
-        71..=77 | 85 | 86 => "\u{f059b}", // snow
-        95..=99 => "\u{f0593}",           // thunderstorm
-        _ => "\u{f0590}",                 // cloudy / unknown
+        71..=77 | 85 | 86 => "\u{f059b}",           // snow
+        95..=99 => "\u{f0593}",                     // thunderstorm
+        _ => "\u{f0590}",                           // cloudy / unknown
     }
 }
 
@@ -126,7 +140,13 @@ mod tests {
     #[test]
     fn parses_an_open_meteo_reply() {
         let body = r#"{"latitude":48.1,"current":{"time":"2026-10-30T12:00","temperature_2m":12.4,"weather_code":61}}"#;
-        assert_eq!(parse_current(body), Some(Reading { temp: 12.4, code: 61 }));
+        assert_eq!(
+            parse_current(body),
+            Some(Reading {
+                temp: 12.4,
+                code: 61
+            })
+        );
     }
 
     #[test]
@@ -138,11 +158,18 @@ mod tests {
 
     #[test]
     fn url_carries_coordinates_and_units() {
-        let s = WeatherSettings { lat: 48.14, lon: 11.58, units: "imperial".into() };
+        let s = WeatherSettings {
+            lat: 48.14,
+            lon: 11.58,
+            units: "imperial".into(),
+        };
         let u = request_url(&s);
         assert!(u.contains("latitude=48.14") && u.contains("longitude=11.58"));
         assert!(u.ends_with("temperature_unit=fahrenheit"));
-        let metric = WeatherSettings { units: "metric".into(), ..s };
+        let metric = WeatherSettings {
+            units: "metric".into(),
+            ..s
+        };
         assert!(request_url(&metric).ends_with("temperature_unit=celsius"));
     }
 
@@ -152,6 +179,10 @@ mod tests {
         assert_eq!(wmo_icon(63), wmo_icon(81), "rain and showers share an icon");
         assert_eq!(wmo_icon(73), "\u{f059b}");
         assert_eq!(wmo_icon(96), "\u{f0593}");
-        assert_eq!(wmo_icon(1234), "\u{f0590}", "unknown codes fall back to cloudy");
+        assert_eq!(
+            wmo_icon(1234),
+            "\u{f0590}",
+            "unknown codes fall back to cloudy"
+        );
     }
 }

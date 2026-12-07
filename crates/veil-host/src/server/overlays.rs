@@ -1,6 +1,12 @@
 use super::*;
 
-pub(super) fn draw_osd_overlay(osd: &OsdNotification, ts: &mut veil_text::TextSystem, back: &mut [u8], w: u32, h: u32) {
+pub(super) fn draw_osd_overlay(
+    osd: &OsdNotification,
+    ts: &mut veil_text::TextSystem,
+    back: &mut [u8],
+    w: u32,
+    h: u32,
+) {
     use crate::font5x7::fill_rect;
     use veil_text::Role;
 
@@ -23,8 +29,7 @@ pub(super) fn draw_osd_overlay(osd: &OsdNotification, ts: &mut veil_text::TextSy
     let min_text_w = (18.0 * char_w).ceil() as i32;
     let text_w = (widest_line_px(ts, &lines, font_size) as i32).max(min_text_w);
     let box_w = (text_w + pad * 2).max(220) as u32;
-    let box_h =
-        (lines.len() as i32 * line_h + pad * 2 + if has_bar { bar_h } else { 0 }) as u32;
+    let box_h = (lines.len() as i32 * line_h + pad * 2 + if has_bar { bar_h } else { 0 }) as u32;
 
     let x0 = ((w as i32 - box_w as i32) / 2).max(0);
     let y0 = (h as i32 / 12).max(10);
@@ -60,7 +65,17 @@ pub(super) fn draw_osd_overlay(osd: &OsdNotification, ts: &mut veil_text::TextSy
         } else {
             [220, 220, 240, 255]
         };
-        ts.draw_rgba(back, w, h, line, (x0 + pad) as f32, ty as f32, Role::UI, font_size, color);
+        ts.draw_rgba(
+            back,
+            w,
+            h,
+            line,
+            (x0 + pad) as f32,
+            ty as f32,
+            Role::UI,
+            font_size,
+            color,
+        );
     }
 
     if let Some(pct) = osd.progress {
@@ -258,7 +273,17 @@ pub(super) fn draw_help_overlay(
     for (i, line) in lines.iter().enumerate() {
         let ty = y0 + pad + i as i32 * line_h as i32;
         let color = if i == 0 { theme.header } else { theme.text };
-        ts.draw_rgba(back, w, h, line, (x0 + pad) as f32, ty as f32, Role::UI, font_size, color);
+        ts.draw_rgba(
+            back,
+            w,
+            h,
+            line,
+            (x0 + pad) as f32,
+            ty as f32,
+            Role::UI,
+            font_size,
+            color,
+        );
     }
 }
 
@@ -267,7 +292,11 @@ pub(super) fn draw_help_overlay(
 /// which only holds for a monospace font with a whole-pixel advance. At 13px
 /// a 7.8px advance became 7, leaving the box ~10% short, so the title line
 /// hung off the right edge once the UI font became JetBrains Mono.
-pub(super) fn widest_line_px(ts: &mut veil_text::TextSystem, lines: &[String], font_size: f32) -> u32 {
+pub(super) fn widest_line_px(
+    ts: &mut veil_text::TextSystem,
+    lines: &[String],
+    font_size: f32,
+) -> u32 {
     lines
         .iter()
         .map(|l| ts.measure(l, veil_text::Role::UI, font_size).0)
@@ -369,7 +398,17 @@ pub(super) fn draw_launcher_overlay(
         } else {
             theme.text
         };
-        ts.draw_rgba(back, w, h, line, (x0 + pad) as f32, ty as f32, Role::UI, font_size, color);
+        ts.draw_rgba(
+            back,
+            w,
+            h,
+            line,
+            (x0 + pad) as f32,
+            ty as f32,
+            Role::UI,
+            font_size,
+            color,
+        );
     }
 }
 
@@ -431,7 +470,16 @@ pub(super) fn draw_power_menu_overlay(
     for (i, line) in lines.iter().enumerate() {
         let ty = y0 + pad + i as i32 * line_h as i32;
         let color = if i == 0 { theme.header } else { theme.text };
-        ts.draw_rgba(back, w, h, line, (x0 + pad) as f32, ty as f32, Role::UI, font_size, color);
+        ts.draw_rgba(
+            back,
+            w,
+            h,
+            line,
+            (x0 + pad) as f32,
+            ty as f32,
+            Role::UI,
+            font_size,
+            color,
+        );
     }
 }
-

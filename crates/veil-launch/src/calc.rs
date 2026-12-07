@@ -14,10 +14,20 @@ const MAX_DEPTH: usize = 48;
 /// A bare number or constant (`42`, `pi`) is not offered: it is just a query.
 pub fn answer(query: &str) -> Option<String> {
     let q = query.trim();
-    if q.is_empty() || q.len() > MAX_LEN || !q.chars().any(|c| c.is_ascii_digit() || c.is_ascii_alphabetic()) {
+    if q.is_empty()
+        || q.len() > MAX_LEN
+        || !q
+            .chars()
+            .any(|c| c.is_ascii_digit() || c.is_ascii_alphabetic())
+    {
         return None;
     }
-    let mut p = Parser { toks: tokenize(q)?, pos: 0, depth: 0, composite: false };
+    let mut p = Parser {
+        toks: tokenize(q)?,
+        pos: 0,
+        depth: 0,
+        composite: false,
+    };
     let v = p.expr()?;
     if p.pos != p.toks.len() || !p.composite || !v.is_finite() {
         return None;
@@ -31,7 +41,12 @@ pub fn evaluate(expr: &str) -> Option<f64> {
     if e.is_empty() || e.len() > MAX_LEN {
         return None;
     }
-    let mut p = Parser { toks: tokenize(e)?, pos: 0, depth: 0, composite: false };
+    let mut p = Parser {
+        toks: tokenize(e)?,
+        pos: 0,
+        depth: 0,
+        composite: false,
+    };
     let v = p.expr()?;
     (p.pos == p.toks.len() && v.is_finite()).then_some(v)
 }
@@ -98,7 +113,9 @@ fn tokenize(s: &str) -> Option<Vec<Tok>> {
                 while i < c.len() && (c[i].is_ascii_alphanumeric()) {
                     i += 1;
                 }
-                out.push(Tok::Ident(c[start..i].iter().collect::<String>().to_lowercase()));
+                out.push(Tok::Ident(
+                    c[start..i].iter().collect::<String>().to_lowercase(),
+                ));
             }
             'π' => {
                 out.push(Tok::Ident("pi".into()));
@@ -324,7 +341,11 @@ mod tests {
 
     #[test]
     fn malformed_and_impossible_input_gives_no_answer() {
-        for bad in ["", "   ", "2+", "*3", "(2", "2)", "()", "1 2", "foo", "foo(1)", "sqrt", "sqrt()", "sqrt(-1)", "ln(0)", "asin(2)", "2e", "1.2.3", "2 $ 3", "1/0", "5%0", "0/0", "10^1000", "sin(1,2)"] {
+        for bad in [
+            "", "   ", "2+", "*3", "(2", "2)", "()", "1 2", "foo", "foo(1)", "sqrt", "sqrt()",
+            "sqrt(-1)", "ln(0)", "asin(2)", "2e", "1.2.3", "2 $ 3", "1/0", "5%0", "0/0", "10^1000",
+            "sin(1,2)",
+        ] {
             assert_eq!(ev(bad), None, "{bad:?}");
         }
     }

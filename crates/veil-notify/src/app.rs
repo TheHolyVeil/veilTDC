@@ -22,7 +22,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use veil_ipc::notify::{Control, PanelMode};
-use veil_ui::{Anchor, FontConfig, KeyboardInteractivity, Layer, LayerOptions, LayerShellClient, OutputFilter, TextSystem, Theme, UiInputEvent};
+use veil_ui::{
+    Anchor, FontConfig, KeyboardInteractivity, Layer, LayerOptions, LayerShellClient, OutputFilter,
+    TextSystem, Theme, UiInputEvent,
+};
 
 use crate::dbus::{Event, Service, ServiceConfig};
 use crate::engine::{Core, CoreConfig, Effect};
@@ -79,10 +82,14 @@ impl Default for Config {
 
 /// `$XDG_RUNTIME_DIR/veil/notify-history.json`, so it survives a crash and not a logout.
 pub fn default_history_path() -> PathBuf {
-    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") { PathBuf::from(dir).join("veil").join("notify-history.json") } else {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        PathBuf::from(dir).join("veil").join("notify-history.json")
+    } else {
         // SAFETY: geteuid has no preconditions and cannot fail.
         let uid = unsafe { libc::geteuid() };
-        std::env::temp_dir().join(format!("veil-notify-{uid}")).join("notify-history.json")
+        std::env::temp_dir()
+            .join(format!("veil-notify-{uid}"))
+            .join("notify-history.json")
     }
 }
 
@@ -174,7 +181,9 @@ pub struct App {
 }
 
 fn wall_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 impl App {
@@ -190,7 +199,8 @@ impl App {
             waker: Some(waker.clone()),
             ..ServiceConfig::default()
         };
-        let service = Service::spawn(service_cfg, ids.clone()).map_err(|e| format!("D-Bus thread: {e}"))?;
+        let service =
+            Service::spawn(service_cfg, ids.clone()).map_err(|e| format!("D-Bus thread: {e}"))?;
 
         let mut ipc_cfg = IpcConfig::default();
         if let Some(p) = &overrides.ipc_socket {
@@ -201,7 +211,10 @@ impl App {
 
         let engine = Core::new(cfg.engine.clone(), ids, loaded.store, Instant::now());
         let stop = Arc::new(AtomicBool::new(false));
-        let handle = Handle { stop: stop.clone(), waker: waker.clone() };
+        let handle = Handle {
+            stop: stop.clone(),
+            waker: waker.clone(),
+        };
         let app = App {
             cfg,
             overrides,
@@ -242,7 +255,10 @@ impl App {
                 continue;
             }
 
-            let timeout = self.engine.next_wake().map(|t| t.saturating_duration_since(Instant::now()));
+            let timeout = self
+                .engine
+                .next_wake()
+                .map(|t| t.saturating_duration_since(Instant::now()));
             let mut fds = vec![self.waker.fd()];
             fds.extend(self.surfaces.values().map(|s| s.client.wayland_fd()));
             if let Some(p) = &self.panel {
@@ -267,10 +283,15 @@ impl App {
         while let Ok(ev) = self.service.events.try_recv() {
             any = true;
             match ev {
-                Event::Notify { notification, replaced } => self.engine.on_notify(notification, replaced, now),
+                Event::Notify {
+                    notification,
+                    replaced,
+                } => self.engine.on_notify(notification, replaced, now),
                 Event::Close { id } => self.engine.on_close_request(id, now),
                 Event::Name(state) => tracing::info!("notify: bus name {state:?}"),
-                Event::Unavailable(why) => tracing::warn!("notify: no D-Bus, running without notifications: {why}"),
+                Event::Unavailable(why) => {
+                    tracing::warn!("notify: no D-Bus, running without notifications: {why}");
+                }
             }
         }
         while let Ok(ev) = self.ipc.incoming.try_recv() {
@@ -283,7 +304,9 @@ impl App {
                 }
                 Incoming::Palette(p) => self.apply_palette(&p),
                 Incoming::Config(c) => self.apply_config(&c),
-                Incoming::Disconnected => tracing::debug!("notify: compositor IPC dropped, reconnecting"),
+                Incoming::Disconnected => {
+                    tracing::debug!("notify: compositor IPC dropped, reconnecting");
+                }
             }
         }
         any
@@ -291,7 +314,8 @@ impl App {
 
     fn apply_palette(&mut self, palette: &Value) {
         if palette.is_object() {
-            let tokens = veil_palette::Tokens::from_hex_lookup(|k| palette.get(k).and_then(|x| x.as_str()));
+            let tokens =
+                veil_palette::Tokens::from_hex_lookup(|k| palette.get(k).and_then(|x| x.as_str()));
             self.theme = Theme::from_palette(&tokens);
             for s in self.surfaces.values_mut() {
                 s.dirty = true;
@@ -317,7 +341,10 @@ impl App {
             if let Some(v) = n.get("max_visible").and_then(Value::as_u64) {
                 timers.max_visible = (v as usize).clamp(1, 10);
             }
-            let dnd_critical = n.get("dnd_critical").and_then(Value::as_bool).unwrap_or(self.cfg.engine.dnd_critical);
+            let dnd_critical = n
+                .get("dnd_critical")
+                .and_then(Value::as_bool)
+                .unwrap_or(self.cfg.engine.dnd_critical);
             self.cfg.engine.timers = timers;
             self.cfg.engine.dnd_critical = dnd_critical;
             self.engine.set_config(timers, dnd_critical, Instant::now());
@@ -364,7 +391,12 @@ impl App {
 
         let st = &self.cfg.panel;
         // Build an initial layout so we know the height before the first configure.
-        let rows: Vec<_> = self.engine.store().newest_first().map(panel::Row::from_notification).collect();
+        let rows: Vec<_> = self
+            .engine
+            .store()
+            .newest_first()
+            .map(panel::Row::from_notification)
+            .collect();
         let dnd_on = self.engine.store().dnd();
         let initial_layout = panel::layout(&rows, dnd_on, 0, wall_ms(), st, &mut self.text);
 
@@ -388,7 +420,12 @@ impl App {
             exclusive_zone: 0,
             // The panel needs keyboard so the user can scroll and press keys.
             keyboard: KeyboardInteractivity::OnDemand,
-            margin: (self.cfg.stack.margin_top as i32, self.cfg.stack.margin_right as i32, 0, 0),
+            margin: (
+                self.cfg.stack.margin_top as i32,
+                self.cfg.stack.margin_right as i32,
+                0,
+                0,
+            ),
             output: self.cfg.output.clone(),
         };
 
@@ -424,13 +461,22 @@ impl App {
             return;
         }
         let st = &self.cfg.panel;
-        let rows: Vec<_> = self.engine.store().newest_first().map(panel::Row::from_notification).collect();
+        let rows: Vec<_> = self
+            .engine
+            .store()
+            .newest_first()
+            .map(panel::Row::from_notification)
+            .collect();
         let dnd_on = self.engine.store().dnd();
         let new_layout = panel::layout(&rows, dnd_on, p.scroll, wall_ms(), st, &mut self.text);
 
         // If the size changed, tell the compositor; we'll get a new configure.
         if (new_layout.width, new_layout.height) != (p.layout.width, p.layout.height) {
-            p.client.reconfigure(Anchor::TOP | Anchor::RIGHT, (new_layout.width, new_layout.height), 0);
+            p.client.reconfigure(
+                Anchor::TOP | Anchor::RIGHT,
+                (new_layout.width, new_layout.height),
+                0,
+            );
             p.configured = false;
         }
         p.layout = new_layout;
@@ -444,11 +490,21 @@ impl App {
             Some(p) if p.dirty && p.configured => p,
             _ => return,
         };
-        let pm = panel::draw(&p.layout, &self.cfg.panel, &self.theme, &mut self.text, p.hover);
+        let pm = panel::draw(
+            &p.layout,
+            &self.cfg.panel,
+            &self.theme,
+            &mut self.text,
+            p.hover,
+        );
         let bytes = pm.take();
         let (w, h) = (p.layout.width, p.layout.height);
         p.client.present_for_each(|_, sw, sh| {
-            if (sw, sh) == (w, h) { bytes.clone() } else { vec![0u8; (sw * sh * 4) as usize] }
+            if (sw, sh) == (w, h) {
+                bytes.clone()
+            } else {
+                vec![0u8; (sw * sh * 4) as usize]
+            }
         });
         p.dirty = false;
     }
@@ -531,9 +587,21 @@ impl App {
             }
             // Rebuild layout with the new scroll offset.
             let scroll = self.panel.as_ref().unwrap().scroll;
-            let rows: Vec<_> = self.engine.store().newest_first().map(panel::Row::from_notification).collect();
+            let rows: Vec<_> = self
+                .engine
+                .store()
+                .newest_first()
+                .map(panel::Row::from_notification)
+                .collect();
             let dnd_on = self.engine.store().dnd();
-            let new_layout = panel::layout(&rows, dnd_on, scroll, wall_ms(), &self.cfg.panel, &mut self.text);
+            let new_layout = panel::layout(
+                &rows,
+                dnd_on,
+                scroll,
+                wall_ms(),
+                &self.cfg.panel,
+                &mut self.text,
+            );
             self.panel.as_mut().unwrap().layout = new_layout;
         }
 
@@ -543,10 +611,22 @@ impl App {
             match action {
                 PanelAction::Close => {
                     // Tell the engine to close the panel; it emits Effect::Panel(false).
-                    self.engine.on_control(Control { dnd: None, panel: Some(PanelMode::Close) }, now);
+                    self.engine.on_control(
+                        Control {
+                            dnd: None,
+                            panel: Some(PanelMode::Close),
+                        },
+                        now,
+                    );
                 }
                 PanelAction::Dnd => {
-                    self.engine.on_control(Control { dnd: Some(veil_ipc::notify::DndMode::Toggle), panel: None }, now);
+                    self.engine.on_control(
+                        Control {
+                            dnd: Some(veil_ipc::notify::DndMode::Toggle),
+                            panel: None,
+                        },
+                        now,
+                    );
                 }
                 PanelAction::Clear => {
                     self.engine.clear_history(now);
@@ -578,7 +658,10 @@ impl App {
                 _ => toast::layout(n, &self.cfg.toast, &mut self.text),
             })
             .collect();
-        let placement = layout::place(&self.cfg.stack, &layouts.iter().map(|l| l.height).collect::<Vec<_>>());
+        let placement = layout::place(
+            &self.cfg.stack,
+            &layouts.iter().map(|l| l.height).collect::<Vec<_>>(),
+        );
         let right = self.cfg.stack.margin_right as i32;
 
         for (i, n) in want.iter().enumerate() {
@@ -590,12 +673,17 @@ impl App {
             match self.surfaces.get_mut(&n.id) {
                 Some(s) => {
                     if s.note != *n || force {
-                        let size_changed = (s.layout.width, s.layout.height) != (layout.width, layout.height);
+                        let size_changed =
+                            (s.layout.width, s.layout.height) != (layout.width, layout.height);
                         s.note = n.clone();
                         s.layout = layout.clone();
                         s.dirty = true;
                         if size_changed {
-                            s.client.reconfigure(Anchor::TOP | Anchor::RIGHT, (layout.width, layout.height), 0);
+                            s.client.reconfigure(
+                                Anchor::TOP | Anchor::RIGHT,
+                                (layout.width, layout.height),
+                                0,
+                            );
                             s.configured = false;
                         }
                     }
@@ -635,7 +723,16 @@ impl App {
                 self.wayland_retry_at = None;
                 self.surfaces.insert(
                     n.id,
-                    ToastSurface { client, note: n.clone(), layout: layout.clone(), top, configured: false, dirty: true, pointer_inside: false, hover: None },
+                    ToastSurface {
+                        client,
+                        note: n.clone(),
+                        layout: layout.clone(),
+                        top,
+                        configured: false,
+                        dirty: true,
+                        pointer_inside: false,
+                        hover: None,
+                    },
                 );
             }
             Err(e) => self.wayland_failed(&e, now),
@@ -643,16 +740,35 @@ impl App {
     }
 
     fn wayland_failed(&mut self, why: &str, now: Instant) {
-        tracing::warn!("notify: cannot show toasts, no compositor ({why}); retrying in {WAYLAND_RETRY:?}");
+        tracing::warn!(
+            "notify: cannot show toasts, no compositor ({why}); retrying in {WAYLAND_RETRY:?}"
+        );
         self.wayland_retry_at = Some(now + WAYLAND_RETRY);
     }
 
     fn draw_dirty(&mut self) {
-        for s in self.surfaces.values_mut().filter(|s| s.dirty && s.configured) {
-            let pixmap = toast::draw(&s.note, &s.layout, &self.cfg.toast, &self.theme, &mut self.text, s.hover);
+        for s in self
+            .surfaces
+            .values_mut()
+            .filter(|s| s.dirty && s.configured)
+        {
+            let pixmap = toast::draw(
+                &s.note,
+                &s.layout,
+                &self.cfg.toast,
+                &self.theme,
+                &mut self.text,
+                s.hover,
+            );
             let bytes = pixmap.take();
             let (w, h) = (s.layout.width, s.layout.height);
-            s.client.present_for_each(|_, sw, sh| if (sw, sh) == (w, h) { bytes.clone() } else { vec![0; (sw * sh * 4) as usize] });
+            s.client.present_for_each(|_, sw, sh| {
+                if (sw, sh) == (w, h) {
+                    bytes.clone()
+                } else {
+                    vec![0; (sw * sh * 4) as usize]
+                }
+            });
             s.dirty = false;
         }
     }
@@ -691,12 +807,15 @@ impl App {
                             s.dirty = true;
                         }
                     }
-                    UiInputEvent::Press { x, y, .. } => match toast::hit(&s.layout, x as i32, y as i32) {
-                        Some(ToastHit::Close) => actions.push(UiAction::Dismiss(id)),
-                        Some(ToastHit::Button(i)) => actions.push(UiAction::Activate(id, s.layout.buttons[i].key.clone())),
-                        Some(ToastHit::Body) => actions.push(UiAction::Body(id)),
-                        None => {}
-                    },
+                    UiInputEvent::Press { x, y, .. } => {
+                        match toast::hit(&s.layout, x as i32, y as i32) {
+                            Some(ToastHit::Close) => actions.push(UiAction::Dismiss(id)),
+                            Some(ToastHit::Button(i)) => actions
+                                .push(UiAction::Activate(id, s.layout.buttons[i].key.clone())),
+                            Some(ToastHit::Body) => actions.push(UiAction::Body(id)),
+                            None => {}
+                        }
+                    }
                     UiInputEvent::PressRight { .. } => actions.push(UiAction::Dismiss(id)),
                     UiInputEvent::Scroll { .. } => {}
                 }
@@ -730,15 +849,24 @@ pub fn run_notify() -> Result<(), String> {
         .ok()
         .and_then(|f| tracing_subscriber::EnvFilter::try_new(f).ok())
         .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt().with_writer(std::io::stderr).with_env_filter(filter).try_init();
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(filter)
+        .try_init();
     tracing::info!("Starting veil-notify...");
 
     let (app, handle) = App::new(Config::default(), Overrides::default())?;
     SIGNAL_FD.store(handle.waker_fd(), Ordering::Relaxed);
     // SAFETY: `on_signal` only touches atomics and calls write(2); both are async-signal-safe.
     unsafe {
-        libc::signal(libc::SIGTERM, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
-        libc::signal(libc::SIGINT, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+        );
     }
     app.run()
 }
@@ -753,7 +881,10 @@ mod tests {
         let p = default_history_path();
         assert!(p.ends_with("notify-history.json"));
         if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR") {
-            assert_eq!(p, PathBuf::from(rt).join("veil").join("notify-history.json"));
+            assert_eq!(
+                p,
+                PathBuf::from(rt).join("veil").join("notify-history.json")
+            );
         }
     }
 

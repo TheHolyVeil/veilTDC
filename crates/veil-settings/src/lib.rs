@@ -27,7 +27,10 @@ const SAVE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Entry point for `veil shell settings`.
 pub fn run_settings() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).try_init().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .try_init()
+        .ok();
 
     let link = veil_ui::link::connect("settings");
     // One connection serves both saving and the Displays tab's `display.list`.
@@ -39,13 +42,26 @@ pub fn run_settings() -> Result<(), Box<dyn std::error::Error>> {
     });
     let loader: Loader = Box::new(veil_config::load_user_config);
 
-    let mut app = SettingsApp::new(veil_config::load_user_config(), link.tokens, link.font.as_ref(), sender, loader);
+    let mut app = SettingsApp::new(
+        veil_config::load_user_config(),
+        link.tokens,
+        link.font.as_ref(),
+        sender,
+        loader,
+    );
     app.set_display_source(Box::new(move || match session.borrow_mut().as_mut() {
-        Some(s) => s.request("display.list", json!({}), SAVE_TIMEOUT).and_then(|v| v.ok_or_else(|| "the compositor sent no display list".to_string())),
+        Some(s) => s
+            .request("display.list", json!({}), SAVE_TIMEOUT)
+            .and_then(|v| v.ok_or_else(|| "the compositor sent no display list".to_string())),
         None => Err("Displays need a running Veil session".to_string()),
     }));
     app.prewarm();
-    veil_ui::modal::run(Box::new(app), veil_ui::modal::Options { namespace: "veil-settings" })
+    veil_ui::modal::run(
+        Box::new(app),
+        veil_ui::modal::Options {
+            namespace: "veil-settings",
+        },
+    )
 }
 
 /// The compositor's `config.set`, without the compositor: same parser, same
@@ -66,7 +82,11 @@ mod tests {
     #[test]
     fn a_direct_save_rejects_what_the_compositor_would() {
         assert!(save_directly(&json!({})).is_err());
-        assert!(save_directly(&json!({ "set": { "nope": 1 } })).unwrap_err().contains("unknown setting"));
-        assert!(save_directly(&json!({ "set": { "bar.height": 9999 } })).unwrap_err().contains("24 to 64"));
+        assert!(save_directly(&json!({ "set": { "nope": 1 } }))
+            .unwrap_err()
+            .contains("unknown setting"));
+        assert!(save_directly(&json!({ "set": { "bar.height": 9999 } }))
+            .unwrap_err()
+            .contains("24 to 64"));
     }
 }

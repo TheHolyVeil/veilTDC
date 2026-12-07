@@ -33,7 +33,7 @@ mod env_tests {
         assert_eq!(q(&[tc, ("LANG", "C")]), Quality::AsciiLuma);
         assert_eq!(q(&[tc, ("LANG", "en_US.UTF-8")]), Quality::Pixel);
         assert_eq!(q(&[tc]), Quality::Pixel); // unset locale is not evidence
-        // LC_ALL wins over LANG.
+                                              // LC_ALL wins over LANG.
         assert_eq!(
             q(&[tc, ("LC_ALL", "en_US.utf8"), ("LANG", "C")]),
             Quality::Pixel
@@ -132,9 +132,15 @@ mod app_bind_tests {
     #[test]
     fn chord_parse_reads_modifiers_and_one_key() {
         let c = Chord::parse("Alt+Print").unwrap();
-        assert_eq!((c.alt, c.ctrl, c.shift, c.logo, c.key.as_str()), (true, false, false, false, "Print"));
+        assert_eq!(
+            (c.alt, c.ctrl, c.shift, c.logo, c.key.as_str()),
+            (true, false, false, false, "Print")
+        );
         let c = Chord::parse("ctrl + shift + F12").unwrap();
-        assert_eq!((c.alt, c.ctrl, c.shift, c.logo, c.key.as_str()), (false, true, true, false, "F12"));
+        assert_eq!(
+            (c.alt, c.ctrl, c.shift, c.logo, c.key.as_str()),
+            (false, true, true, false, "F12")
+        );
         assert!(Chord::parse("Super+s").unwrap().logo);
         assert_eq!(Chord::parse("Print").unwrap().key, "Print");
     }
@@ -183,7 +189,7 @@ mod app_bind_tests {
         assert!(s.area.save && !s.area.copy);
         assert_eq!(s.window.keys, None);
         assert_eq!(s.full.keys, Some(Chord::parse("Print").unwrap())); // untouched
-        // Unbound kinds grab no key.
+                                                                       // Unbound kinds grab no key.
         assert_eq!(c.keybinds.chords.len(), 2);
     }
 
@@ -191,13 +197,19 @@ mod app_bind_tests {
     fn screenshot_shell_false_grabs_no_keys_and_bad_chord_keeps_default() {
         let c = load_str("ss-off", "screenshot = { shell = false }");
         assert!(c.keybinds.chords.is_empty());
-        let c = load_str("ss-bad", r#"screenshot = { full = { keys = "Alt+Print+C" } }"#);
+        let c = load_str(
+            "ss-bad",
+            r#"screenshot = { full = { keys = "Alt+Print+C" } }"#,
+        );
         assert_eq!(c.screenshot.full.keys, Some(Chord::parse("Print").unwrap()));
     }
 
     #[test]
     fn default_layout_defaults_to_dwindle_and_accepts_scroller() {
-        assert_eq!(load_str("dl-default", "fps = 0").default_layout, DefaultLayout::Dwindle);
+        assert_eq!(
+            load_str("dl-default", "fps = 0").default_layout,
+            DefaultLayout::Dwindle
+        );
         assert_eq!(
             load_str("dl-scroller", r#"default_layout = "scroller""#).default_layout,
             DefaultLayout::Scroller
@@ -281,16 +293,33 @@ mod app_bind_tests {
         );
         let kb = &cfg.keybinds;
         assert_eq!(kb.mod_key, ModKey::Alt, "a bare mod_key still counts");
-        assert_eq!(kb.action_for('x'), Some(Action::Close), "a bare bind the table leaves out stays");
-        assert_eq!(kb.action_for('n'), Some(Action::Swap), "the table wins over a bare duplicate");
+        assert_eq!(
+            kb.action_for('x'),
+            Some(Action::Close),
+            "a bare bind the table leaves out stays"
+        );
+        assert_eq!(
+            kb.action_for('n'),
+            Some(Action::Swap),
+            "the table wins over a bare duplicate"
+        );
         assert_eq!(kb.action_for('z'), None);
-        assert!(lint_config(&test_root("close = \"x\"\n[keybinds]\nswap = \"n\"\n")).is_empty(), "no unknown-key warning");
+        assert!(
+            lint_config(&test_root("close = \"x\"\n[keybinds]\nswap = \"n\"\n")).is_empty(),
+            "no unknown-key warning"
+        );
     }
 
     #[test]
     fn apps_work_as_a_table_under_keybinds_too() {
-        let cfg = load_str("map-table", "[keybinds.apps]\nt = \"foot\"\n\"=\" = \"calc\"\n");
-        assert_eq!(launches(&cfg), vec![('=', "calc".into()), ('t', "foot".into())]);
+        let cfg = load_str(
+            "map-table",
+            "[keybinds.apps]\nt = \"foot\"\n\"=\" = \"calc\"\n",
+        );
+        assert_eq!(
+            launches(&cfg),
+            vec![('=', "calc".into()), ('t', "foot".into())]
+        );
     }
 
     #[test]
@@ -323,7 +352,9 @@ mod font_tests {
 
     #[test]
     fn table_form_reads_every_field() {
-        let f = parse(r#"font = { family = "Inter", mono = "JetBrains Mono", icons = "Symbols Nerd Font", fallback = ["Noto Sans CJK JP", "Noto Color Emoji"], size = 15, weight = "bold" }"#);
+        let f = parse(
+            r#"font = { family = "Inter", mono = "JetBrains Mono", icons = "Symbols Nerd Font", fallback = ["Noto Sans CJK JP", "Noto Color Emoji"], size = 15, weight = "bold" }"#,
+        );
         assert_eq!(f.family.as_deref(), Some("Inter"));
         assert_eq!(f.mono.as_deref(), Some("JetBrains Mono"));
         assert_eq!(f.icons.as_deref(), Some("Symbols Nerd Font"));
@@ -391,7 +422,14 @@ mod bar_tests {
         );
         assert_eq!(b.clock_format, "%H:%M");
         assert_eq!(b.disk_mount, "/home");
-        assert_eq!(b.weather, Some(BarWeather { lat: 48.1, lon: 11.5, units: "imperial".into() }));
+        assert_eq!(
+            b.weather,
+            Some(BarWeather {
+                lat: 48.1,
+                lon: 11.5,
+                units: "imperial".into()
+            })
+        );
         let names: Vec<_> = b.custom.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["alpha", "zeta"], "sorted by name, not file order");
         assert_eq!(b.custom[0].interval, 30);
@@ -400,7 +438,10 @@ mod bar_tests {
 
     #[test]
     fn weather_without_coordinates_is_off() {
-        assert_eq!(parse(r#"bar = { widgets = { weather = { units = "metric" } } }"#).weather, None);
+        assert_eq!(
+            parse(r#"bar = { widgets = { weather = { units = "metric" } } }"#).weather,
+            None
+        );
     }
 
     #[test]
@@ -421,7 +462,11 @@ mod lint_tests {
         let w = lint("[display.\"DP-1\"]\nmode = \"big\"\n");
         assert!(w.iter().any(|m| m.contains("display.DP-1.mode")), "{w:?}");
         let w = lint("[display.\"DP-1\"]\nz = 0\n");
-        assert!(w.iter().any(|m| m.contains("display.DP-1") && m.contains('z')), "{w:?}");
+        assert!(
+            w.iter()
+                .any(|m| m.contains("display.DP-1") && m.contains('z')),
+            "{w:?}"
+        );
     }
 
     fn lint(src: &str) -> Vec<String> {
@@ -432,7 +477,10 @@ mod lint_tests {
     fn a_typo_names_the_key_and_suggests_the_fix() {
         let w = lint(r"bar = { heigth = 40 }");
         assert_eq!(w.len(), 1);
-        assert!(w[0].contains("bar.heigth") && w[0].contains("did you mean `height`"), "{w:?}");
+        assert!(
+            w[0].contains("bar.heigth") && w[0].contains("did you mean `height`"),
+            "{w:?}"
+        );
         let w = lint(r#"thme = "nord""#);
         assert!(w[0].contains("`thme`") && w[0].contains("`theme`"), "{w:?}");
     }
@@ -441,7 +489,10 @@ mod lint_tests {
     fn the_old_bar_apps_list_gets_a_pointer_not_a_guess() {
         let w = lint(r#"bar = { apps = [{ name = "x", exec = "x" }] }"#);
         assert_eq!(w.len(), 1);
-        assert!(w[0].contains("not read") && w[0].contains("`apps`"), "{w:?}");
+        assert!(
+            w[0].contains("not read") && w[0].contains("`apps`"),
+            "{w:?}"
+        );
     }
 
     #[test]
@@ -458,7 +509,10 @@ mod lint_tests {
                cmd = "uptime""#,
         );
         let joined = w.join("\n");
-        assert!(joined.contains("font.famly") && joined.contains("`family`"), "{w:?}");
+        assert!(
+            joined.contains("font.famly") && joined.contains("`family`"),
+            "{w:?}"
+        );
         assert!(joined.contains("bar.widgets.weather.unit"), "{w:?}");
         assert!(joined.contains("bar.widgets.custom.up.cmd"), "{w:?}");
     }
@@ -489,7 +543,10 @@ mod lint_tests {
     #[test]
     fn the_shipped_config_has_no_warnings() {
         // keeps ./config.toml honest as the parser grows
-        assert_eq!(lint(include_str!("../../../config.toml")), Vec::<String>::new());
+        assert_eq!(
+            lint(include_str!("../../../config.toml")),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -519,21 +576,40 @@ mod notify_tests {
 
     #[test]
     fn every_key_is_read() {
-        let n = parse("notify = { shell = false, timeout = 8000, max_visible = 3, dnd_critical = false }");
-        assert_eq!(n, NotifyConfig { shell: false, timeout_ms: 8000, max_visible: 3, dnd_critical: false });
+        let n = parse(
+            "notify = { shell = false, timeout = 8000, max_visible = 3, dnd_critical = false }",
+        );
+        assert_eq!(
+            n,
+            NotifyConfig {
+                shell: false,
+                timeout_ms: 8000,
+                max_visible: 3,
+                dnd_critical: false
+            }
+        );
     }
 
     #[test]
     fn a_partial_table_keeps_the_other_defaults() {
         let n = parse("notify = { timeout = 2000 }");
-        assert_eq!(n, NotifyConfig { timeout_ms: 2000, ..NotifyConfig::default() });
+        assert_eq!(
+            n,
+            NotifyConfig {
+                timeout_ms: 2000,
+                ..NotifyConfig::default()
+            }
+        );
     }
 
     #[test]
     fn timeout_zero_means_never_and_the_rest_is_clamped() {
         assert_eq!(parse("notify = { timeout = 0 }").timeout_ms, 0);
         assert_eq!(parse("notify = { timeout = 10 }").timeout_ms, 500);
-        assert_eq!(parse("notify = { timeout = 99999999 }").timeout_ms, 3_600_000);
+        assert_eq!(
+            parse("notify = { timeout = 99999999 }").timeout_ms,
+            3_600_000
+        );
         assert_eq!(parse("notify = { timeout = 2500.0 }").timeout_ms, 2500);
     }
 
@@ -564,9 +640,15 @@ mod polkit_tests {
         assert!(parse("").shell);
         assert!(parse("polkit = { }").shell);
         assert!(!parse("polkit = { shell = false }").shell);
-        assert!(parse(r#"polkit = { shell = "no" }"#).shell, "a non-bool is ignored");
+        assert!(
+            parse(r#"polkit = { shell = "no" }"#).shell,
+            "a non-bool is ignored"
+        );
         assert!(lint_config(&test_root("polkit = { shell = false }")).is_empty());
-        assert!(!lint_config(&test_root("polkit = { shel = false }")).is_empty(), "a typo is flagged");
+        assert!(
+            !lint_config(&test_root("polkit = { shel = false }")).is_empty(),
+            "a typo is flagged"
+        );
     }
 }
 
@@ -617,7 +699,8 @@ mod blur_tests {
 
     #[test]
     fn namespace_override_beats_the_default() {
-        let c = parse(r#"blur = { namespaces = { "veil-bar" = false, "veil-osd" = true, junk = 3 } }"#);
+        let c =
+            parse(r#"blur = { namespaces = { "veil-bar" = false, "veil-osd" = true, junk = 3 } }"#);
         assert!(!c.layer_allowed("veil-bar"));
         assert!(c.layer_allowed("veil-osd"));
         assert!(c.layer_allowed("veil-notify"));
@@ -646,17 +729,31 @@ mod idle_tests {
 
     #[test]
     fn parses_custom_timeouts_and_lid_actions() {
-        let c = parse(r#"idle = { enabled = false, lock_timeout = 120, dpms_timeout = 240, suspend_timeout = 600, lid_action = "suspend" }"#);
+        let c = parse(
+            r#"idle = { enabled = false, lock_timeout = 120, dpms_timeout = 240, suspend_timeout = 600, lid_action = "suspend" }"#,
+        );
         assert!(!c.enabled);
         assert_eq!(c.lock_timeout, 120);
         assert_eq!(c.dpms_timeout, 240);
         assert_eq!(c.suspend_timeout, 600);
         assert_eq!(c.lid_action, LidAction::Suspend);
 
-        assert_eq!(parse(r#"idle = { lid_action = "nothing" }"#).lid_action, LidAction::Nothing);
-        assert_eq!(parse(r#"idle = { lid_action = "lock" }"#).lid_action, LidAction::Lock);
-        assert_eq!(parse(r#"idle = { lid_action = "lock_suspend" }"#).lid_action, LidAction::LockSuspend);
-        assert_eq!(parse(r#"idle = { lid_action = "lock+suspend" }"#).lid_action, LidAction::LockSuspend);
+        assert_eq!(
+            parse(r#"idle = { lid_action = "nothing" }"#).lid_action,
+            LidAction::Nothing
+        );
+        assert_eq!(
+            parse(r#"idle = { lid_action = "lock" }"#).lid_action,
+            LidAction::Lock
+        );
+        assert_eq!(
+            parse(r#"idle = { lid_action = "lock_suspend" }"#).lid_action,
+            LidAction::LockSuspend
+        );
+        assert_eq!(
+            parse(r#"idle = { lid_action = "lock+suspend" }"#).lid_action,
+            LidAction::LockSuspend
+        );
     }
 }
 
@@ -672,20 +769,47 @@ mod input_tests {
     fn defaults_match_what_the_host_hard_coded_before() {
         let c = cfg("");
         assert_eq!(c.keyboard, KeyboardConfig::default());
-        assert_eq!((c.keyboard.repeat_delay_ms, c.keyboard.repeat_rate), (200, 16));
-        assert!(c.keyboard.layout.is_empty() && c.keyboard.variant.is_empty() && c.keyboard.options.is_empty());
+        assert_eq!(
+            (c.keyboard.repeat_delay_ms, c.keyboard.repeat_rate),
+            (200, 16)
+        );
+        assert!(
+            c.keyboard.layout.is_empty()
+                && c.keyboard.variant.is_empty()
+                && c.keyboard.options.is_empty()
+        );
         assert_eq!(c.touchpad, TouchpadConfig::default());
         assert_eq!(
             c.touchpad,
-            TouchpadConfig { dwt: true, dwt_timeout_ms: 500, natural_scroll: true, tap_to_click: true, pointer_speed: 100 }
+            TouchpadConfig {
+                dwt: true,
+                dwt_timeout_ms: 500,
+                natural_scroll: true,
+                tap_to_click: true,
+                pointer_speed: 100
+            }
         );
     }
 
     #[test]
     fn display_positions_parse_by_connector_name() {
         let c = cfg("[display.\"DP-1\"]\nx = -1920\ny = 120\n[display.\"eDP-1\"]\nx = 0\n");
-        assert_eq!(c.displays["DP-1"], DisplayConfig { x: Some(-1920), y: Some(120), mode: None });
-        assert_eq!(c.displays["eDP-1"], DisplayConfig { x: Some(0), y: None, mode: None });
+        assert_eq!(
+            c.displays["DP-1"],
+            DisplayConfig {
+                x: Some(-1920),
+                y: Some(120),
+                mode: None
+            }
+        );
+        assert_eq!(
+            c.displays["eDP-1"],
+            DisplayConfig {
+                x: Some(0),
+                y: None,
+                mode: None
+            }
+        );
         // Wrong types leave the value unset; no tables means no entries.
         let c = cfg("[display.\"DP-1\"]\nx = \"left\"\ny = 1.5\n");
         assert_eq!(c.displays["DP-1"], DisplayConfig::default());
@@ -695,25 +819,73 @@ mod input_tests {
     #[test]
     fn display_modes_parse_with_or_without_a_refresh_rate() {
         let m = |s: &str| ModeSpec::parse(s);
-        assert_eq!(m("1920x1080"), Some(ModeSpec { width: 1920, height: 1080, hz: None }));
-        assert_eq!(m(" 2560 x 1440 @ 144 "), Some(ModeSpec { width: 2560, height: 1440, hz: Some(144) }));
-        assert_eq!(m("1920X1080@60").map(|s| s.to_string()), Some("1920x1080@60".into()));
-        for bad in ["", "1920", "0x1080", "1920x0", "axb", "1920x1080@", "1920x1080@0", "1920x1080@59.94", "1920x1080@60Hz", "99999x1080"] {
+        assert_eq!(
+            m("1920x1080"),
+            Some(ModeSpec {
+                width: 1920,
+                height: 1080,
+                hz: None
+            })
+        );
+        assert_eq!(
+            m(" 2560 x 1440 @ 144 "),
+            Some(ModeSpec {
+                width: 2560,
+                height: 1440,
+                hz: Some(144)
+            })
+        );
+        assert_eq!(
+            m("1920X1080@60").map(|s| s.to_string()),
+            Some("1920x1080@60".into())
+        );
+        for bad in [
+            "",
+            "1920",
+            "0x1080",
+            "1920x0",
+            "axb",
+            "1920x1080@",
+            "1920x1080@0",
+            "1920x1080@59.94",
+            "1920x1080@60Hz",
+            "99999x1080",
+        ] {
             assert_eq!(m(bad), None, "{bad}");
         }
-        let c = cfg("[display.\"DP-1\"]\nmode = \"2560x1440@144\"\n[display.\"DP-2\"]\nmode = \"nope\"\n");
-        assert_eq!(c.displays["DP-1"].mode, Some(ModeSpec { width: 2560, height: 1440, hz: Some(144) }));
+        let c = cfg(
+            "[display.\"DP-1\"]\nmode = \"2560x1440@144\"\n[display.\"DP-2\"]\nmode = \"nope\"\n",
+        );
+        assert_eq!(
+            c.displays["DP-1"].mode,
+            Some(ModeSpec {
+                width: 2560,
+                height: 1440,
+                hz: Some(144)
+            })
+        );
         assert_eq!(c.displays["DP-2"].mode, None);
     }
 
     #[test]
     fn touchpad_scroll_tap_and_speed_parse_and_clamp() {
-        let c = cfg("[touchpad]\nnatural_scroll = false\ntap_to_click = false\npointer_speed = 150\n");
+        let c =
+            cfg("[touchpad]\nnatural_scroll = false\ntap_to_click = false\npointer_speed = 150\n");
         assert!(!c.touchpad.natural_scroll && !c.touchpad.tap_to_click);
         assert_eq!(c.touchpad.pointer_speed, 150);
         // A typo can neither freeze the pointer nor fling it.
-        assert_eq!(cfg("[touchpad]\npointer_speed = 1\n").touchpad.pointer_speed, 25);
-        assert_eq!(cfg("[touchpad]\npointer_speed = 9999\n").touchpad.pointer_speed, 300);
+        assert_eq!(
+            cfg("[touchpad]\npointer_speed = 1\n")
+                .touchpad
+                .pointer_speed,
+            25
+        );
+        assert_eq!(
+            cfg("[touchpad]\npointer_speed = 9999\n")
+                .touchpad
+                .pointer_speed,
+            300
+        );
         // A wrong type keeps the default.
         let c = cfg("[touchpad]\nnatural_scroll = \"no\"\n");
         assert!(c.touchpad.natural_scroll);
@@ -754,9 +926,22 @@ mod input_tests {
     fn the_new_tables_are_linted() {
         let root = test_root("[keyboard]\nlayuot = \"us\"\n[touchpad]\ndwtt = true\n");
         let warnings = lint_config(&root);
-        assert!(warnings.iter().any(|w| w.contains("keyboard.layuot") && w.contains("layout")), "{warnings:?}");
-        assert!(warnings.iter().any(|w| w.contains("touchpad.dwtt") && w.contains("dwt")), "{warnings:?}");
-        assert!(lint_config(&test_root("[keyboard]\nlayout = \"us\"\n[touchpad]\ndwt = true\n")).is_empty());
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("keyboard.layuot") && w.contains("layout")),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("touchpad.dwtt") && w.contains("dwt")),
+            "{warnings:?}"
+        );
+        assert!(lint_config(&test_root(
+            "[keyboard]\nlayout = \"us\"\n[touchpad]\ndwt = true\n"
+        ))
+        .is_empty());
     }
 
     #[test]
@@ -785,9 +970,16 @@ mod input_tests {
                 "display.name" => DISPLAY_KEYS,
                 // Per-widget and per-namespace tables are checked by their own lint branches.
                 t if t.starts_with("bar.widgets") || t.starts_with("blur.namespaces") => continue,
-                t => panic!("schema path `{}` is under a table the linter does not know: `{t}`", def.path),
+                t => panic!(
+                    "schema path `{}` is under a table the linter does not know: `{t}`",
+                    def.path
+                ),
             };
-            assert!(known.contains(&key), "schema key `{}` would be flagged as unknown by the linter", def.path);
+            assert!(
+                known.contains(&key),
+                "schema key `{}` would be flagged as unknown by the linter",
+                def.path
+            );
         }
     }
 }
@@ -798,8 +990,14 @@ mod windows_tests {
 
     #[test]
     fn windows_float_rules_parse() {
-        let c = parse_config("[windows]\nfloat = [\"mpv\", \"title:Picture\"]\nfloat_defaults = false\n").unwrap();
-        assert_eq!(c.windows.float, vec!["mpv".to_string(), "title:Picture".to_string()]);
+        let c = parse_config(
+            "[windows]\nfloat = [\"mpv\", \"title:Picture\"]\nfloat_defaults = false\n",
+        )
+        .unwrap();
+        assert_eq!(
+            c.windows.float,
+            vec!["mpv".to_string(), "title:Picture".to_string()]
+        );
         assert!(!c.windows.float_defaults);
         let d = parse_config("").unwrap();
         assert!(d.windows.float.is_empty() && d.windows.float_defaults);

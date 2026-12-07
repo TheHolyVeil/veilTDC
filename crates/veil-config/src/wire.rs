@@ -12,9 +12,9 @@
 //! here. This module only turns JSON into typed literals, so nothing a
 //! client sends can be anything but a bool, number, string or list of strings.
 
-use serde_json::Value;
 use crate::schema::EditValue;
 use crate::writer::Edit;
+use serde_json::Value;
 
 /// More than this in one call is a bug in the caller, not a settings change.
 const MAX_EDITS: usize = 64;
@@ -22,7 +22,8 @@ const MAX_EDITS: usize = 64;
 /// Parse the arguments of a `config.set` command. Unsets come first, then
 /// sets, so `{"unset": ["a"], "set": {"a": 1}}` ends with `a = 1`.
 pub fn edits_from_args(args: &Value) -> Result<Vec<Edit>, String> {
-    const USAGE: &str = "config.set needs {\"set\": {\"path\": value, ...}} and/or {\"unset\": [\"path\", ...]}";
+    const USAGE: &str =
+        "config.set needs {\"set\": {\"path\": value, ...}} and/or {\"unset\": [\"path\", ...]}";
 
     let unset: &[Value] = match args.get("unset") {
         None | Some(Value::Null) => &[],
@@ -37,7 +38,9 @@ pub fn edits_from_args(args: &Value) -> Result<Vec<Edit>, String> {
 
     let mut edits = Vec::with_capacity(unset.len() + set.map_or(0, serde_json::Map::len));
     for path in unset {
-        let path = path.as_str().ok_or_else(|| format!("`unset` entries must be strings. {USAGE}"))?;
+        let path = path
+            .as_str()
+            .ok_or_else(|| format!("`unset` entries must be strings. {USAGE}"))?;
         edits.push(Edit::Unset(path.to_string()));
     }
     if let Some(set) = set {
@@ -50,7 +53,9 @@ pub fn edits_from_args(args: &Value) -> Result<Vec<Edit>, String> {
         return Err(USAGE.to_string());
     }
     if edits.len() > MAX_EDITS {
-        return Err(format!("config.set takes at most {MAX_EDITS} changes at once"));
+        return Err(format!(
+            "config.set takes at most {MAX_EDITS} changes at once"
+        ));
     }
     Ok(edits)
 }
@@ -70,7 +75,9 @@ fn to_edit_value(path: &str, value: &Value) -> Result<EditValue, String> {
             .collect::<Option<Vec<_>>>()
             .map(EditValue::List)
             .ok_or_else(|| format!("`{path}`: lists may only hold strings")),
-        Value::Null | Value::Object(_) => Err(format!("`{path}`: expected a bool, number, string or list of strings")),
+        Value::Null | Value::Object(_) => Err(format!(
+            "`{path}`: expected a bool, number, string or list of strings"
+        )),
     }
 }
 
@@ -96,12 +103,17 @@ mod tests {
         assert_eq!(get("font.size"), Some(EditValue::Float(14.5)));
         assert_eq!(get("touchpad.dwt"), Some(EditValue::Bool(false)));
         assert_eq!(get("theme"), Some(EditValue::Str("nord".into())));
-        assert_eq!(get("bar.left"), Some(EditValue::List(vec!["a".into(), "b".into()])));
+        assert_eq!(
+            get("bar.left"),
+            Some(EditValue::List(vec!["a".into(), "b".into()]))
+        );
     }
 
     #[test]
     fn unsets_come_before_sets() {
-        let edits = edits_from_args(&json!({ "set": { "fps": 1 }, "unset": ["bar.height", "theme"] })).unwrap();
+        let edits =
+            edits_from_args(&json!({ "set": { "fps": 1 }, "unset": ["bar.height", "theme"] }))
+                .unwrap();
         assert_eq!(
             edits,
             vec![

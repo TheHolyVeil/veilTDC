@@ -27,8 +27,7 @@ use smithay::reexports::wayland_protocols::ext::idle_notify::v1::server::{
     ext_idle_notifier_v1::{self, ExtIdleNotifierV1},
 };
 use smithay::reexports::wayland_server::{
-    protocol::wl_surface::WlSurface, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch,
-    New,
+    protocol::wl_surface::WlSurface, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New,
 };
 
 use crate::server::{LoopData, State};

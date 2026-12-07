@@ -20,9 +20,9 @@ use std::time::Duration;
 // now reuse-in-place instead (see server.rs), this is a smaller win than it
 // would've been on its own, but still real for anything still churning
 // (wayland-server internals, allocator churn, etc).
-use veil_config::detect_quality;
 use crate::input_backend::{self, InputCtx, InputGeometry};
 use crate::{Host, HostConfig};
+use veil_config::detect_quality;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -30,10 +30,13 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// reboot after a hard lock, taking the crash evidence with it).
 /// `$XDG_STATE_HOME/veil/veil.log`, falling back to `~/.local/state/...`.
 fn log_path() -> std::path::PathBuf {
-    let base = std::env::var("XDG_STATE_HOME").map_or_else(|_| {
+    let base = std::env::var("XDG_STATE_HOME").map_or_else(
+        |_| {
             let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
             std::path::PathBuf::from(home).join(".local/state")
-        }, std::path::PathBuf::from);
+        },
+        std::path::PathBuf::from,
+    );
     base.join("veil").join("veil.log")
 }
 
@@ -327,7 +330,11 @@ pub fn run_cli() -> std::io::Result<()> {
     //    Terminal setup is handled by TerminalOutput when in terminal mode.
     {
         input_backend::set_dwt_config(vcfg.touchpad.dwt, vcfg.touchpad.dwt_timeout_ms);
-        input_backend::set_touchpad_config(vcfg.touchpad.natural_scroll, vcfg.touchpad.tap_to_click, vcfg.touchpad.pointer_speed);
+        input_backend::set_touchpad_config(
+            vcfg.touchpad.natural_scroll,
+            vcfg.touchpad.tap_to_click,
+            vcfg.touchpad.pointer_speed,
+        );
         let backend = input_backend::detect();
         let ctx = InputCtx {
             tx: host.input_sender(),
@@ -497,8 +504,7 @@ pub fn run_cli() -> std::io::Result<()> {
         // nothing to show, so there's nothing useful to do until something
         // external happens.
         let t_wait = std::time::Instant::now();
-        let all_pending =
-            n_monitors > 0 && (0..n_monitors).all(|i| output.monitor_flip_pending(i));
+        let all_pending = n_monitors > 0 && (0..n_monitors).all(|i| output.monitor_flip_pending(i));
         if all_pending {
             // Nothing can be presented until VBLANK retires a flip, so block
             // on the DRM fd itself: wakes the instant the page-flip event
@@ -533,9 +539,7 @@ pub fn run_cli() -> std::io::Result<()> {
         let elapsed = fps_last.elapsed();
         if elapsed.as_secs_f32() >= 1.0 {
             let fps = fps_frame_count as f32 / elapsed.as_secs_f32();
-            eprintln!(
-                "[veil-host] fps: {fps:.0}  compositor: {logged_w}x{logged_h}px"
-            );
+            eprintln!("[veil-host] fps: {fps:.0}  compositor: {logged_w}x{logged_h}px");
             if loop_trace {
                 eprintln!(
                     "[veil-loop] iters={loop_iters} frames={loop_frames} seat={:.1}ms wait={:.1}ms render={:.1}ms (per second)",
@@ -641,22 +645,34 @@ fn publish_layout(
         refresh_per_monitor: (0..n).map(|i| output.refresh_mhz(i)).collect(),
     });
     if !heads.is_empty() {
-        let _ = host.input_sender().send(crate::InputCmd::SetHeads { heads });
+        let _ = host
+            .input_sender()
+            .send(crate::InputCmd::SetHeads { heads });
     }
     (total_w, total_h)
 }
 
 /// Switch every head whose mode differs from `plan`. A failed switch leaves
 /// that head on the mode it had.
-fn apply_mode_plan(output: &mut dyn crate::output::OutputBackend, plan: &crate::output::DisplayPlan) {
+fn apply_mode_plan(
+    output: &mut dyn crate::output::OutputBackend,
+    plan: &crate::output::DisplayPlan,
+) {
     let heads = output.heads();
-    let (changes, warnings) = crate::output::modes::mode_changes(&heads, &plan.displays, &plan.exact_modes);
+    let (changes, warnings) =
+        crate::output::modes::mode_changes(&heads, &plan.displays, &plan.exact_modes);
     for w in warnings {
         eprintln!("[veil-host] {w}");
     }
     for (monitor, mode) in changes {
         let m = &heads[monitor].modes[mode];
-        let what = format!("{} -> {}x{}@{:.2}Hz", heads[monitor].name, m.width, m.height, m.refresh_mhz as f64 / 1000.0);
+        let what = format!(
+            "{} -> {}x{}@{:.2}Hz",
+            heads[monitor].name,
+            m.width,
+            m.height,
+            m.refresh_mhz as f64 / 1000.0
+        );
         match output.set_mode(monitor, mode) {
             Ok(()) => eprintln!("[veil-host] display mode: {what}"),
             Err(e) => eprintln!("[veil-host] display mode {what} failed: {e}"),
@@ -791,11 +807,7 @@ fn cmd_probe() -> std::io::Result<()> {
     println!("fps             : {}", vcfg.fps);
     println!(
         "gpu_render      : {}",
-        if vcfg.gpu_render {
-            "on"
-        } else {
-            "off"
-        }
+        if vcfg.gpu_render { "on" } else { "off" }
     );
     println!("gpu_power       : {}", vcfg.gpu_power.as_str());
     println!("config output   : {:?}", vcfg.output);
@@ -807,8 +819,10 @@ fn cmd_probe() -> std::io::Result<()> {
     println!("config theme    : {}", vcfg.theme_name.label());
     println!(
         "config file     : {}",
-        cfg_path
-            .as_ref().map_or_else(|| "none (using defaults)".into(), |p| p.display().to_string())
+        cfg_path.as_ref().map_or_else(
+            || "none (using defaults)".into(),
+            |p| p.display().to_string()
+        )
     );
     println!("WAYLAND_DISPLAY : {wayland}");
     println!("DISPLAY         : {display}");

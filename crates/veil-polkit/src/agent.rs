@@ -34,7 +34,11 @@ const HELPER_PATHS: &[&str] = &[
 ];
 
 pub fn find_helper() -> Option<PathBuf> {
-    HELPER_PATHS.iter().map(Path::new).find(|p| p.exists()).map(Path::to_path_buf)
+    HELPER_PATHS
+        .iter()
+        .map(Path::new)
+        .find(|p| p.exists())
+        .map(Path::to_path_buf)
 }
 
 /// Can any helper be reached at all (socket or binary)?
@@ -45,7 +49,10 @@ pub fn helper_available() -> bool {
 /// One thing the helper said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HelperEvent {
-    Prompt { prompt: String, echo_on: bool },
+    Prompt {
+        prompt: String,
+        echo_on: bool,
+    },
     Error(String),
     Info(String),
     Success,
@@ -57,7 +64,10 @@ pub enum HelperEvent {
 /// Parse one helper line. `None` for anything that isn't part of the protocol.
 pub fn parse_line(line: &str) -> Option<HelperEvent> {
     let line = line.trim_end_matches(['\r', '\n']);
-    let after = |prefix: &str| line.strip_prefix(prefix).map(|r| r.strip_prefix(' ').unwrap_or(r).to_string());
+    let after = |prefix: &str| {
+        line.strip_prefix(prefix)
+            .map(|r| r.strip_prefix(' ').unwrap_or(r).to_string())
+    };
 
     match line {
         "SUCCESS" => return Some(HelperEvent::Success),
@@ -65,9 +75,15 @@ pub fn parse_line(line: &str) -> Option<HelperEvent> {
         _ => {}
     }
     if let Some(prompt) = after("PAM_PROMPT_ECHO_OFF") {
-        Some(HelperEvent::Prompt { prompt, echo_on: false })
+        Some(HelperEvent::Prompt {
+            prompt,
+            echo_on: false,
+        })
     } else if let Some(prompt) = after("PAM_PROMPT_ECHO_ON") {
-        Some(HelperEvent::Prompt { prompt, echo_on: true })
+        Some(HelperEvent::Prompt {
+            prompt,
+            echo_on: true,
+        })
     } else if let Some(msg) = after("PAM_ERROR_MSG") {
         Some(HelperEvent::Error(msg))
     } else {
@@ -95,17 +111,27 @@ impl HelperSession {
         if Path::new(HELPER_SOCKET).exists() {
             match Self::start_socket(Path::new(HELPER_SOCKET), user, cookie, tx.clone()) {
                 Ok(session) => return Ok((session, rx)),
-                Err(e) => tracing::warn!("helper socket exists but connecting failed ({e}); trying the setuid helper"),
+                Err(e) => tracing::warn!(
+                    "helper socket exists but connecting failed ({e}); trying the setuid helper"
+                ),
             }
         }
 
         let path = find_helper().ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::NotFound, "no polkit-agent-helper-1 (neither the socket nor the binary)")
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "no polkit-agent-helper-1 (neither the socket nor the binary)",
+            )
         })?;
         Self::start_process(&path, user, cookie, tx).map(|s| (s, rx))
     }
 
-    fn start_socket(path: &Path, user: &str, cookie: &str, tx: Sender<HelperEvent>) -> std::io::Result<Self> {
+    fn start_socket(
+        path: &Path,
+        user: &str,
+        cookie: &str,
+        tx: Sender<HelperEvent>,
+    ) -> std::io::Result<Self> {
         let sock = UnixStream::connect(path)?;
         let reader = sock.try_clone()?;
         let mut writer = sock.try_clone()?;
@@ -113,12 +139,20 @@ impl HelperSession {
         writer.write_all(format!("{user}\n{cookie}\n").as_bytes())?;
         writer.flush()?;
 
-        let session = Self { transport: Transport::Socket(sock), writer: Box::new(writer) };
+        let session = Self {
+            transport: Transport::Socket(sock),
+            writer: Box::new(writer),
+        };
         spawn_reader(reader, tx)?; // on error `session` drops and closes the socket
         Ok(session)
     }
 
-    fn start_process(path: &Path, user: &str, cookie: &str, tx: Sender<HelperEvent>) -> std::io::Result<Self> {
+    fn start_process(
+        path: &Path,
+        user: &str,
+        cookie: &str,
+        tx: Sender<HelperEvent>,
+    ) -> std::io::Result<Self> {
         let mut child = Command::new(path)
             .arg(user)
             .stdin(Stdio::piped())
@@ -130,16 +164,25 @@ impl HelperSession {
         let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "helper stdio not captured"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "helper stdio not captured",
+            ));
         };
         // Setuid helper: the cookie is the first line on stdin.
-        if let Err(e) = stdin.write_all(format!("{cookie}\n").as_bytes()).and_then(|()| stdin.flush()) {
+        if let Err(e) = stdin
+            .write_all(format!("{cookie}\n").as_bytes())
+            .and_then(|()| stdin.flush())
+        {
             let _ = child.kill();
             let _ = child.wait();
             return Err(e);
         }
 
-        let session = Self { transport: Transport::Process(child), writer: Box::new(stdin) };
+        let session = Self {
+            transport: Transport::Process(child),
+            writer: Box::new(stdin),
+        };
         spawn_reader(stdout, tx)?;
         Ok(session)
     }
@@ -172,25 +215,34 @@ impl Drop for HelperSession {
 }
 
 /// One thread per session reads the helper's lines into the channel.
-fn spawn_reader<R: Read + Send + 'static>(source: R, tx: Sender<HelperEvent>) -> std::io::Result<()> {
-    std::thread::Builder::new().name("polkit-helper-reader".into()).spawn(move || {
-        let mut reader = BufReader::new(source);
-        let mut line = String::new();
-        loop {
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) | Err(_) => {
-                    let _ = tx.send(HelperEvent::Closed);
-                    return;
-                }
-                Ok(_) => if let Some(ev) = parse_line(&line) {
-                    if tx.send(ev).is_err() {
+fn spawn_reader<R: Read + Send + 'static>(
+    source: R,
+    tx: Sender<HelperEvent>,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("polkit-helper-reader".into())
+        .spawn(move || {
+            let mut reader = BufReader::new(source);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => {
+                        let _ = tx.send(HelperEvent::Closed);
                         return;
                     }
-                } else { tracing::debug!("helper: unrecognised line {:?}", line.trim_end()) },
+                    Ok(_) => {
+                        if let Some(ev) = parse_line(&line) {
+                            if tx.send(ev).is_err() {
+                                return;
+                            }
+                        } else {
+                            tracing::debug!("helper: unrecognised line {:?}", line.trim_end());
+                        }
+                    }
+                }
             }
-        }
-    })?;
+        })?;
     Ok(())
 }
 
@@ -210,14 +262,26 @@ mod tests {
     fn parses_the_helper_protocol() {
         assert_eq!(
             parse_line("PAM_PROMPT_ECHO_OFF Password: \n"),
-            Some(HelperEvent::Prompt { prompt: "Password: ".into(), echo_on: false })
+            Some(HelperEvent::Prompt {
+                prompt: "Password: ".into(),
+                echo_on: false
+            })
         );
         assert_eq!(
             parse_line("PAM_PROMPT_ECHO_ON login:"),
-            Some(HelperEvent::Prompt { prompt: "login:".into(), echo_on: true })
+            Some(HelperEvent::Prompt {
+                prompt: "login:".into(),
+                echo_on: true
+            })
         );
-        assert_eq!(parse_line("PAM_ERROR_MSG nope\r\n"), Some(HelperEvent::Error("nope".into())));
-        assert_eq!(parse_line("PAM_TEXT_INFO hi"), Some(HelperEvent::Info("hi".into())));
+        assert_eq!(
+            parse_line("PAM_ERROR_MSG nope\r\n"),
+            Some(HelperEvent::Error("nope".into()))
+        );
+        assert_eq!(
+            parse_line("PAM_TEXT_INFO hi"),
+            Some(HelperEvent::Info("hi".into()))
+        );
         assert_eq!(parse_line("SUCCESS\n"), Some(HelperEvent::Success));
         assert_eq!(parse_line("FAILURE\n"), Some(HelperEvent::Failure));
         assert_eq!(parse_line("something else"), None);
@@ -228,7 +292,8 @@ mod tests {
     /// SUCCESS.
     #[test]
     fn socket_helper_round_trip() {
-        let path = std::env::temp_dir().join(format!("veil-polkit-test-{}.sock", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("veil-polkit-test-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
 
@@ -240,7 +305,8 @@ mod tests {
             r.read_line(&mut user).unwrap();
             r.read_line(&mut cookie).unwrap();
             assert_eq!((user.as_str(), cookie.as_str()), ("abyss\n", "cookie123\n"));
-            w.write_all(b"PAM_TEXT_INFO hello\nPAM_PROMPT_ECHO_OFF Password: \n").unwrap();
+            w.write_all(b"PAM_TEXT_INFO hello\nPAM_PROMPT_ECHO_OFF Password: \n")
+                .unwrap();
             let mut pass = String::new();
             r.read_line(&mut pass).unwrap();
             assert_eq!(pass, "hunter2\n");
@@ -250,12 +316,20 @@ mod tests {
         let (tx, rx) = unbounded();
         let mut session = HelperSession::start_socket(&path, "abyss", "cookie123", tx).unwrap();
         let t = Duration::from_secs(2);
-        assert_eq!(rx.recv_timeout(t).unwrap(), HelperEvent::Info("hello".into()));
         assert_eq!(
             rx.recv_timeout(t).unwrap(),
-            HelperEvent::Prompt { prompt: "Password: ".into(), echo_on: false }
+            HelperEvent::Info("hello".into())
         );
-        session.respond(&Zeroizing::new("hunter2".to_string())).unwrap();
+        assert_eq!(
+            rx.recv_timeout(t).unwrap(),
+            HelperEvent::Prompt {
+                prompt: "Password: ".into(),
+                echo_on: false
+            }
+        );
+        session
+            .respond(&Zeroizing::new("hunter2".to_string()))
+            .unwrap();
         assert_eq!(rx.recv_timeout(t).unwrap(), HelperEvent::Success);
 
         fake.join().unwrap();

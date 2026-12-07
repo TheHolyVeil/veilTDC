@@ -139,8 +139,16 @@ fn quadrant_glyph(mask: u32) -> char {
     QUAD_CP[(mask & 15) as usize]
 }
 
-const BRAILLE_LAYOUT: SubpixelLayout = SubpixelLayout { sub_w: 2, sub_h: 4, glyph: braille_glyph };
-const QUADRANT_LAYOUT: SubpixelLayout = SubpixelLayout { sub_w: 2, sub_h: 2, glyph: quadrant_glyph };
+const BRAILLE_LAYOUT: SubpixelLayout = SubpixelLayout {
+    sub_w: 2,
+    sub_h: 4,
+    glyph: braille_glyph,
+};
+const QUADRANT_LAYOUT: SubpixelLayout = SubpixelLayout {
+    sub_w: 2,
+    sub_h: 2,
+    glyph: quadrant_glyph,
+};
 
 /// Shared core: split each cell into `sub_w × sub_h` box-averaged sub-pixels,
 /// threshold them per `threshold` (brighter → fg, rest → bg),
@@ -154,7 +162,11 @@ fn rgba_to_subpixel_cells(
     layout: SubpixelLayout,
     threshold: Threshold,
 ) -> Vec<BrailleCell> {
-    let SubpixelLayout { sub_w, sub_h, glyph } = layout;
+    let SubpixelLayout {
+        sub_w,
+        sub_h,
+        glyph,
+    } = layout;
     if cols == 0 || rows == 0 || src_w == 0 || src_h == 0 {
         return Vec::new();
     }
@@ -210,7 +222,11 @@ fn rgba_to_subpixel_cells(
                 (_, 0) => (avg(fg_s, fg_n), avg(fg_s, fg_n)),
                 _ => (avg(fg_s, fg_n), avg(bg_s, bg_n)),
             };
-            cells.push(BrailleCell { ch: glyph(mask), fg, bg });
+            cells.push(BrailleCell {
+                ch: glyph(mask),
+                fg,
+                bg,
+            });
         }
     }
     cells
@@ -219,7 +235,13 @@ fn rgba_to_subpixel_cells(
 /// 2×4 sub-pixels per cell via Unicode braille (U+2800 block).
 /// Kept for the preview example; renders as literal dots in Nerd Fonts, so
 /// not suitable as a shipping tier — see `rgba_to_quadrant`.
-pub fn rgba_to_braille(rgba: &[u8], src_w: u32, src_h: u32, cols: u16, rows: u16) -> Vec<BrailleCell> {
+pub fn rgba_to_braille(
+    rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+    cols: u16,
+    rows: u16,
+) -> Vec<BrailleCell> {
     rgba_to_braille_with(rgba, src_w, src_h, cols, rows, Threshold::Mean)
 }
 
@@ -235,7 +257,13 @@ pub fn rgba_to_braille_with(
 }
 
 /// 2×2 sub-pixels per cell via quadrant blocks (U+2596 range).
-pub fn rgba_to_quadrant(rgba: &[u8], src_w: u32, src_h: u32, cols: u16, rows: u16) -> Vec<BrailleCell> {
+pub fn rgba_to_quadrant(
+    rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+    cols: u16,
+    rows: u16,
+) -> Vec<BrailleCell> {
     rgba_to_quadrant_with(rgba, src_w, src_h, cols, rows, Threshold::Mean)
 }
 
@@ -627,8 +655,14 @@ mod subpixel_tests {
         // luma 0, 0, 100, 200: mean (75) lights two sub-pixels, the mid-range
         // cut (100) lights only the brightest.
         let img = rgba(&[BLACK, BLACK, [100; 3], [200; 3]]);
-        assert_eq!(rgba_to_quadrant_with(&img, 2, 2, 1, 1, Threshold::Mean)[0].ch, '▄');
-        assert_eq!(rgba_to_quadrant_with(&img, 2, 2, 1, 1, Threshold::MidRange)[0].ch, '▗');
+        assert_eq!(
+            rgba_to_quadrant_with(&img, 2, 2, 1, 1, Threshold::Mean)[0].ch,
+            '▄'
+        );
+        assert_eq!(
+            rgba_to_quadrant_with(&img, 2, 2, 1, 1, Threshold::MidRange)[0].ch,
+            '▗'
+        );
         // Below the 60-level contrast bar MidRange falls back to Mean.
         let flat = rgba(&[[100; 3], [100; 3], [110; 3], [120; 3]]);
         assert_eq!(

@@ -35,7 +35,9 @@ pub fn current_user() -> Option<String> {
 /// to `other`, which denies everything: report that instead of a "wrong
 /// password" the user cannot fix by retyping.
 pub fn pam_service() -> Option<&'static str> {
-    SERVICES.into_iter().find(|s| Path::new("/etc/pam.d").join(s).exists())
+    SERVICES
+        .into_iter()
+        .find(|s| Path::new("/etc/pam.d").join(s).exists())
 }
 
 struct Conv {
@@ -67,12 +69,18 @@ impl ConversationHandler for Conv {
 /// call it off the UI thread.
 pub fn authenticate(user: &str, password: Zeroizing<String>) -> Outcome {
     let Some(service) = pam_service() else {
-        return Outcome::Error("No PAM service for the lock screen (install /etc/pam.d/veil-lock)".into());
+        return Outcome::Error(
+            "No PAM service for the lock screen (install /etc/pam.d/veil-lock)".into(),
+        );
     };
     let (Ok(user_c), Ok(pw_c)) = (CString::new(user), CString::new(password.as_bytes())) else {
         return Outcome::Denied("Wrong password".into());
     };
-    let conv = Conv { user: user_c, password: pw_c, messages: Vec::new() };
+    let conv = Conv {
+        user: user_c,
+        password: pw_c,
+        messages: Vec::new(),
+    };
     let mut ctx = match Context::new(service, Some(user), conv) {
         Ok(c) => c,
         Err(e) => return Outcome::Error(format!("PAM: {e}")),
@@ -102,7 +110,10 @@ mod tests {
         // Truncating at the NUL would authenticate a different, shorter password.
         let pw = Zeroizing::new("abc\0def".to_string());
         let out = authenticate("nobody-at-all", pw);
-        assert!(matches!(out, Outcome::Denied(_) | Outcome::Error(_)), "{out:?}");
+        assert!(
+            matches!(out, Outcome::Denied(_) | Outcome::Error(_)),
+            "{out:?}"
+        );
     }
 
     #[test]

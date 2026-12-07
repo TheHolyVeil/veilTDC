@@ -58,7 +58,15 @@ pub fn button(
     let w = tw + m.pad * 2.0;
     if pill {
         let v = m.px(4.0);
-        fill_rounded_rect(pixmap, x + m.px(2.0), y + v, w - m.px(4.0), h - v * 2.0, m.radius, theme.surface_hi);
+        fill_rounded_rect(
+            pixmap,
+            x + m.px(2.0),
+            y + v,
+            w - m.px(4.0),
+            h - v * 2.0,
+            m.radius,
+            theme.surface_hi,
+        );
     }
     let ty = y + (h - m.font) / 2.0;
     text.draw(pixmap, s, x + m.pad, ty, Role::UI, m.font, fg);
@@ -116,7 +124,9 @@ pub fn run_capture(program: &str, args: &[&str], timeout: Duration) -> Option<St
     if !status.success() {
         return None;
     }
-    let bytes = rx.recv_timeout(Duration::from_millis(500)).unwrap_or_default();
+    let bytes = rx
+        .recv_timeout(Duration::from_millis(500))
+        .unwrap_or_default();
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -157,13 +167,19 @@ mod tests {
 
     #[test]
     fn run_shell_captures_stdout() {
-        assert_eq!(run_shell("echo hi", Duration::from_secs(2)).as_deref(), Some("hi\n"));
+        assert_eq!(
+            run_shell("echo hi", Duration::from_secs(2)).as_deref(),
+            Some("hi\n")
+        );
     }
 
     #[test]
     fn failing_and_missing_commands_give_none() {
         assert_eq!(run_shell("exit 3", Duration::from_secs(2)), None);
-        assert_eq!(run_capture("definitely-not-a-program-xyz", &[], Duration::from_secs(1)), None);
+        assert_eq!(
+            run_capture("definitely-not-a-program-xyz", &[], Duration::from_secs(1)),
+            None
+        );
     }
 
     #[test]
@@ -175,7 +191,11 @@ mod tests {
 
     #[test]
     fn output_is_capped() {
-        let out = run_shell("head -c 200000 /dev/zero | tr '\\0' x", Duration::from_secs(5)).unwrap();
+        let out = run_shell(
+            "head -c 200000 /dev/zero | tr '\\0' x",
+            Duration::from_secs(5),
+        )
+        .unwrap();
         assert_eq!(out.len() as u64, MAX_CAPTURE);
     }
 }

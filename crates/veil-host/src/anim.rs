@@ -72,7 +72,9 @@ impl Lerp for i32 {
 impl Lerp for u8 {
     #[inline]
     fn lerp(a: u8, b: u8, t: f32) -> u8 {
-        (a as f32 + (b as f32 - a as f32) * t).round().clamp(0.0, 255.0) as u8
+        (a as f32 + (b as f32 - a as f32) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
     }
 }
 
@@ -212,13 +214,19 @@ impl SurfaceFade {
         let mut alpha = AnimProp::immediate(0.0);
         alpha.start(0.0, 1.0, duration);
         alpha.started = Some(now);
-        Self { alpha, unmapping: false }
+        Self {
+            alpha,
+            unmapping: false,
+        }
     }
 
     /// A surface that is fully shown and not animating, as the start of an
     /// unmap fade for one that never had a map fade (or whose has finished).
     pub fn shown() -> Self {
-        Self { alpha: AnimProp::immediate(1.0), unmapping: false }
+        Self {
+            alpha: AnimProp::immediate(1.0),
+            unmapping: false,
+        }
     }
 
     /// Begin an unmap fade from the current opacity down to 0.
@@ -271,7 +279,8 @@ impl WorkspaceSlide {
     /// `+output_width` when switching to the next workspace on the right).
     pub fn start(&mut self, from_offset: i32, now: Instant) {
         self.direction = from_offset.signum();
-        self.offset.start(from_offset, 0, Duration::from_millis(SLIDE_MS));
+        self.offset
+            .start(from_offset, 0, Duration::from_millis(SLIDE_MS));
         self.offset.started = Some(now);
     }
 
@@ -305,13 +314,16 @@ pub struct FocusColorFade {
 
 impl FocusColorFade {
     pub fn immediate(color: [u8; 4]) -> Self {
-        Self { color: AnimProp::immediate(color) }
+        Self {
+            color: AnimProp::immediate(color),
+        }
     }
 
     /// Start fading from the current colour to `new_color`.
     pub fn fade_to(&mut self, new_color: [u8; 4], now: Instant) {
         let cur = self.color.value(now);
-        self.color.start(cur, new_color, Duration::from_millis(FOCUS_FADE_MS));
+        self.color
+            .start(cur, new_color, Duration::from_millis(FOCUS_FADE_MS));
         self.color.started = Some(now);
     }
 
@@ -404,7 +416,10 @@ mod tests {
         assert!(f.is_busy(t + Duration::from_millis(WINDOW_OPEN_MS - 1)));
         assert!(!f.is_busy(t + Duration::from_millis(WINDOW_OPEN_MS)));
         assert_eq!(f.alpha.value(t), 0.0);
-        assert_eq!(f.alpha.value(t + Duration::from_millis(WINDOW_OPEN_MS)), 1.0);
+        assert_eq!(
+            f.alpha.value(t + Duration::from_millis(WINDOW_OPEN_MS)),
+            1.0
+        );
         assert!(!f.unmapping);
     }
 

@@ -38,14 +38,25 @@ fn io_err<E: std::error::Error + Send + Sync + 'static>(e: E) -> io::Error {
 impl Client {
     pub fn connect(path: &Path, now: Instant) -> io::Result<Client> {
         let mut stream = UnixStream::connect(path)?;
-        let hello = ClientMessage::Hello { version: PROTOCOL_VERSION, name: NAME.into() };
+        let hello = ClientMessage::Hello {
+            version: PROTOCOL_VERSION,
+            name: NAME.into(),
+        };
         stream.write_all(&encode(&hello).map_err(io_err)?)?;
         let subscribe = ClientMessage::Subscribe {
-            topics: vec![topics::OSD.into(), topics::PALETTE.into(), topics::CONFIG.into()],
+            topics: vec![
+                topics::OSD.into(),
+                topics::PALETTE.into(),
+                topics::CONFIG.into(),
+            ],
         };
         stream.write_all(&encode(&subscribe).map_err(io_err)?)?;
         stream.set_nonblocking(true)?;
-        Ok(Client { stream, frames: FrameBuffer::new(), next_ping: now + PING_EVERY })
+        Ok(Client {
+            stream,
+            frames: FrameBuffer::new(),
+            next_ping: now + PING_EVERY,
+        })
     }
 
     pub fn fd(&self) -> RawFd {
@@ -62,7 +73,10 @@ impl Client {
             return Ok(());
         }
         self.next_ping = now + PING_EVERY;
-        match self.stream.write_all(&encode(&ClientMessage::Ping).map_err(io_err)?) {
+        match self
+            .stream
+            .write_all(&encode(&ClientMessage::Ping).map_err(io_err)?)
+        {
             Ok(()) => Ok(()),
             // A full socket buffer means the compositor is not reading; the
             // supervisor will notice the missing pong and deal with us.
@@ -76,7 +90,12 @@ impl Client {
         let mut buf = [0u8; 4096];
         loop {
             match self.stream.read(&mut buf) {
-                Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "compositor closed the socket")),
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "compositor closed the socket",
+                    ))
+                }
                 Ok(n) => self.frames.push(&buf[..n]).map_err(io_err)?,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -100,7 +119,9 @@ impl Client {
 
 fn convert(msg: ServerMessage) -> Option<Incoming> {
     match msg {
-        ServerMessage::Hello { palette, config, .. } => Some(Incoming::Hello { palette, config }),
+        ServerMessage::Hello {
+            palette, config, ..
+        } => Some(Incoming::Hello { palette, config }),
         ServerMessage::Event { topic, data } => match topic.as_str() {
             topics::OSD => OsdEvent::from_json(&data).map(Incoming::Osd),
             topics::PALETTE => Some(Incoming::Palette(data)),
@@ -118,19 +139,31 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     fn event(topic: &str, data: Value) -> ServerMessage {
-        ServerMessage::Event { topic: topic.into(), data }
+        ServerMessage::Event {
+            topic: topic.into(),
+            data,
+        }
     }
 
     #[test]
     fn only_the_subscribed_topics_come_through() {
         let ev = OsdEvent::new("Volume", "", Some(30), 2000, "");
         assert_eq!(convert(event("osd", ev.to_json())), Some(Incoming::Osd(ev)));
-        assert!(matches!(convert(event("palette", serde_json::json!({}))), Some(Incoming::Palette(_))));
-        assert!(matches!(convert(event("config", serde_json::json!({}))), Some(Incoming::Config(_))));
+        assert!(matches!(
+            convert(event("palette", serde_json::json!({}))),
+            Some(Incoming::Palette(_))
+        ));
+        assert!(matches!(
+            convert(event("config", serde_json::json!({}))),
+            Some(Incoming::Config(_))
+        ));
         assert_eq!(convert(event("workspaces", serde_json::json!({}))), None);
         assert_eq!(convert(ServerMessage::Pong), None);
         // a malformed osd payload is dropped, not fatal
-        assert_eq!(convert(event("osd", serde_json::json!({ "body": "no title" }))), None);
+        assert_eq!(
+            convert(event("osd", serde_json::json!({ "body": "no title" }))),
+            None
+        );
     }
 
     #[test]
@@ -145,15 +178,33 @@ mod tests {
         let mut reader = BufReader::new(conn.try_clone().unwrap());
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
-        assert!(line.contains(r#""t":"hello""#) && line.contains(r#""name":"osd""#), "{line}");
+        assert!(
+            line.contains(r#""t":"hello""#) && line.contains(r#""name":"osd""#),
+            "{line}"
+        );
         line.clear();
         reader.read_line(&mut line).unwrap();
-        assert!(line.contains(r#""osd""#) && line.contains(r#""palette""#) && line.contains(r#""config""#), "{line}");
-        assert!(!line.contains("volume"), "must not subscribe to volume: {line}");
+        assert!(
+            line.contains(r#""osd""#)
+                && line.contains(r#""palette""#)
+                && line.contains(r#""config""#),
+            "{line}"
+        );
+        assert!(
+            !line.contains("volume"),
+            "must not subscribe to volume: {line}"
+        );
 
         let mut conn = conn;
         let ev = OsdEvent::new("Brightness", "", Some(70), 2000, "veil-host-0");
-        for m in [ServerMessage::Hello { version: PROTOCOL_VERSION, palette: serde_json::json!({}), config: serde_json::json!({}) }, event("osd", ev.to_json())] {
+        for m in [
+            ServerMessage::Hello {
+                version: PROTOCOL_VERSION,
+                palette: serde_json::json!({}),
+                config: serde_json::json!({}),
+            },
+            event("osd", ev.to_json()),
+        ] {
             conn.write_all(&encode(&m).unwrap()).unwrap();
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -182,9 +233,16 @@ mod tests {
         let listener = UnixListener::bind(&path).unwrap();
         let mut client = Client::connect(&path, Instant::now()).unwrap();
         let (mut conn, _) = listener.accept().unwrap();
-        let m = ServerMessage::Hello { version: PROTOCOL_VERSION + 1, palette: Value::Null, config: Value::Null };
+        let m = ServerMessage::Hello {
+            version: PROTOCOL_VERSION + 1,
+            palette: Value::Null,
+            config: Value::Null,
+        };
         conn.write_all(&encode(&m).unwrap()).unwrap();
         std::thread::sleep(Duration::from_millis(50));
-        assert_eq!(client.read().unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            client.read().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }

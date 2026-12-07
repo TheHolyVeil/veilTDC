@@ -62,7 +62,10 @@ impl Widget for AudioWidget {
 
     /// Click toggles mute.
     fn on_click(&mut self, _x: f32) -> Option<Action> {
-        Some(Action::Ipc { cmd: "volume.step".into(), args: serde_json::json!({ "mute": true }) })
+        Some(Action::Ipc {
+            cmd: "volume.step".into(),
+            args: serde_json::json!({ "mute": true }),
+        })
     }
 
     /// Scrolling up raises the volume, down lowers it (5% per notch).
@@ -71,7 +74,10 @@ impl Widget for AudioWidget {
             return None;
         }
         let delta = if dy < 0.0 { 5 } else { -5 };
-        Some(Action::Ipc { cmd: "volume.step".into(), args: serde_json::json!({ "delta": delta }) })
+        Some(Action::Ipc {
+            cmd: "volume.step".into(),
+            args: serde_json::json!({ "delta": delta }),
+        })
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {

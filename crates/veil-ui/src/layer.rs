@@ -3,7 +3,6 @@
 //! Wraps `smithay-client-toolkit` to create, configure, and manage layer-shell
 //! surfaces across all connected outputs with SHM slot-pool presentation.
 
-use std::sync::mpsc::{channel, Receiver, Sender};
 use smithay_client_toolkit::{
     background_effect::{BackgroundEffectHandler, BackgroundEffectState},
     compositor::{CompositorHandler, CompositorState, Region},
@@ -11,7 +10,9 @@ use smithay_client_toolkit::{
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
-        pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemedPointer, ThemeSpec},
+        pointer::{
+            CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer,
+        },
         Capability, SeatHandler, SeatState,
     },
     shell::{
@@ -23,14 +24,15 @@ use smithay_client_toolkit::{
     },
     shm::{slot::SlotPool, Shm, ShmHandler},
 };
-use wayland_protocols::ext::background_effect::v1::client::{
-    ext_background_effect_manager_v1::Capability as BlurCap,
-    ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
-};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use wayland_client::{
     globals::registry_queue_init,
     protocol::{wl_output, wl_pointer, wl_region, wl_seat, wl_shm, wl_surface},
     Connection, EventQueue, Proxy, QueueHandle,
+};
+use wayland_protocols::ext::background_effect::v1::client::{
+    ext_background_effect_manager_v1::Capability as BlurCap,
+    ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1,
 };
 
 #[derive(Debug, Clone)]
@@ -38,14 +40,33 @@ pub enum UiInputEvent {
     /// `output` is the wl_output name of the surface the pointer is over
     /// ("veil-host-1" under veil), so a multi-monitor client knows which
     /// surface's layout `x`/`y` belong to.
-    Motion { x: f64, y: f64, output: String },
-    Press { x: f64, y: f64, output: String },
+    Motion {
+        x: f64,
+        y: f64,
+        output: String,
+    },
+    Press {
+        x: f64,
+        y: f64,
+        output: String,
+    },
     /// Vertical scroll: negative is up, positive is down.
-    Scroll { x: f64, y: f64, dy: f64, output: String },
+    Scroll {
+        x: f64,
+        y: f64,
+        dy: f64,
+        output: String,
+    },
     /// Right mouse button (the left one is `Press`).
-    PressRight { x: f64, y: f64, output: String },
+    PressRight {
+        x: f64,
+        y: f64,
+        output: String,
+    },
     /// The pointer left the surface of `output`.
-    Leave { output: String },
+    Leave {
+        output: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,10 +173,9 @@ impl LayerShellClient {
 
         let compositor = CompositorState::bind(&globals, &qh)
             .map_err(|e| format!("wl_compositor missing: {e}"))?;
-        let layer_shell = LayerShell::bind(&globals, &qh)
-            .map_err(|e| format!("wlr-layer-shell missing: {e}"))?;
-        let shm = Shm::bind(&globals, &qh)
-            .map_err(|e| format!("wl_shm missing: {e}"))?;
+        let layer_shell =
+            LayerShell::bind(&globals, &qh).map_err(|e| format!("wlr-layer-shell missing: {e}"))?;
+        let shm = Shm::bind(&globals, &qh).map_err(|e| format!("wl_shm missing: {e}"))?;
         let seat_state = SeatState::new(&globals, &qh);
         let bg = BackgroundEffectState::new(&globals, &qh);
 
@@ -204,7 +224,8 @@ impl LayerShellClient {
                 Err(e) => return Err(format!("Wayland read error: {e}")),
             }
         }
-        self.queue.dispatch_pending(&mut self.state)
+        self.queue
+            .dispatch_pending(&mut self.state)
             .map_err(|e| format!("Dispatch error: {e}"))?;
         if self.state.surfaces.iter().any(|s| !s.configured) {
             let _ = self.queue.roundtrip(&mut self.state);
@@ -248,7 +269,8 @@ impl LayerShellClient {
     pub fn set_margin(&mut self, margin: (i32, i32, i32, i32)) {
         self.state.opts.margin = margin;
         for s in &self.state.surfaces {
-            s.layer_surface.set_margin(margin.0, margin.1, margin.2, margin.3);
+            s.layer_surface
+                .set_margin(margin.0, margin.1, margin.2, margin.3);
             s.layer_surface.commit();
         }
     }
@@ -257,7 +279,12 @@ impl LayerShellClient {
     /// height in surface coordinates). An empty slice makes the whole surface
     /// click-through. Commits by itself; unconfigured surfaces are skipped.
     pub fn set_input_region(&mut self, output: &str, rects: &[(i32, i32, i32, i32)]) {
-        for s in self.state.surfaces.iter().filter(|s| s.name == output && s.configured) {
+        for s in self
+            .state
+            .surfaces
+            .iter()
+            .filter(|s| s.name == output && s.configured)
+        {
             match Region::new(&self.state.compositor) {
                 Ok(region) => {
                     for &(x, y, w, h) in rects {
@@ -265,7 +292,9 @@ impl LayerShellClient {
                             region.add(x, y, w, h);
                         }
                     }
-                    s.layer_surface.wl_surface().set_input_region(Some(region.wl_region()));
+                    s.layer_surface
+                        .wl_surface()
+                        .set_input_region(Some(region.wl_region()));
                     s.layer_surface.commit();
                 }
                 Err(e) => tracing::warn!("input region for {output}: {e}"),
@@ -362,7 +391,11 @@ impl ClientState {
     /// Blur is asked for only when the app wants it and the compositor has
     /// advertised the blur capability (asking without it is a protocol error).
     fn blur_wanted(&self) -> bool {
-        self.blur_on && self.bg.capabilities().is_some_and(|c| c.contains(BlurCap::Blur))
+        self.blur_on
+            && self
+                .bg
+                .capabilities()
+                .is_some_and(|c| c.contains(BlurCap::Blur))
     }
 
     fn add_output(&mut self, qh: &QueueHandle<Self>, output: &wl_output::WlOutput) {
@@ -398,7 +431,10 @@ impl ClientState {
         layer_surface.set_size(self.opts.size.0, self.opts.size.1);
         let (mt, mr, mb, ml) = self.opts.margin;
         layer_surface.set_margin(mt, mr, mb, ml);
-        let effect = self.bg.get_background_effect(layer_surface.wl_surface(), qh).ok();
+        let effect = self
+            .bg
+            .get_background_effect(layer_surface.wl_surface(), qh)
+            .ok();
         layer_surface.commit();
 
         let pool = match SlotPool::new(8 * 1024 * 1024, &self.shm) {
@@ -424,11 +460,39 @@ impl ClientState {
 }
 
 impl CompositorHandler for ClientState {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
-    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
-    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
 }
 
 impl OutputHandler for ClientState {
@@ -442,7 +506,12 @@ impl OutputHandler for ClientState {
 
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+    fn output_destroyed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        output: wl_output::WlOutput,
+    ) {
         let id = output.id().protocol_id();
         self.surfaces.retain(|s| s.output_id != id);
     }
@@ -477,7 +546,13 @@ impl SeatHandler for ClientState {
         }
     }
 
-    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, cap: Capability) {
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        cap: Capability,
+    ) {
         if cap == Capability::Pointer {
             self.pointer = None;
         }
@@ -545,12 +620,12 @@ impl PointerHandler for ClientState {
                 }
                 PointerEventKind::Press { button: 272, .. } => {
                     // Left mouse button
-                        let _ = self.input_tx.send(UiInputEvent::Press {
-                            x: self.mouse_x,
-                            y: self.mouse_y,
-                            output: self.hover.clone(),
-                        });
-                    }
+                    let _ = self.input_tx.send(UiInputEvent::Press {
+                        x: self.mouse_x,
+                        y: self.mouse_y,
+                        output: self.hover.clone(),
+                    });
+                }
                 _ => {}
             }
         }
@@ -614,7 +689,9 @@ fn sync_blur(compositor: &CompositorState, s: &mut OutputSurface, on: bool) {
     }
     match want {
         Some((w, h)) => {
-            let Ok(region) = Region::new(compositor) else { return };
+            let Ok(region) = Region::new(compositor) else {
+                return;
+            };
             region.add(0, 0, w as i32, h as i32);
             effect.set_blur_region(Some(region.wl_region()));
         }

@@ -68,9 +68,14 @@ pub enum NameState {
 pub enum Event {
     /// An app sent a notification. `replaced` is true when it reuses an id the
     /// same sender already owns (so the main loop swaps it in place).
-    Notify { notification: Notification, replaced: bool },
+    Notify {
+        notification: Notification,
+        replaced: bool,
+    },
     /// An app called `CloseNotification` for one of its own ids.
-    Close { id: u32 },
+    Close {
+        id: u32,
+    },
     Name(NameState),
     /// No session bus, or the connection failed. The worker has exited.
     Unavailable(String),
@@ -98,7 +103,13 @@ pub struct ServiceConfig {
 
 impl Default for ServiceConfig {
     fn default() -> Self {
-        ServiceConfig { limits: Limits::default(), bus_address: None, queue_depth: 256, name_poll: Duration::from_secs(2), waker: None }
+        ServiceConfig {
+            limits: Limits::default(),
+            bus_address: None,
+            queue_depth: 256,
+            name_poll: Duration::from_secs(2),
+            waker: None,
+        }
     }
 }
 
@@ -128,9 +139,24 @@ fn urgency_byte(v: &OwnedVariant) -> Option<u8> {
 }
 
 fn raw_image(v: OwnedVariant) -> Option<RawImage> {
-    let (width, height, rowstride, has_alpha, bits_per_sample, channels, data): (i32, i32, i32, bool, i32, i32, Vec<u8>) =
-        v.try_into().ok()?;
-    Some(RawImage { width, height, rowstride, has_alpha, bits_per_sample, channels, data })
+    let (width, height, rowstride, has_alpha, bits_per_sample, channels, data): (
+        i32,
+        i32,
+        i32,
+        bool,
+        i32,
+        i32,
+        Vec<u8>,
+    ) = v.try_into().ok()?;
+    Some(RawImage {
+        width,
+        height,
+        rowstride,
+        has_alpha,
+        bits_per_sample,
+        channels,
+        data,
+    })
 }
 
 /// Pull out the hints we act on. Wrongly typed values are ignored, never an error.
@@ -167,7 +193,9 @@ pub(crate) fn extract_hints(mut hints: HashMap<String, OwnedVariant>) -> Hints {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 // ---------------------------------------------------------------------------
@@ -188,8 +216,12 @@ impl Notifications {
                     w.wake();
                 }
             }
-            Err(TrySendError::Full(_)) => tracing::warn!("notification queue full, dropping an event"),
-            Err(TrySendError::Disconnected(_)) => tracing::debug!("main loop is gone, dropping an event"),
+            Err(TrySendError::Full(_)) => {
+                tracing::warn!("notification queue full, dropping an event");
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                tracing::debug!("main loop is gone, dropping an event");
+            }
         }
     }
 }
@@ -197,7 +229,10 @@ impl Notifications {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
     fn get_capabilities(&self) -> Vec<String> {
-        CAPABILITIES.iter().map(std::string::ToString::to_string).collect()
+        CAPABILITIES
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -225,7 +260,10 @@ impl Notifications {
             expire_timeout,
         };
         let notification = Notification::from_args(id, args, &self.limits, now_ms());
-        self.send(Event::Notify { notification, replaced });
+        self.send(Event::Notify {
+            notification,
+            replaced,
+        });
         id
     }
 
@@ -238,14 +276,27 @@ impl Notifications {
     }
 
     fn get_server_information(&self) -> (String, String, String, String) {
-        ("veil-notify".into(), "TheHolyVeil".into(), env!("CARGO_PKG_VERSION").into(), SPEC_VERSION.into())
+        (
+            "veil-notify".into(),
+            "TheHolyVeil".into(),
+            env!("CARGO_PKG_VERSION").into(),
+            SPEC_VERSION.into(),
+        )
     }
 
     #[zbus(signal)]
-    async fn notification_closed(emitter: &SignalEmitter<'_>, id: u32, reason: u32) -> zbus::Result<()>;
+    async fn notification_closed(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        reason: u32,
+    ) -> zbus::Result<()>;
 
     #[zbus(signal)]
-    async fn action_invoked(emitter: &SignalEmitter<'_>, id: u32, action_key: &str) -> zbus::Result<()>;
+    async fn action_invoked(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        action_key: &str,
+    ) -> zbus::Result<()>;
 }
 
 // ---------------------------------------------------------------------------
@@ -267,7 +318,11 @@ impl Service {
         let thread = std::thread::Builder::new()
             .name("veil-notify-dbus".into())
             .spawn(move || run(cfg, ids, tx, out_rx))?;
-        Ok(Service { events, out, thread: Some(thread) })
+        Ok(Service {
+            events,
+            out,
+            thread: Some(thread),
+        })
     }
 
     /// Tell the app a notification closed (timeout, dismissal, or its own call).
@@ -277,7 +332,10 @@ impl Service {
 
     /// Tell the app the user invoked an action.
     pub fn action(&self, id: u32, key: &str) {
-        let _ = self.out.send(Out::Action { id, key: key.to_string() });
+        let _ = self.out.send(Out::Action {
+            id,
+            key: key.to_string(),
+        });
     }
 }
 
@@ -291,7 +349,12 @@ impl Drop for Service {
 }
 
 fn run(cfg: ServiceConfig, ids: IdGen, tx: Sender<Event>, out_rx: Receiver<Out>) {
-    let iface = Notifications { tx: tx.clone(), ids, limits: cfg.limits.clone(), waker: cfg.waker.clone() };
+    let iface = Notifications {
+        tx: tx.clone(),
+        ids,
+        limits: cfg.limits.clone(),
+        waker: cfg.waker.clone(),
+    };
     let wake = || {
         if let Some(w) = &cfg.waker {
             w.wake();
@@ -304,7 +367,9 @@ fn run(cfg: ServiceConfig, ids: IdGen, tx: Sender<Event>, out_rx: Receiver<Out>)
     let setup = block_on(async {
         let conn = builder.serve_at(OBJECT_PATH, iface).build().await?;
         // After serve_at, so no call can arrive before the handlers exist.
-        let reply = conn.request_name_with_flags(BUS_NAME, RequestNameFlags::empty()).await?;
+        let reply = conn
+            .request_name_with_flags(BUS_NAME, RequestNameFlags::empty())
+            .await?;
         let state = match reply {
             RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => NameState::Owner,
             RequestNameReply::InQueue | RequestNameReply::Exists => NameState::Queued,
@@ -365,20 +430,32 @@ fn run(cfg: ServiceConfig, ids: IdGen, tx: Sender<Event>, out_rx: Receiver<Out>)
 }
 
 async fn emit_closed(conn: &zbus::Connection, id: u32, reason: u32) -> zbus::Result<()> {
-    let iface = conn.object_server().interface::<_, Notifications>(OBJECT_PATH).await?;
+    let iface = conn
+        .object_server()
+        .interface::<_, Notifications>(OBJECT_PATH)
+        .await?;
     Notifications::notification_closed(iface.signal_emitter(), id, reason).await
 }
 
 async fn emit_action(conn: &zbus::Connection, id: u32, key: &str) -> zbus::Result<()> {
-    let iface = conn.object_server().interface::<_, Notifications>(OBJECT_PATH).await?;
+    let iface = conn
+        .object_server()
+        .interface::<_, Notifications>(OBJECT_PATH)
+        .await?;
     Notifications::action_invoked(iface.signal_emitter(), id, key).await
 }
 
 async fn owns_name(conn: &zbus::Connection) -> bool {
-    let Ok(proxy) = DBusProxy::new(conn).await else { return false };
-    let Ok(name) = BusName::try_from(BUS_NAME) else { return false };
+    let Ok(proxy) = DBusProxy::new(conn).await else {
+        return false;
+    };
+    let Ok(name) = BusName::try_from(BUS_NAME) else {
+        return false;
+    };
     match proxy.get_name_owner(name).await {
-        Ok(owner) => conn.unique_name().is_some_and(|me| me.as_str() == owner.as_str()),
+        Ok(owner) => conn
+            .unique_name()
+            .is_some_and(|me| me.as_str() == owner.as_str()),
         Err(_) => false,
     }
 }
@@ -395,11 +472,26 @@ mod tests {
     #[test]
     fn resolve_id_rules() {
         let ids = IdGen::new(10);
-        assert_eq!(resolve_id(&ids, 0), (10, false), "0 means a new notification");
-        assert_eq!(resolve_id(&ids, 4), (4, true), "a handed-out id is reused, whoever asks");
-        assert_eq!(resolve_id(&ids, 11), (11, false), "the next id was not handed out yet");
+        assert_eq!(
+            resolve_id(&ids, 0),
+            (10, false),
+            "0 means a new notification"
+        );
+        assert_eq!(
+            resolve_id(&ids, 4),
+            (4, true),
+            "a handed-out id is reused, whoever asks"
+        );
+        assert_eq!(
+            resolve_id(&ids, 11),
+            (11, false),
+            "the next id was not handed out yet"
+        );
         let (id, replaced) = resolve_id(&ids, 4_000_000_000);
-        assert!(!replaced && id == 12, "an id never handed out cannot be claimed");
+        assert!(
+            !replaced && id == 12,
+            "an id never handed out cannot be claimed"
+        );
     }
 
     fn ov(v: Variant<'_>) -> OwnedVariant {
@@ -412,25 +504,50 @@ mod tests {
         m.insert("urgency".to_string(), ov(Variant::new(2u8)));
         m.insert("transient".to_string(), ov(Variant::new(true)));
         m.insert("resident".to_string(), ov(Variant::new("not a bool")));
-        m.insert("desktop-entry".to_string(), ov(Variant::new("org.app.Mail")));
+        m.insert(
+            "desktop-entry".to_string(),
+            ov(Variant::new("org.app.Mail")),
+        );
         m.insert("image_path".to_string(), ov(Variant::new("/tmp/a.png")));
         let h = extract_hints(m);
         assert_eq!(h.urgency, Some(2));
         assert!(h.transient && !h.resident);
         assert_eq!(h.desktop_entry.as_deref(), Some("org.app.Mail"));
-        assert_eq!(h.image_path.as_deref(), Some("/tmp/a.png"), "the deprecated name still works");
+        assert_eq!(
+            h.image_path.as_deref(),
+            Some("/tmp/a.png"),
+            "the deprecated name still works"
+        );
 
         let mut m = HashMap::new();
         m.insert("urgency".to_string(), ov(Variant::new(1u32)));
-        assert_eq!(extract_hints(m).urgency, Some(1), "an int urgency from a sloppy app");
+        assert_eq!(
+            extract_hints(m).urgency,
+            Some(1),
+            "an int urgency from a sloppy app"
+        );
     }
 
     #[test]
     fn image_data_hint_decodes() {
         let mut m = HashMap::new();
-        m.insert("image-data".to_string(), ov(Variant::new((1i32, 1i32, 3i32, false, 8i32, 3i32, vec![9u8, 8, 7]))));
+        m.insert(
+            "image-data".to_string(),
+            ov(Variant::new((
+                1i32,
+                1i32,
+                3i32,
+                false,
+                8i32,
+                3i32,
+                vec![9u8, 8, 7],
+            ))),
+        );
         let img = extract_hints(m).image_data.expect("decoded");
-        assert_eq!((img.width, img.height, img.channels, img.data), (1, 1, 3, vec![9, 8, 7]));
+        assert_eq!(
+            (img.width, img.height, img.channels, img.data),
+            (1, 1, 3, vec![9, 8, 7])
+        );
         let mut m = HashMap::new();
         m.insert("image-data".to_string(), ov(Variant::new("garbage")));
         assert!(extract_hints(m).image_data.is_none());
@@ -438,7 +555,10 @@ mod tests {
 
     #[test]
     fn capabilities_are_the_documented_set() {
-        assert_eq!(CAPABILITIES, ["actions", "body", "body-markup", "icon-static"]);
+        assert_eq!(
+            CAPABILITIES,
+            ["actions", "body", "body-markup", "icon-static"]
+        );
     }
 
     // ----- against a private bus
@@ -457,7 +577,9 @@ mod tests {
                 .spawn()
                 .ok()?;
             let mut line = String::new();
-            BufReader::new(child.stdout.take()?).read_line(&mut line).ok()?;
+            BufReader::new(child.stdout.take()?)
+                .read_line(&mut line)
+                .ok()?;
             let address = line.trim().to_string();
             (!address.is_empty()).then_some(TestBus { child, address })
         }
@@ -483,7 +605,11 @@ mod tests {
     }
 
     fn cfg(bus: &TestBus) -> ServiceConfig {
-        ServiceConfig { bus_address: Some(bus.address.clone()), name_poll: Duration::from_millis(100), ..ServiceConfig::default() }
+        ServiceConfig {
+            bus_address: Some(bus.address.clone()),
+            name_poll: Duration::from_millis(100),
+            ..ServiceConfig::default()
+        }
     }
 
     const WAIT: Duration = Duration::from_secs(5);
@@ -506,7 +632,8 @@ mod tests {
     }
 
     fn client(bus: &TestBus) -> zbus::Connection {
-        block_on(zbus::connection::Builder::address(bus.address.as_str()).build()).expect("client connects")
+        block_on(zbus::connection::Builder::address(bus.address.as_str()).build())
+            .expect("client connects")
     }
 
     fn proxy(conn: &zbus::Connection) -> zbus::Proxy<'static> {
@@ -515,8 +642,25 @@ mod tests {
 
     type Hint = HashMap<&'static str, Variant<'static>>;
 
-    fn notify(p: &zbus::Proxy<'_>, replaces: u32, summary: &str, hints: &Hint) -> zbus::Result<u32> {
-        block_on(p.call("Notify", &("app", replaces, "", summary, "<b>body</b>", vec!["default", "Open"], hints, -1i32)))
+    fn notify(
+        p: &zbus::Proxy<'_>,
+        replaces: u32,
+        summary: &str,
+        hints: &Hint,
+    ) -> zbus::Result<u32> {
+        block_on(p.call(
+            "Notify",
+            &(
+                "app",
+                replaces,
+                "",
+                summary,
+                "<b>body</b>",
+                vec!["default", "Open"],
+                hints,
+                -1i32,
+            ),
+        ))
     }
 
     #[test]
@@ -527,8 +671,12 @@ mod tests {
         let p = proxy(&client(&bus));
         let caps: Vec<String> = block_on(p.call("GetCapabilities", &())).unwrap();
         assert_eq!(caps, CAPABILITIES);
-        let info: (String, String, String, String) = block_on(p.call("GetServerInformation", &())).unwrap();
-        assert_eq!((info.0.as_str(), info.1.as_str(), info.3.as_str()), ("veil-notify", "TheHolyVeil", "1.3"));
+        let info: (String, String, String, String) =
+            block_on(p.call("GetServerInformation", &())).unwrap();
+        assert_eq!(
+            (info.0.as_str(), info.1.as_str(), info.3.as_str()),
+            ("veil-notify", "TheHolyVeil", "1.3")
+        );
     }
 
     #[test]
@@ -540,16 +688,28 @@ mod tests {
         let mut hints = Hint::new();
         hints.insert("urgency", Variant::new(2u8));
         hints.insert("desktop-entry", Variant::new("org.app.Mail"));
-        hints.insert("image-data", Variant::new((1i32, 1i32, 3i32, false, 8i32, 3i32, vec![1u8, 2, 3])));
+        hints.insert(
+            "image-data",
+            Variant::new((1i32, 1i32, 3i32, false, 8i32, 3i32, vec![1u8, 2, 3])),
+        );
         let id = notify(&p, 0, "Hello", &hints).unwrap();
         assert_eq!(id, 1);
         match next_event(&svc) {
-            Event::Notify { notification: n, replaced } => {
+            Event::Notify {
+                notification: n,
+                replaced,
+            } => {
                 assert!(!replaced);
-                assert_eq!((n.id, n.summary.as_str(), n.body.as_str()), (1, "Hello", "<b>body</b>"));
+                assert_eq!(
+                    (n.id, n.summary.as_str(), n.body.as_str()),
+                    (1, "Hello", "<b>body</b>")
+                );
                 assert_eq!(n.urgency, crate::model::Urgency::Critical);
                 assert_eq!(n.desktop_entry.as_deref(), Some("org.app.Mail"));
-                assert_eq!(n.image.as_ref().map(|i| i.rgba.clone()), Some(vec![1, 2, 3, 255]));
+                assert_eq!(
+                    n.image.as_ref().map(|i| i.rgba.clone()),
+                    Some(vec![1, 2, 3, 255])
+                );
                 assert!(n.default_action().is_some());
             }
             other => panic!("unexpected {other:?}"),
@@ -565,17 +725,34 @@ mod tests {
         let (a, b) = (proxy(&client(&bus)), proxy(&client(&bus)));
         let none = Hint::new();
         let id = notify(&a, 0, "first", &none).unwrap();
-        assert_eq!(notify(&b, id, "second", &none).unwrap(), id, "another process updates it, as notify-send -r does");
+        assert_eq!(
+            notify(&b, id, "second", &none).unwrap(),
+            id,
+            "another process updates it, as notify-send -r does"
+        );
         let fresh = notify(&b, 4_000_000, "third", &none).unwrap();
-        assert_ne!(fresh, 4_000_000, "an id that was never handed out is not honoured");
+        assert_ne!(
+            fresh, 4_000_000,
+            "an id that was never handed out is not honoured"
+        );
         let mut seen = Vec::new();
         for _ in 0..3 {
             match next_event(&svc) {
-                Event::Notify { notification, replaced } => seen.push((notification.summary, replaced)),
+                Event::Notify {
+                    notification,
+                    replaced,
+                } => seen.push((notification.summary, replaced)),
                 other => panic!("unexpected {other:?}"),
             }
         }
-        assert_eq!(seen, vec![("first".to_string(), false), ("second".to_string(), true), ("third".to_string(), false)]);
+        assert_eq!(
+            seen,
+            vec![
+                ("first".to_string(), false),
+                ("second".to_string(), true),
+                ("third".to_string(), false)
+            ]
+        );
     }
 
     #[test]
@@ -586,7 +763,10 @@ mod tests {
         let (a, b) = (proxy(&client(&bus)), proxy(&client(&bus)));
         let id = notify(&a, 0, "mine", &Hint::new()).unwrap();
         assert!(matches!(next_event(&svc), Event::Notify { .. }));
-        assert!(block_on(a.call::<_, _, ()>("CloseNotification", &(9999u32,))).is_err(), "never existed");
+        assert!(
+            block_on(a.call::<_, _, ()>("CloseNotification", &(9999u32,))).is_err(),
+            "never existed"
+        );
         assert!(block_on(a.call::<_, _, ()>("CloseNotification", &(0u32,))).is_err());
         // a different process can close it, as `dunstify -C` style scripts do
         block_on(b.call::<_, _, ()>("CloseNotification", &(id,))).unwrap();
@@ -602,13 +782,24 @@ mod tests {
         let p = proxy(&client(&bus));
         let id = notify(&p, 0, "x", &Hint::new()).unwrap();
         let (mut closed, mut action) = block_on(async {
-            (p.receive_signal("NotificationClosed").await.unwrap(), p.receive_signal("ActionInvoked").await.unwrap())
+            (
+                p.receive_signal("NotificationClosed").await.unwrap(),
+                p.receive_signal("ActionInvoked").await.unwrap(),
+            )
         });
         svc.action(id, "default");
         svc.closed(id, CloseReason::Dismissed);
-        let got: (u32, String) = block_on(async { action.next().await }).unwrap().body().deserialize().unwrap();
+        let got: (u32, String) = block_on(async { action.next().await })
+            .unwrap()
+            .body()
+            .deserialize()
+            .unwrap();
         assert_eq!(got, (id, "default".to_string()));
-        let got: (u32, u32) = block_on(async { closed.next().await }).unwrap().body().deserialize().unwrap();
+        let got: (u32, u32) = block_on(async { closed.next().await })
+            .unwrap()
+            .body()
+            .deserialize()
+            .unwrap();
         assert_eq!(got, (id, 2));
     }
 
@@ -624,7 +815,10 @@ mod tests {
         let p = proxy(&client(&bus));
         notify(&p, 0, "to the owner", &Hint::new()).unwrap();
         assert!(matches!(next_event(&first), Event::Notify { .. }));
-        assert!(second.events.try_recv().is_err(), "the queued daemon sees nothing");
+        assert!(
+            second.events.try_recv().is_err(),
+            "the queued daemon sees nothing"
+        );
 
         drop(first);
         expect_name(&second, NameState::Owner);
@@ -635,7 +829,10 @@ mod tests {
     #[test]
     fn no_bus_is_reported_not_fatal() {
         let svc = Service::spawn(
-            ServiceConfig { bus_address: Some("unix:path=/nonexistent/veil-test-bus".into()), ..ServiceConfig::default() },
+            ServiceConfig {
+                bus_address: Some("unix:path=/nonexistent/veil-test-bus".into()),
+                ..ServiceConfig::default()
+            },
             IdGen::new(1),
         )
         .unwrap();

@@ -44,11 +44,25 @@ impl Widget for ActivitiesWidget {
         h: f32,
     ) -> f32 {
         // nf-fa-th, present in every Nerd Font.
-        button(pixmap, text, theme, m, x, y, h, "\u{f00b}", theme.accent, true)
+        button(
+            pixmap,
+            text,
+            theme,
+            m,
+            x,
+            y,
+            h,
+            "\u{f00b}",
+            theme.accent,
+            true,
+        )
     }
 
     fn on_click(&mut self, _x: f32) -> Option<Action> {
-        Some(Action::Ipc { cmd: "component.toggle".into(), args: serde_json::json!({ "name": "launch" }) })
+        Some(Action::Ipc {
+            cmd: "component.toggle".into(),
+            args: serde_json::json!({ "name": "launch" }),
+        })
     }
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
@@ -65,7 +79,10 @@ mod tests {
         let mut w = ActivitiesWidget::new();
         assert_eq!(
             w.on_click(3.0),
-            Some(Action::Ipc { cmd: "component.toggle".into(), args: serde_json::json!({ "name": "launch" }) })
+            Some(Action::Ipc {
+                cmd: "component.toggle".into(),
+                args: serde_json::json!({ "name": "launch" })
+            })
         );
     }
 }

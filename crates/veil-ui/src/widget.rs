@@ -1,10 +1,10 @@
 //! Widget trait for bar and shell surfaces, plus the metrics every widget
 //! scales from.
 
+use crate::theme::Theme;
 use std::time::Instant;
 use tiny_skia::Pixmap;
 use veil_text::{TextSystem, BASE_SIZE};
-use crate::theme::Theme;
 
 /// What a click on a widget asks the host application to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,7 +12,10 @@ pub enum Action {
     /// Run a command line (`sh -c`), detached.
     Exec(String),
     /// Send an IPC command to the compositor.
-    Ipc { cmd: String, args: serde_json::Value },
+    Ipc {
+        cmd: String,
+        args: serde_json::Value,
+    },
 }
 
 /// Sizes every widget derives from `font.size` (section 7.1: "every size
@@ -37,7 +40,11 @@ pub struct Metrics {
 impl Metrics {
     /// `font_size <= 0` means "not configured": the 14 px default.
     pub fn from_font_size(font_size: f32) -> Self {
-        let size = if font_size > 0.0 { font_size.max(8.0) } else { BASE_SIZE };
+        let size = if font_size > 0.0 {
+            font_size.max(8.0)
+        } else {
+            BASE_SIZE
+        };
         let s = size / BASE_SIZE;
         Self {
             scale: s,
@@ -101,7 +108,10 @@ mod tests {
     #[test]
     fn default_metrics_are_the_old_hardcoded_numbers() {
         let m = Metrics::from_font_size(0.0);
-        assert_eq!((m.font, m.small, m.pad, m.gap, m.radius), (13.0, 12.0, 8.0, 8.0, 6.0));
+        assert_eq!(
+            (m.font, m.small, m.pad, m.gap, m.radius),
+            (13.0, 12.0, 8.0, 8.0, 6.0)
+        );
         assert_eq!(m, Metrics::from_font_size(14.0));
         assert_eq!(m.bar_height(36), 36);
     }

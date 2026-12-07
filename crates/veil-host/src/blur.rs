@@ -49,16 +49,36 @@ fn subtract_rect(a: Rect, b: Rect, out: &mut Vec<Rect>) {
     let (ay1, ax1) = (a.y + a.h as i32, a.x + a.w as i32);
     let (iy1, ix1) = (i.y + i.h as i32, i.x + i.w as i32);
     if i.y > a.y {
-        out.push(Rect { x: a.x, y: a.y, w: a.w, h: (i.y - a.y) as u32 });
+        out.push(Rect {
+            x: a.x,
+            y: a.y,
+            w: a.w,
+            h: (i.y - a.y) as u32,
+        });
     }
     if iy1 < ay1 {
-        out.push(Rect { x: a.x, y: iy1, w: a.w, h: (ay1 - iy1) as u32 });
+        out.push(Rect {
+            x: a.x,
+            y: iy1,
+            w: a.w,
+            h: (ay1 - iy1) as u32,
+        });
     }
     if i.x > a.x {
-        out.push(Rect { x: a.x, y: i.y, w: (i.x - a.x) as u32, h: i.h });
+        out.push(Rect {
+            x: a.x,
+            y: i.y,
+            w: (i.x - a.x) as u32,
+            h: i.h,
+        });
     }
     if ix1 < ax1 {
-        out.push(Rect { x: ix1, y: i.y, w: (ax1 - ix1) as u32, h: i.h });
+        out.push(Rect {
+            x: ix1,
+            y: i.y,
+            w: (ax1 - ix1) as u32,
+            h: i.h,
+        });
     }
 }
 
@@ -136,10 +156,28 @@ pub fn blur_rect(
         box_pass(&scratch.small, &mut scratch.tmp, sw, sh, rb, true);
         box_pass(&scratch.tmp, &mut scratch.small, sw, sh, rb, false);
     }
-    upsample(back, w as usize, r, dst, f, sw, sh, &scratch.small, strength);
+    upsample(
+        back,
+        w as usize,
+        r,
+        dst,
+        f,
+        sw,
+        sh,
+        &scratch.small,
+        strength,
+    );
 }
 
-fn downsample(back: &[u8], stride_px: usize, r: Rect, f: usize, sw: usize, sh: usize, out: &mut [u8]) {
+fn downsample(
+    back: &[u8],
+    stride_px: usize,
+    r: Rect,
+    f: usize,
+    sw: usize,
+    sh: usize,
+    out: &mut [u8],
+) {
     let (rx, ry, rw, rh) = (r.x as usize, r.y as usize, r.w as usize, r.h as usize);
     for sy in 0..sh {
         let (y0, y1) = (sy * f, (sy * f + f).min(rh));
@@ -166,7 +204,11 @@ fn downsample(back: &[u8], stride_px: usize, r: Rect, f: usize, sw: usize, sh: u
 
 /// One running-sum box blur pass over 3-channel pixels, edges clamped.
 fn box_pass(src: &[u8], dst: &mut [u8], sw: usize, sh: usize, r: usize, horizontal: bool) {
-    let (lines, len, es, ls) = if horizontal { (sh, sw, 3, sw * 3) } else { (sw, sh, sw * 3, 3) };
+    let (lines, len, es, ls) = if horizontal {
+        (sh, sw, 3, sw * 3)
+    } else {
+        (sw, sh, sw * 3, 3)
+    };
     let win = (2 * r + 1) as u32;
     for line in 0..lines {
         for c in 0..3 {
@@ -257,31 +299,82 @@ mod tests {
     fn flat_colour_stays_flat() {
         let mut b = img(64, 64, |_, _| [10, 20, 30, 255]);
         let before = b.clone();
-        blur_rect(&mut b, 64, 64, r(0, 0, 64, 64), r(0, 0, 64, 64), 8, 1.0, &mut BlurScratch::default());
+        blur_rect(
+            &mut b,
+            64,
+            64,
+            r(0, 0, 64, 64),
+            r(0, 0, 64, 64),
+            8,
+            1.0,
+            &mut BlurScratch::default(),
+        );
         assert_eq!(b, before);
     }
 
     #[test]
     fn hard_edge_softens_but_far_pixels_hold() {
-        let mut b = img(64, 8, |x, _| if x < 32 { [0, 0, 0, 255] } else { [255, 0, 0, 255] });
-        blur_rect(&mut b, 64, 8, r(0, 0, 64, 8), r(0, 0, 64, 8), 8, 1.0, &mut BlurScratch::default());
+        let mut b = img(64, 8, |x, _| {
+            if x < 32 {
+                [0, 0, 0, 255]
+            } else {
+                [255, 0, 0, 255]
+            }
+        });
+        blur_rect(
+            &mut b,
+            64,
+            8,
+            r(0, 0, 64, 8),
+            r(0, 0, 64, 8),
+            8,
+            1.0,
+            &mut BlurScratch::default(),
+        );
         assert!(red(&b, 64, 0, 4) <= 2);
         assert!(red(&b, 64, 63, 4) >= 253);
         let mid = red(&b, 64, 31, 4);
         assert!((20..=235).contains(&mid), "edge pixel was {mid}");
-        assert!(red(&b, 64, 30, 4) < red(&b, 64, 33, 4), "gradient must rise left to right");
+        assert!(
+            red(&b, 64, 30, 4) < red(&b, 64, 33, 4),
+            "gradient must rise left to right"
+        );
     }
 
     #[test]
     fn writes_only_inside_rect_and_clip() {
-        let src = img(64, 8, |x, _| if x < 32 { [0, 0, 0, 255] } else { [255, 0, 0, 255] });
+        let src = img(64, 8, |x, _| {
+            if x < 32 {
+                [0, 0, 0, 255]
+            } else {
+                [255, 0, 0, 255]
+            }
+        });
         let mut b = src.clone();
-        blur_rect(&mut b, 64, 8, r(32, 0, 32, 8), r(0, 0, 64, 8), 8, 1.0, &mut BlurScratch::default());
+        blur_rect(
+            &mut b,
+            64,
+            8,
+            r(32, 0, 32, 8),
+            r(0, 0, 64, 8),
+            8,
+            1.0,
+            &mut BlurScratch::default(),
+        );
         for x in 0..32 {
             assert_eq!(red(&b, 64, x, 4), red(&src, 64, x, 4));
         }
         let mut b = src.clone();
-        blur_rect(&mut b, 64, 8, r(0, 0, 64, 8), r(0, 0, 32, 8), 8, 1.0, &mut BlurScratch::default());
+        blur_rect(
+            &mut b,
+            64,
+            8,
+            r(0, 0, 64, 8),
+            r(0, 0, 32, 8),
+            8,
+            1.0,
+            &mut BlurScratch::default(),
+        );
         for x in 32..64 {
             assert_eq!(red(&b, 64, x, 4), red(&src, 64, x, 4));
         }
@@ -291,20 +384,66 @@ mod tests {
     #[test]
     fn alpha_is_left_alone() {
         let mut b = img(16, 16, |x, _| [x as u8 * 10, 0, 0, 7]);
-        blur_rect(&mut b, 16, 16, r(0, 0, 16, 16), r(0, 0, 16, 16), 8, 1.0, &mut BlurScratch::default());
+        blur_rect(
+            &mut b,
+            16,
+            16,
+            r(0, 0, 16, 16),
+            r(0, 0, 16, 16),
+            8,
+            1.0,
+            &mut BlurScratch::default(),
+        );
         assert!(b.as_chunks::<4>().0.iter().all(|p| p[3] == 7));
     }
 
     #[test]
     fn strength_zero_is_a_no_op_and_half_is_between() {
-        let src = img(64, 8, |x, _| if x < 32 { [0, 0, 0, 255] } else { [255, 0, 0, 255] });
+        let src = img(64, 8, |x, _| {
+            if x < 32 {
+                [0, 0, 0, 255]
+            } else {
+                [255, 0, 0, 255]
+            }
+        });
         let mut none = src.clone();
-        blur_rect(&mut none, 64, 8, r(0, 0, 64, 8), r(0, 0, 64, 8), 8, 0.0, &mut BlurScratch::default());
+        blur_rect(
+            &mut none,
+            64,
+            8,
+            r(0, 0, 64, 8),
+            r(0, 0, 64, 8),
+            8,
+            0.0,
+            &mut BlurScratch::default(),
+        );
         assert_eq!(none, src);
         let (mut full, mut half) = (src.clone(), src.clone());
-        blur_rect(&mut full, 64, 8, r(0, 0, 64, 8), r(0, 0, 64, 8), 8, 1.0, &mut BlurScratch::default());
-        blur_rect(&mut half, 64, 8, r(0, 0, 64, 8), r(0, 0, 64, 8), 8, 0.5, &mut BlurScratch::default());
-        let (o, f, h) = (red(&src, 64, 30, 4) as i32, red(&full, 64, 30, 4) as i32, red(&half, 64, 30, 4) as i32);
+        blur_rect(
+            &mut full,
+            64,
+            8,
+            r(0, 0, 64, 8),
+            r(0, 0, 64, 8),
+            8,
+            1.0,
+            &mut BlurScratch::default(),
+        );
+        blur_rect(
+            &mut half,
+            64,
+            8,
+            r(0, 0, 64, 8),
+            r(0, 0, 64, 8),
+            8,
+            0.5,
+            &mut BlurScratch::default(),
+        );
+        let (o, f, h) = (
+            red(&src, 64, 30, 4) as i32,
+            red(&full, 64, 30, 4) as i32,
+            red(&half, 64, 30, 4) as i32,
+        );
         assert!((h - (o + f) / 2).abs() <= 2, "orig {o} full {f} half {h}");
     }
 
@@ -312,9 +451,36 @@ mod tests {
     fn odd_sizes_and_offscreen_rects_do_not_panic() {
         for radius in [1, 5, 6, 15, 16, 32] {
             let mut b = img(37, 23, |x, y| [(x * 7) as u8, (y * 11) as u8, 3, 255]);
-            blur_rect(&mut b, 37, 23, r(-5, -5, 100, 100), r(0, 0, 37, 23), radius, 1.0, &mut BlurScratch::default());
-            blur_rect(&mut b, 37, 23, r(30, 20, 50, 50), r(0, 0, 37, 23), radius, 1.0, &mut BlurScratch::default());
-            blur_rect(&mut b, 37, 23, r(10, 10, 1, 1), r(0, 0, 37, 23), radius, 1.0, &mut BlurScratch::default());
+            blur_rect(
+                &mut b,
+                37,
+                23,
+                r(-5, -5, 100, 100),
+                r(0, 0, 37, 23),
+                radius,
+                1.0,
+                &mut BlurScratch::default(),
+            );
+            blur_rect(
+                &mut b,
+                37,
+                23,
+                r(30, 20, 50, 50),
+                r(0, 0, 37, 23),
+                radius,
+                1.0,
+                &mut BlurScratch::default(),
+            );
+            blur_rect(
+                &mut b,
+                37,
+                23,
+                r(10, 10, 1, 1),
+                r(0, 0, 37, 23),
+                radius,
+                1.0,
+                &mut BlurScratch::default(),
+            );
         }
     }
 

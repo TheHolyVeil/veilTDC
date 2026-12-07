@@ -93,7 +93,12 @@ fn snap_of(w: &Window, wl: &WlSurface, focus: Option<&WlSurface>) -> Snap {
             });
             let st = t.current_state().states;
             use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as S;
-            (title, app_id, st.contains(S::Fullscreen), st.contains(S::Maximized))
+            (
+                title,
+                app_id,
+                st.contains(S::Fullscreen),
+                st.contains(S::Maximized),
+            )
         }
         WindowSurface::X11(x) => (x.title(), x.class(), x.is_fullscreen(), x.is_maximized()),
     };
@@ -108,11 +113,7 @@ fn snap_of(w: &Window, wl: &WlSurface, focus: Option<&WlSurface>) -> Snap {
 }
 
 /// `wl_output.enter`/`leave`-style events for the handle's client.
-fn output_events(
-    h: &ZwlrForeignToplevelHandleV1,
-    leave: Option<&Output>,
-    enter: Option<&Output>,
-) {
+fn output_events(h: &ZwlrForeignToplevelHandleV1, leave: Option<&Output>, enter: Option<&Output>) {
     let Some(client) = h.client() else { return };
     if let Some(o) = leave {
         for wo in o.client_outputs(&client) {
@@ -178,7 +179,10 @@ fn update(e: &mut Entry, new: &Snap, outputs: &[Output]) {
 /// Diff the live windows against what bound clients know. Call every loop
 /// tick; it rate-limits itself and does nothing while nobody is bound.
 pub(super) fn sync(state: &mut State) {
-    state.foreign_toplevel.managers.retain(wayland_server::Resource::is_alive);
+    state
+        .foreign_toplevel
+        .managers
+        .retain(wayland_server::Resource::is_alive);
     if state.foreign_toplevel.managers.is_empty() {
         state.foreign_toplevel.entries.clear();
         return;
