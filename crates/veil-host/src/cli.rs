@@ -440,7 +440,7 @@ pub fn run_cli() -> std::io::Result<()> {
         // where everything is now.
         if let Some(plan) = crate::output::take_display_plan() {
             apply_mode_plan(&mut *output, &plan);
-            publish_layout(&*output, &host, &geom, &plan);
+            publish_layout(&*output, &host, &geom, &plan.displays);
         }
 
         let cur_dpms = host.dpms_active().load(Ordering::Relaxed);
@@ -652,12 +652,9 @@ fn publish_layout(
 
 /// Switch every head whose mode differs from `plan`. A failed switch leaves
 /// that head on the mode it had.
-fn apply_mode_plan(
-    output: &mut dyn crate::output::OutputBackend,
-    plan: &std::collections::BTreeMap<String, veil_config::DisplayConfig>,
-) {
+fn apply_mode_plan(output: &mut dyn crate::output::OutputBackend, plan: &crate::output::DisplayPlan) {
     let heads = output.heads();
-    let (changes, warnings) = crate::output::modes::mode_changes(&heads, plan);
+    let (changes, warnings) = crate::output::modes::mode_changes(&heads, &plan.displays, &plan.exact_modes);
     for w in warnings {
         eprintln!("[veil-host] {w}");
     }

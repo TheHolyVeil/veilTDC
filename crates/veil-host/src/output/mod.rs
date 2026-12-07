@@ -26,22 +26,32 @@ pub use terminal::TerminalOutput;
 /// instead of a handle threaded through both sides.
 static GAMMA_QUEUE: std::sync::Mutex<Vec<(usize, Option<Vec<u16>>)>> = std::sync::Mutex::new(Vec::new());
 
-/// The newest `[display.*]` plan on its way from the compositor thread (config
-/// reload, and later wlr-output-management) to the output thread, which owns
-/// the displays. A single slot, newest wins: a plan always describes the
-/// whole wanted state, so an older one that was never applied is obsolete.
-static DISPLAY_PLAN: std::sync::Mutex<Option<std::collections::BTreeMap<String, veil_config::DisplayConfig>>> =
-    std::sync::Mutex::new(None);
+/// What the output thread should converge on: modes and layout.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DisplayPlan {
+    /// The `[display."NAME"]` tables: positions, and modes by `WxH@Hz`.
+    pub displays: std::collections::BTreeMap<String, veil_config::DisplayConfig>,
+    /// Exact mode picks, head name -> index into the head's listed modes.
+    /// These win over `displays[..].mode`: a whole-Hz `mode` string cannot
+    /// tell 59.94 from 60.00, a client of wlr-output-management can.
+    pub exact_modes: std::collections::BTreeMap<String, usize>,
+}
+
+/// The newest plan on its way from the compositor thread (config reload, and
+/// wlr-output-management) to the output thread, which owns the displays. A
+/// single slot, newest wins: a plan always describes the whole wanted state,
+/// so an older one that was never applied is obsolete.
+static DISPLAY_PLAN: std::sync::Mutex<Option<DisplayPlan>> = std::sync::Mutex::new(None);
 
 /// Ask the output thread to converge on `plan` (modes and layout).
-pub fn queue_display_plan(plan: std::collections::BTreeMap<String, veil_config::DisplayConfig>) {
+pub fn queue_display_plan(plan: DisplayPlan) {
     if let Ok(mut slot) = DISPLAY_PLAN.lock() {
         *slot = Some(plan);
     }
 }
 
 /// Take the pending plan, if any.
-pub fn take_display_plan() -> Option<std::collections::BTreeMap<String, veil_config::DisplayConfig>> {
+pub fn take_display_plan() -> Option<DisplayPlan> {
     DISPLAY_PLAN.lock().ok().and_then(|mut s| s.take())
 }
 

@@ -46,11 +46,16 @@ fn keys(h: &HeadInfo) -> Vec<ModeKey> {
 /// head not already on the wanted mode, plus a warning for each requested mode
 /// the display does not list. A head with no `mode` in the plan wants its
 /// automatic mode (`HeadInfo::auto`), so removing the key undoes it.
-pub fn mode_changes(heads: &[HeadInfo], plan: &BTreeMap<String, DisplayConfig>) -> (Vec<(usize, usize)>, Vec<String>) {
+pub fn mode_changes(
+    heads: &[HeadInfo],
+    plan: &BTreeMap<String, DisplayConfig>,
+    exact: &BTreeMap<String, usize>,
+) -> (Vec<(usize, usize)>, Vec<String>) {
     let mut changes = Vec::new();
     let mut warnings = Vec::new();
     for (i, h) in heads.iter().enumerate() {
         let wanted = match plan.get(&h.name).and_then(|d| d.mode) {
+            _ if exact.contains_key(&h.name) => exact[&h.name],
             Some(spec) => match find_mode(&keys(h), &spec) {
                 Some(idx) => idx,
                 None => {
@@ -134,7 +139,7 @@ mod tests {
     fn only_heads_that_are_not_already_on_the_wanted_mode_change() {
         let heads = [head("eDP-1", 0, 0), head("DP-1", 0, 0)];
         let p = plan(&[("eDP-1", Some(spec(2560, 1440, Some(144)))), ("DP-1", Some(spec(1920, 1080, Some(60))))]);
-        let (changes, warnings) = mode_changes(&heads, &p);
+        let (changes, warnings) = mode_changes(&heads, &p, &BTreeMap::new());
         assert_eq!(changes, vec![(1, 3)]);
         assert!(warnings.is_empty());
     }
@@ -142,24 +147,37 @@ mod tests {
     #[test]
     fn dropping_the_mode_key_goes_back_to_the_automatic_mode() {
         let heads = [head("DP-1", 3, 0)];
-        let (changes, _) = mode_changes(&heads, &plan(&[]));
+        let (changes, _) = mode_changes(&heads, &plan(&[]), &BTreeMap::new());
         assert_eq!(changes, vec![(0, 0)]);
-        let (changes, _) = mode_changes(&[head("DP-1", 0, 0)], &plan(&[]));
+        let (changes, _) = mode_changes(&[head("DP-1", 0, 0)], &plan(&[]), &BTreeMap::new());
         assert!(changes.is_empty());
     }
 
     #[test]
     fn an_unlisted_mode_warns_and_falls_back_to_automatic() {
         let heads = [head("DP-1", 3, 0)];
-        let (changes, warnings) = mode_changes(&heads, &plan(&[("DP-1", Some(spec(7680, 4320, None)))]));
+        let (changes, warnings) = mode_changes(&heads, &plan(&[("DP-1", Some(spec(7680, 4320, None)))]), &BTreeMap::new());
         assert_eq!(changes, vec![(0, 0)]);
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("DP-1") && warnings[0].contains("7680x4320"), "{warnings:?}");
     }
 
     #[test]
+    fn an_exact_pick_beats_the_whole_hz_mode_string() {
+        // The plan says 2560x1440@60 (which find_mode resolves to index 2),
+        // but a wlr client asked for the 59.951 Hz mode, index 1.
+        let p = plan(&[("DP-1", Some(spec(2560, 1440, Some(60))))]);
+        let exact: BTreeMap<String, usize> = [("DP-1".to_string(), 1)].into();
+        let (changes, warnings) = mode_changes(&[head("DP-1", 0, 0)], &p, &exact);
+        assert_eq!(changes, vec![(0, 1)]);
+        assert!(warnings.is_empty());
+        // Exact picks for heads already on that mode change nothing.
+        assert!(mode_changes(&[head("DP-1", 1, 0)], &p, &exact).0.is_empty());
+    }
+
+    #[test]
     fn unknown_names_in_the_plan_are_ignored() {
-        let (changes, warnings) = mode_changes(&[head("DP-1", 0, 0)], &plan(&[("HDMI-A-9", Some(spec(1280, 720, None)))]));
+        let (changes, warnings) = mode_changes(&[head("DP-1", 0, 0)], &plan(&[("HDMI-A-9", Some(spec(1280, 720, None)))]), &BTreeMap::new());
         assert!(changes.is_empty() && warnings.is_empty());
     }
 }

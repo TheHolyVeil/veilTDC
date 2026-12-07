@@ -31,3 +31,5 @@ shell   = ["dep:veil-bar", "dep:veil-notify", "dep:veil-power", "dep:veil-osd", 
 [dev-dependencies]
 veil-ui = { path = "../veil-ui" }
 tempfile = { workspace = true }
+wayland-client = { workspace = true }
+wayland-protocols-wlr = { workspace = true }

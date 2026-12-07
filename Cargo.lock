@@ -5186,6 +5186,8 @@ dependencies = [
  "veil-screenshot",
  "veil-settings",
  "veil-ui",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

@@ -817,6 +817,8 @@ pub fn run(
             foreign_toplevel::sync(&mut data.state);
             // Workspace list (ext-workspace-v1): same diff-and-notify idea.
             ext_workspace::sync(&mut data.state);
+            // An output-management `apply` that never took effect fails.
+            data.state.output_mgmt.expire_pending();
 
             // Copy-out: hosted client set clipboard → push to host compositor.
             // Deferred one tick because Smithay updates seat_data after new_selection returns.
