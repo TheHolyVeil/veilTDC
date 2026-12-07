@@ -133,7 +133,7 @@ impl Supervisor {
     /// compositor can show one OSD notice per failure.
     pub fn take_failed(&mut self) -> Vec<String> {
         let mut out = Vec::new();
-        for (name, r) in self.components.iter_mut() {
+        for (name, r) in &mut self.components {
             if matches!(r.state, SupervisorState::Failed { .. }) && !r.failed_announced {
                 r.failed_announced = true;
                 out.push(name.clone());
@@ -348,7 +348,7 @@ impl Supervisor {
     pub fn tick(&mut self, now: Instant) -> Vec<String> {
         let mut to_start = Vec::new();
 
-        for (name, record) in self.components.iter_mut() {
+        for (name, record) in &mut self.components {
             // Check if child process has exited
             if let Some(mut child) = record.child.take() {
                 match child.try_wait() {
@@ -537,8 +537,7 @@ mod tests {
             return false;
         }
         std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .map(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
-            .unwrap_or(false)
+            .is_ok_and(|s| !s.rsplit(')').next().unwrap_or("").trim_start().starts_with('Z'))
     }
 
     #[test]

@@ -375,7 +375,7 @@ pub fn run(
                 {
                     let text = String::from_utf8_lossy(&buf).into_owned();
                     if !text.is_empty() && text != last {
-                        last = text.clone();
+                        last.clone_from(&text);
                         last_image_hash = None;
                         if clipboard_tx.send(HostClip::Text(text)).is_err() {
                             break;
@@ -387,7 +387,7 @@ pub fn run(
             // No text on the host clipboard: look for an image instead. Reading
             // a whole image is far dearer than text, so only every 3rd tick,
             // and only once the host actually advertises an image type.
-            if tick % 3 != 0 {
+            if !tick.is_multiple_of(3) {
                 continue;
             }
             let image_mime = get_mime_types(ClipboardType::Regular, PasteSeat::Unspecified)
@@ -643,7 +643,7 @@ pub fn run(
         .supervisor
         .set_ipc_socket(data.state.ipc.path().clone());
     handle
-        .insert_source(listener_source, |stream, _, data| {
+        .insert_source(listener_source, |stream, (), data| {
             let _ = data
                 .display
                 .handle()
@@ -689,14 +689,14 @@ pub fn run(
         |_user_data| {},
     ) {
         Ok((xwayland, x_client)) => {
-            let xd = xwayland_display.clone();
+            let xd = xwayland_display;
             let wm_handle = handle.clone();
             // Client isn't Clone-relied-on here — Option::take() means this
             // works regardless, and degrades safely if Ready somehow fired
             // more than once (it shouldn't).
             let mut x_client = Some(x_client);
             handle
-                .insert_source(xwayland, move |event, _, data| match event {
+                .insert_source(xwayland, move |event, (), data| match event {
                     XWaylandEvent::Ready {
                         x11_socket,
                         display_number,
@@ -704,22 +704,19 @@ pub fn run(
                         tracing::info!("XWayland ready on DISPLAY=:{display_number}");
                         *xd.lock().unwrap() = Some(display_number);
                         XWAYLAND_DISPLAY.store(display_number, std::sync::atomic::Ordering::Relaxed);
-                        match x_client.take() {
-                            Some(client) => {
-                                match X11Wm::start_wm(wm_handle.clone(), x11_socket, client) {
-                                    Ok(wm) => {
-                                        tracing::info!("X11 window manager started");
-                                        data.state.xwm = Some(wm);
-                                    }
-                                    Err(e) => tracing::error!(
-                                        "X11Wm::start_wm failed: {e} — X11 apps will not work"
-                                    ),
+                        if let Some(client) = x_client.take() {
+                            match X11Wm::start_wm(wm_handle.clone(), x11_socket, client) {
+                                Ok(wm) => {
+                                    tracing::info!("X11 window manager started");
+                                    data.state.xwm = Some(wm);
                                 }
+                                Err(e) => tracing::error!(
+                                    "X11Wm::start_wm failed: {e} — X11 apps will not work"
+                                ),
                             }
-                            None => tracing::warn!(
-                                "XWaylandEvent::Ready fired more than once — ignoring"
-                            ),
-                        }
+                        } else { tracing::warn!(
+                            "XWaylandEvent::Ready fired more than once — ignoring"
+                        ); }
                     }
                     XWaylandEvent::Error => {
                         tracing::error!("XWayland startup failed");
@@ -746,7 +743,7 @@ pub fn run(
     let (mut acc_total, mut acc_total_max, mut acc_comp, mut acc_comp_max) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let (mut acc_comp_n, mut acc_serial) = (0u32, 0u64);
     handle
-        .insert_source(tick, move |_, _, data| {
+        .insert_source(tick, move |_, (), data| {
             let t_start = tick_trace.then(std::time::Instant::now);
             let slow_start = std::time::Instant::now();
             let serial_before = data.state.frame_serial;
@@ -762,7 +759,7 @@ pub fn run(
                 .collect();
             if !lost.is_empty() {
                 busy = true;
-                data.state.toplevels.retain(|t| t.alive());
+                data.state.toplevels.retain(types::Window::alive);
                 // S11: retile each monitor that lost a window, not only the
                 // active one, so a close elsewhere leaves no gap.
                 lost.sort_unstable();
@@ -779,7 +776,7 @@ pub fn run(
             // treats a not-found fullscreen surface as "nothing fullscreen", so
             // this is tidiness (no stale handle retained), not a correctness
             // fix. Every monitor has its own slot to check now.
-            for m in data.state.monitors.iter_mut() {
+            for m in &mut data.state.monitors {
                 if let Some(wl) = &m.fullscreen {
                     if !data
                         .state
@@ -796,7 +793,7 @@ pub fn run(
             // removed explicitly via unmapped_window/destroyed_window, this just
             // catches anything that slipped through without one firing.
             let before = data.state.floating.len();
-            data.state.floating.retain(|f| f.alive());
+            data.state.floating.retain(smithay::xwayland::X11Surface::alive);
             if data.state.floating.len() != before {
                 mark_dirty_full(&mut data.state);
             }

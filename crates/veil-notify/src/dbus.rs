@@ -167,7 +167,7 @@ pub(crate) fn extract_hints(mut hints: HashMap<String, OwnedVariant>) -> Hints {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 // ---------------------------------------------------------------------------
@@ -197,7 +197,7 @@ impl Notifications {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
     fn get_capabilities(&self) -> Vec<String> {
-        CAPABILITIES.iter().map(|s| s.to_string()).collect()
+        CAPABILITIES.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[allow(clippy::too_many_arguments)]

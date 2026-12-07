@@ -89,7 +89,7 @@ impl FontConfig {
                 .and_then(|x| x.as_array())
                 .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
                 .unwrap_or_default(),
-            size: v.get("size").and_then(|x| x.as_f64()).map_or(0.0, |x| x as f32),
+            size: v.get("size").and_then(serde_json::Value::as_f64).map_or(0.0, |x| x as f32),
             bold: v.get("weight").and_then(|x| x.as_str()) == Some("bold"),
         }
     }

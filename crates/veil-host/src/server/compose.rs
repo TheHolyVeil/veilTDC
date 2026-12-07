@@ -16,7 +16,7 @@ pub(crate) fn refocus_keyboard(state: &mut State) {
             .iter()
             .filter(|t| t.alive() && t.monitor == idx && t.workspace == ws)
             .nth(state.monitors[idx].layout.focused)
-            .and_then(|t| t.wl_surface())
+            .and_then(super::types::Window::wl_surface)
     });
     let serial = state.next_serial();
     let kb = state.keyboard.clone();
@@ -58,12 +58,12 @@ pub(super) fn toplevel_rect_for(state: &State, surface: &WlSurface) -> Option<(u
 /// reaches the popup's client, so the compositor must send `popup_done`.
 /// Newest popup first, so nested submenus unwind innermost-out.
 pub(super) fn dismiss_popup_grabs_on_press(state: &mut State, clicked: Option<WlSurface>) {
-    state.popup_grabs.retain(|p| p.alive());
+    state.popup_grabs.retain(smithay::wayland::shell::xdg::PopupSurface::alive);
     let Some(first) = state.popup_grabs.first() else {
         return;
     };
     let popup_client = first.wl_surface().client().map(|c| c.id());
-    let click_client = clicked.as_ref().and_then(|s| s.client()).map(|c| c.id());
+    let click_client = clicked.as_ref().and_then(wayland_server::Resource::client).map(|c| c.id());
     if popup_client.is_some() && popup_client == click_client {
         return;
     }
@@ -84,7 +84,7 @@ pub(super) fn dismiss_popup_grabs_on_press(state: &mut State, clicked: Option<Wl
 /// than one monitor to worry about, just applied to each of them now.
 pub(crate) fn mark_dirty_full(state: &mut State) {
     state.dirty = true;
-    for m in state.monitors.iter_mut() {
+    for m in &mut state.monitors {
         let full = Rect {
             x: 0,
             y: 0,
@@ -334,7 +334,9 @@ pub(super) fn composite_one_monitor(
             }
         }
     }
-    if !reused {
+    if reused {
+        FRAMES_PARTIAL.fetch_add(1, Ordering::Relaxed);
+    } else {
         frame_damage = Rect { x: 0, y: 0, w, h };
         if m.composite_buf.len() != needed {
             m.composite_buf.resize(needed, 0);
@@ -347,8 +349,6 @@ pub(super) fn composite_one_monitor(
             &FULL_NOREUSE
         };
         why.fetch_add(1, Ordering::Relaxed);
-    } else {
-        FRAMES_PARTIAL.fetch_add(1, Ordering::Relaxed);
     }
     // Every draw below is limited to this. On a full repaint it is the whole
     // output, which clips nothing.
@@ -413,7 +413,7 @@ pub(super) fn composite_one_monitor(
         .toplevels
         .iter()
         .filter(|t| t.alive() && t.monitor == idx && t.workspace == ws)
-        .map(|t| t.wl_surface())
+        .map(super::types::Window::wl_surface)
         .collect();
     let anim_now = std::time::Instant::now();
 
@@ -430,7 +430,7 @@ pub(super) fn composite_one_monitor(
                 .toplevels
                 .iter()
                 .filter(|t| t.alive() && t.monitor == idx && t.workspace == s.from_ws)
-                .map(|t| t.wl_surface())
+                .map(super::types::Window::wl_surface)
                 .collect();
             // If windows came or went since the switch, the saved rects no
             // longer line up with them; skip the outgoing side then.
@@ -595,7 +595,7 @@ pub(super) fn composite_one_monitor(
             .iter()
             .filter(|t| t.alive() && t.monitor == idx && t.workspace == ws)
             .find(|t| t.wl_surface().as_ref() == Some(fs))
-            .and_then(|t| t.wl_surface())
+            .and_then(super::types::Window::wl_surface)
         {
             blit_subtree(back, w, h, &state.surface_buffers, &surf, (in_dx, 0), clip);
             for (popup, off) in PopupManager::popups_for_surface(&surf) {
@@ -926,13 +926,13 @@ pub(super) fn composite_and_send(state: &mut State) {
         .toplevels
         .iter()
         .filter(|t| t.alive() && !locked)
-        .filter_map(|t| t.wl_surface())
+        .filter_map(super::types::Window::wl_surface)
         .chain(
             state
                 .floating
                 .iter()
                 .filter(|f| f.alive() && !locked)
-                .filter_map(|f| f.wl_surface()),
+                .filter_map(smithay::xwayland::X11Surface::wl_surface),
         )
         // Layer surfaces (bar etc.) need callbacks too or they never redraw.
         .chain(state.layer_outputs.iter().flat_map(|o| {

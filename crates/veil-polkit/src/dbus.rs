@@ -211,7 +211,7 @@ fn run_helper_loop(
                     success = true;
                     break 'session;
                 }
-                Ok(HelperEvent::Failure) | Ok(HelperEvent::Closed) => break 'session,
+                Ok(HelperEvent::Failure | HelperEvent::Closed) => break 'session,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break 'session,
             }
@@ -253,9 +253,7 @@ fn resolve_identity(identities: &[(String, HashMap<String, OwnedVariant>)]) -> S
             }
         }
     }
-    uzers::get_current_username()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "root".to_string())
+    uzers::get_current_username().map_or_else(|| "root".to_string(), |s| s.to_string_lossy().to_string())
 }
 
 /// The `(sa{sv})` subject PolicyKit wants for a login session.

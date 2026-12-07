@@ -180,7 +180,7 @@ pub(super) fn wallpaper_tick(state: &mut State) {
     if state
         .wallpaper_chooser
         .as_mut()
-        .is_some_and(|wc| wc.poll_thumbs())
+        .is_some_and(super::super::wallpaper_chooser::WallpaperChooser::poll_thumbs)
     {
         mark_dirty_full(state);
     }

@@ -17,7 +17,7 @@ pub const NAME: &str = "osd";
 /// The supervisor's limit is 10 s of silence; the bar and notify use 3 s too.
 pub const PING_EVERY: Duration = Duration::from_secs(3);
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Incoming {
     Hello { palette: Value, config: Value },
     Osd(OsdEvent),

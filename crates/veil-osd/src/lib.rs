@@ -30,7 +30,7 @@ use veil_ui::{
 pub fn run_osd() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).try_init().ok();
 
-    let socket = std::env::var("VEIL_IPC_SOCKET").map(PathBuf::from).unwrap_or_else(|_| veil_ipc::socket_path());
+    let socket = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
     let mut app = App::new();
     let mut backoff = Duration::from_secs(1);
     loop {

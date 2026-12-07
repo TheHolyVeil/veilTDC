@@ -33,3 +33,6 @@ veil-ui = { path = "../veil-ui" }
 tempfile = { workspace = true }
 wayland-client = { workspace = true }
 wayland-protocols-wlr = { workspace = true }
+
+[lints]
+workspace = true

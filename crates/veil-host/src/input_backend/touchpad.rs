@@ -219,11 +219,7 @@ impl Touchpad {
             3
         } else if self.tool_double {
             2
-        } else if self.tool_finger {
-            1
-        } else {
-            0
-        }
+        } else { u8::from(self.tool_finger) }
     }
 
     /// A BTN_TOUCH or BTN_TOOL_* event. Returns true if it was one of ours

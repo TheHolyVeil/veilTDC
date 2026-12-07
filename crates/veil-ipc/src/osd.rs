@@ -26,7 +26,7 @@ pub enum OsdKind {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OsdEvent {
     #[serde(default)]
     pub kind: OsdKind,

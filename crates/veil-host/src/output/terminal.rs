@@ -195,7 +195,7 @@ impl TerminalOutput {
                 })
                 .unwrap_or_else(|| compute_luma(rgba, w, h, cols, usable_rows));
                 if self.stable_luma.len() != luma.len() {
-                    self.stable_luma = luma.clone();
+                    self.stable_luma.clone_from(&luma);
                 }
                 apply_hysteresis(&mut self.stable_luma, &luma, 10);
                 let chars = luma_to_chars(&self.stable_luma, cols, usable_rows);

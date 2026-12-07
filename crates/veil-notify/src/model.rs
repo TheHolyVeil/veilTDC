@@ -181,7 +181,7 @@ pub struct NotifyArgs {
     pub expire_timeout: i32,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notification {
     pub id: u32,
     pub app_name: String,
@@ -270,7 +270,7 @@ mod tests {
     use super::*;
 
     fn strs(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
+        v.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

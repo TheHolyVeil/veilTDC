@@ -57,11 +57,11 @@ impl Widget for ClockWidget {
 
     fn update(&mut self, _now: Instant) -> bool {
         let current = self.now_string();
-        if current != self.last_rendered {
+        if current == self.last_rendered {
+            false
+        } else {
             self.last_rendered = current;
             true
-        } else {
-            false
         }
     }
 

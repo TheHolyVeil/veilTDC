@@ -54,11 +54,11 @@ impl BatteryWidget {
             .as_deref()
             .unwrap_or_else(|| Path::new("/sys/class/power_supply"));
         let new_info = read_battery_info(base);
-        if new_info != self.info {
+        if new_info == self.info {
+            false
+        } else {
             self.info = new_info;
             true
-        } else {
-            false
         }
     }
 }

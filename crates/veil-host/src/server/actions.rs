@@ -5,7 +5,7 @@ pub(super) fn focused_active_inhibitor(st: &State) -> Option<KeyboardShortcutsIn
     let focus = st.keyboard.current_focus()?;
     st.seat
         .keyboard_shortcuts_inhibitor_for_surface(&focus)
-        .filter(|i| i.is_active())
+        .filter(smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitor::is_active)
 }
 
 /// While shortcuts are inhibited, is this the escape chord (Alt+Shift+Escape)
@@ -90,9 +90,7 @@ pub(super) fn run_chord(state: &mut State, action: veil_config::ChordAction) {
         veil_config::ChordAction::Screenshot(kind) => {
             // The component is this same binary; use its own path so the key
             // works without `veil` being on PATH.
-            let exe = std::env::current_exe()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|_| "veil".into());
+            let exe = std::env::current_exe().map_or_else(|_| "veil".into(), |p| p.display().to_string());
             let exec = format!("{} shell screenshot {}", sh_quote(&exe), kind.as_str());
             spawn_command(&state.socket_name, &exec);
         }
@@ -186,7 +184,7 @@ pub(super) fn dispatch_action(state: &mut State, action: veil_config::Action) {
                 .iter()
                 .filter(|t| t.alive() && t.monitor == idx && t.workspace == ws)
                 .nth(focused)
-                .and_then(|t| t.wl_surface());
+                .and_then(super::types::Window::wl_surface);
             match (&state.monitors[idx].fullscreen, &focused_wl) {
                 // Already fullscreen on the focused window — toggle off.
                 (Some(fs), Some(f)) if fs == f => state.monitors[idx].fullscreen = None,

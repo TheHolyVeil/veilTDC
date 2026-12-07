@@ -61,7 +61,7 @@ pub(super) fn place_new_floaters(state: &mut State, idx: usize, ws: u8, area: Re
         .map(|(i, _)| i)
         .collect();
     let mut placed: Vec<(usize, Rect)> = Vec::new();
-    for &ti in live.iter() {
+    for &ti in &live {
         let tl = &state.toplevels[ti];
         if !tl.floating || tl.float_rect.is_some() {
             continue;
@@ -174,7 +174,7 @@ pub(super) fn relayout_monitor(state: &mut State, idx: usize) {
 
     let mut rects: Vec<Rect> = Vec::with_capacity(n);
     let mut next_tiled = tiled_rects.into_iter();
-    for tl in alive.iter() {
+    for tl in &alive {
         let r = if tl.floating {
             // Not placed yet (no buffer shown): a stand-in that is never drawn.
             tl.float_rect.unwrap_or_else(|| {

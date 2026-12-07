@@ -484,7 +484,7 @@ impl PointerHandler for State {
                     self.app.pointer(Pointer::Click { x: self.mouse.0, y: self.mouse.1 })
                 }
                 PointerEventKind::Axis { vertical, .. } => {
-                    let dy = if vertical.absolute != 0.0 { vertical.absolute } else { f64::from(vertical.discrete) * 15.0 };
+                    let dy = if vertical.absolute == 0.0 { f64::from(vertical.discrete) * 15.0 } else { vertical.absolute };
                     if dy == 0.0 {
                         Flow::Idle
                     } else {

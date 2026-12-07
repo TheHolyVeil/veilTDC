@@ -582,7 +582,7 @@ mod tests {
 
     #[test]
     fn launchers_are_normalised_and_checked() {
-        let a = |items: &[&str]| check("keybinds.apps", &EditValue::List(items.iter().map(|s| s.to_string()).collect()));
+        let a = |items: &[&str]| check("keybinds.apps", &EditValue::List(items.iter().map(std::string::ToString::to_string).collect()));
         assert_eq!(
             a(&["T foot", "Enter  kitty --single-instance", "=   calc"]),
             Ok(EditValue::List(vec!["t foot".into(), "enter kitty --single-instance".into(), "= calc".into()]))
@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn every_keybind_field_has_a_row_and_every_row_a_field() {
-        for (field, _) in KEYBIND_FIELDS.iter() {
+        for (field, _) in &KEYBIND_FIELDS {
             let d = find(&format!("keybinds.{field}")).unwrap_or_else(|| panic!("no row for keybinds.{field}"));
             assert_eq!(d.kind, Kind::Key);
         }

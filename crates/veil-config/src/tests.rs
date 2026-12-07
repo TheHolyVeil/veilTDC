@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod tests {
+mod env_tests {
     use crate::*;
 
     fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
@@ -430,7 +430,7 @@ mod lint_tests {
 
     #[test]
     fn a_typo_names_the_key_and_suggests_the_fix() {
-        let w = lint(r#"bar = { heigth = 40 }"#);
+        let w = lint(r"bar = { heigth = 40 }");
         assert_eq!(w.len(), 1);
         assert!(w[0].contains("bar.heigth") && w[0].contains("did you mean `height`"), "{w:?}");
         let w = lint(r#"thme = "nord""#);
@@ -608,7 +608,7 @@ mod blur_tests {
 
     #[test]
     fn keys_parse_and_radius_is_clamped() {
-        let c = parse(r#"blur = { enabled = false, radius = 99, windows = false }"#);
+        let c = parse(r"blur = { enabled = false, radius = 99, windows = false }");
         assert!(!c.enabled && !c.windows);
         assert_eq!(c.radius, 32);
         assert_eq!(parse("blur = { radius = 0 }").radius, 8);

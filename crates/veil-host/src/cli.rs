@@ -30,12 +30,10 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// reboot after a hard lock, taking the crash evidence with it).
 /// `$XDG_STATE_HOME/veil/veil.log`, falling back to `~/.local/state/...`.
 fn log_path() -> std::path::PathBuf {
-    let base = std::env::var("XDG_STATE_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
+    let base = std::env::var("XDG_STATE_HOME").map_or_else(|_| {
             let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
             std::path::PathBuf::from(home).join(".local/state")
-        });
+        }, std::path::PathBuf::from);
     base.join("veil").join("veil.log")
 }
 
@@ -212,7 +210,7 @@ pub fn run_cli() -> std::io::Result<()> {
     // pre-lockfile / -O instance on the default name still attaches fine).
     if append {
         let socket = if explicit_socket {
-            cfg.socket_name.clone()
+            cfg.socket_name
         } else {
             crate::lockfile::read_live()
                 .map(|info| info.socket_name)
@@ -351,8 +349,7 @@ pub fn run_cli() -> std::io::Result<()> {
     let n_monitors = output.monitor_count();
     let sizes: Vec<(u32, u32)> = (0..n_monitors).map(|i| output.get_size(i)).collect();
     eprintln!(
-        "[veil-host] output backend initialized: {} display(s) detected: {:?}",
-        n_monitors, sizes
+        "[veil-host] output backend initialized: {n_monitors} display(s) detected: {sizes:?}"
     );
 
     // Compositor started against a startup guess (terminal cell size, or
@@ -537,8 +534,7 @@ pub fn run_cli() -> std::io::Result<()> {
         if elapsed.as_secs_f32() >= 1.0 {
             let fps = fps_frame_count as f32 / elapsed.as_secs_f32();
             eprintln!(
-                "[veil-host] fps: {:.0}  compositor: {}x{}px",
-                fps, logged_w, logged_h
+                "[veil-host] fps: {fps:.0}  compositor: {logged_w}x{logged_h}px"
             );
             if loop_trace {
                 eprintln!(
@@ -775,8 +771,8 @@ fn cmd_probe() -> std::io::Result<()> {
     // you the truth about what `run` will actually pick.
     let veil_output_env = std::env::var("VEIL_OUTPUT").ok();
     let predicted_backend: &str = match veil_output_env.as_deref() {
-        Some("drm") | Some("kms") => "DRM/KMS (VEIL_OUTPUT forces it)",
-        Some("terminal") | Some("term") => "terminal (VEIL_OUTPUT forces it)",
+        Some("drm" | "kms") => "DRM/KMS (VEIL_OUTPUT forces it)",
+        Some("terminal" | "term") => "terminal (VEIL_OUTPUT forces it)",
         _ if compositor_mode => "terminal (nested compositor detected)",
         _ => match vcfg.output {
             veil_config::OutputPref::Terminal => "terminal (config.toml output=terminal)",
@@ -812,9 +808,7 @@ fn cmd_probe() -> std::io::Result<()> {
     println!(
         "config file     : {}",
         cfg_path
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "none (using defaults)".into())
+            .as_ref().map_or_else(|| "none (using defaults)".into(), |p| p.display().to_string())
     );
     println!("WAYLAND_DISPLAY : {wayland}");
     println!("DISPLAY         : {display}");

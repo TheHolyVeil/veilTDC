@@ -597,7 +597,7 @@ impl wayland_client::Dispatch<wl_region::WlRegion, ()> for ClientState {
         _: &mut Self,
         _: &wl_region::WlRegion,
         _: wl_region::Event,
-        _: &(),
+        (): &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

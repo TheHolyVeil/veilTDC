@@ -203,7 +203,7 @@ pub fn move_snap(outputs: &mut [Output], sel: usize, dx: i32, dy: i32) -> bool {
 /// to its right (or level with it) moves right, one to its left moves left.
 /// Gives up after a few rounds; [`overlapping`] then still reports it.
 pub fn resolve_overlaps(outputs: &mut [Output], changed: usize) {
-    for _ in 0..outputs.len() + 1 {
+    for _ in 0..=outputs.len() {
         let c = outputs[changed].rect();
         let Some(j) = (0..outputs.len()).find(|&j| j != changed && overlap(c, outputs[j].rect())) else { break };
         let other = outputs[j].rect();

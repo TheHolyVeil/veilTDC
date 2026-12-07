@@ -61,7 +61,7 @@ impl InputBackend for CrosstermInput {
                     // 600 ticks × 50ms = 30s, same cadence as before the
                     // poll interval changed (was 30_000 ticks × 1ms).
                     if idle_secs > 0 && tick.is_multiple_of(600) {
-                        eprintln!("[veil-host] input idle {}s", idle_secs);
+                        eprintln!("[veil-host] input idle {idle_secs}s");
                     }
                     continue;
                 }

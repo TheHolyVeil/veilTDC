@@ -133,7 +133,7 @@ pub(super) fn pick_focus(
             .iter()
             .filter(|t| t.alive() && t.monitor == monitor && t.workspace == ws)
             .find(|t| t.wl_surface().as_ref() == Some(fs))
-            .and_then(|t| t.wl_surface())
+            .and_then(super::types::Window::wl_surface)
             .map(|surf| (surf, (0.0, 0.0).into()));
     }
 
@@ -152,7 +152,7 @@ pub(super) fn pick_focus(
         .toplevels
         .iter()
         .filter(|t| t.alive() && t.monitor == monitor && t.workspace == ws)
-        .map(|t| t.wl_surface())
+        .map(super::types::Window::wl_surface)
         .collect();
     // Topmost first: floating windows, newest first, then the tiled ones.
     let order = crate::float::stacking_order(&state.monitors[monitor].layout_floating, live.len());

@@ -258,7 +258,7 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, (), State> for State {
         _dh: &DisplayHandle,
         _client: &Client,
         resource: New<ZwlrScreencopyManagerV1>,
-        _: &(),
+        (): &(),
         data_init: &mut DataInit<'_, State>,
     ) {
         data_init.init(resource, ());
@@ -271,7 +271,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, (), State> for State {
         _client: &Client,
         _manager: &ZwlrScreencopyManagerV1,
         request: zwlr_screencopy_manager_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, State>,
     ) {

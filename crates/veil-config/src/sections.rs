@@ -62,7 +62,7 @@ pub struct BarWeather {
     pub units: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarCustom {
     pub name: String,
     pub command: String,
@@ -89,7 +89,7 @@ impl Default for BarConfig {
 }
 
 /// The `[windows]` table: which windows float instead of tiling.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowsConfig {
     /// Extra float rules, matched case-insensitively against a window's
     /// app id: `"name"` (exact), `"prefix*"`, `"*suffix"`, or `"title:text"`
@@ -107,7 +107,7 @@ impl Default for WindowsConfig {
 }
 
 /// The `[notify]` table — the supervised notification daemon (`veil shell notify`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotifyConfig {
     /// Start the supervised `veil shell notify` with the session. Turn it off
     /// to run a different notification daemon: veil-notify queues behind an
@@ -130,7 +130,7 @@ impl Default for NotifyConfig {
 }
 
 /// The `[osd]` table — the supervised on-screen display (`veil shell osd`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OsdConfig {
     /// Start the supervised `veil shell osd` with the session. Off, or while
     /// it is down, the compositor draws its built-in OSD instead.
@@ -145,7 +145,7 @@ impl Default for OsdConfig {
 
 /// The `[polkit]` table — the supervised PolicyKit authentication agent
 /// (`veil shell polkit`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolkitConfig {
     /// Start the supervised agent with the session. Turn it off when another
     /// agent (DankMaterialShell's, polkit-gnome, ...) already handles prompts.
@@ -168,7 +168,7 @@ impl Default for PolkitConfig {
 /// windows = true
 /// namespaces = { "veil-bar" = false }
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlurConfig {
     /// Master switch. Off: no surface is blurred whatever it asks.
     pub enabled: bool,

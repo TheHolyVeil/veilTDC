@@ -28,14 +28,14 @@ const DEFAULT_ITEM_PATH: &str = "/StatusNotifierItem";
 // ─── data ────────────────────────────────────────────────────────────────────
 
 /// Premultiplied RGBA, the layout tiny-skia wants.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Icon {
     pub w: u32,
     pub h: u32,
     pub rgba: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayItem {
     pub bus: String,
     pub path: String,
@@ -230,7 +230,7 @@ impl Widget for SystrayWidget {
             return false;
         }
         self.seen = v;
-        let items = self.shared.items.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let items = self.shared.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         self.items = items
             .into_iter()
             .map(|it| {
@@ -264,25 +264,22 @@ impl Widget for SystrayWidget {
         let mut cx = x + m.pad * 0.5;
         self.slots.clear();
         for (item, icon) in &self.items {
-            match icon {
-                Some(ic) => {
-                    let s = size / ic.width().max(ic.height()) as f32;
-                    pixmap.draw_pixmap(
-                        0,
-                        0,
-                        ic.as_ref(),
-                        &PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() },
-                        Transform::from_row(s, 0.0, 0.0, s, cx, top),
-                        None,
-                    );
-                }
-                None => {
-                    // Placeholder: the first letter of the title on a pill.
-                    fill_rounded_rect(pixmap, cx, top, size, size, m.radius, theme.surface_hi);
-                    let letter: String = item.title.chars().next().unwrap_or('?').to_uppercase().collect();
-                    let (lw, _) = text.measure(&letter, Role::UI, m.small);
-                    text.draw(pixmap, &letter, cx + (size - lw) / 2.0, top + (size - m.small) / 2.0, Role::UI, m.small, theme.text);
-                }
+            if let Some(ic) = icon {
+                let s = size / ic.width().max(ic.height()) as f32;
+                pixmap.draw_pixmap(
+                    0,
+                    0,
+                    ic.as_ref(),
+                    &PixmapPaint { quality: FilterQuality::Bilinear, ..Default::default() },
+                    Transform::from_row(s, 0.0, 0.0, s, cx, top),
+                    None,
+                );
+            } else {
+                // Placeholder: the first letter of the title on a pill.
+                fill_rounded_rect(pixmap, cx, top, size, size, m.radius, theme.surface_hi);
+                let letter: String = item.title.chars().next().unwrap_or('?').to_uppercase().collect();
+                let (lw, _) = text.measure(&letter, Role::UI, m.small);
+                text.draw(pixmap, &letter, cx + (size - lw) / 2.0, top + (size - m.small) / 2.0, Role::UI, m.small, theme.text);
             }
             self.slots.push(Slot { x0: cx - x, x1: cx - x + size, bus: item.bus.clone(), path: item.path.clone() });
             cx += size + gap;
@@ -321,7 +318,7 @@ impl Watcher {
         };
         let key = key_of(&bus, &path);
         let added = {
-            let mut items = self.items.lock().unwrap_or_else(|e| e.into_inner());
+            let mut items = self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if items.contains(&key) {
                 false
             } else {
@@ -338,7 +335,7 @@ impl Watcher {
 
     #[zbus(property)]
     fn registered_status_notifier_items(&self) -> Vec<String> {
-        self.items.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     #[zbus(property)]
@@ -394,7 +391,7 @@ async fn connect() -> Option<(zbus::Connection, Source)> {
 
 async fn registered_items(conn: &zbus::Connection, source: &Source) -> Vec<String> {
     match source {
-        Source::Own(list) => list.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        Source::Own(list) => list.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
         Source::Remote => {
             let Ok(p) = zbus::Proxy::new(conn, WATCHER_NAME, WATCHER_PATH, WATCHER_NAME).await else {
                 return Vec::new();
@@ -461,7 +458,7 @@ async fn worker_loop(shared: Arc<Shared>, cmds: mpsc::Receiver<Cmd>) {
         // its own). Hidden items stay: they are alive, just not shown.
         if let Source::Own(list) = &source {
             if !dead.is_empty() {
-                list.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| !dead.contains(k));
+                list.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|k| !dead.contains(k));
             }
         }
         publish(&shared, items);
@@ -483,7 +480,7 @@ async fn worker_loop(shared: Arc<Shared>, cmds: mpsc::Receiver<Cmd>) {
 }
 
 fn publish(shared: &Shared, items: Vec<TrayItem>) {
-    let mut g = shared.items.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = shared.items.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if *g != items {
         *g = items;
         shared.version.fetch_add(1, Ordering::Release);

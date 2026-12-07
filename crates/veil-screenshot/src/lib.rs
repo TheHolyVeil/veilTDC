@@ -79,7 +79,7 @@ pub fn parse_args(args: &[String], cfg: &ScreenshotConfig) -> Result<Options, St
 /// `grim -g` geometry from a `window.focused` reply (`x`, `y`, `w`, `h` in
 /// global logical pixels).
 pub fn window_geometry(data: &serde_json::Value) -> Result<String, String> {
-    let num = |k: &str| data.get(k).and_then(|v| v.as_i64());
+    let num = |k: &str| data.get(k).and_then(serde_json::Value::as_i64);
     match (num("x"), num("y"), num("w"), num("h")) {
         (Some(x), Some(y), Some(w), Some(h)) if w > 0 && h > 0 => Ok(format!("{x},{y} {w}x{h}")),
         _ => Err("the compositor sent an unusable window rectangle".into()),
@@ -201,9 +201,7 @@ fn copy_to_clipboard(png: &[u8]) -> Result<(), String> {
 
 /// Ask the compositor for the focused window's rectangle.
 fn focused_window() -> Result<serde_json::Value, String> {
-    let sock = std::env::var("VEIL_IPC_SOCKET")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| veil_ipc::socket_path());
+    let sock = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
     let mut stream = UnixStream::connect(&sock).map_err(|e| format!("cannot reach the compositor at {}: {e}", sock.display()))?;
     stream.set_read_timeout(Some(Duration::from_secs(3))).map_err(|e| e.to_string())?;
 
@@ -320,7 +318,7 @@ mod tests {
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
+        a.iter().map(std::string::ToString::to_string).collect()
     }
 
     fn cfg() -> ScreenshotConfig {
@@ -410,7 +408,7 @@ mod tests {
     /// Needs a notification daemon on the session bus and shows a real toast:
     /// `cargo test -p veil-screenshot -- --ignored`.
     #[test]
-    #[ignore]
+    #[ignore = "needs a running notification daemon"]
     fn notify_reaches_a_running_daemon() {
         notify("Veil screenshot test", "Copied to clipboard\n/tmp/example.png").expect("a daemon answers Notify");
     }

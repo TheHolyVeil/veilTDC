@@ -322,7 +322,7 @@ mod import_tests {
         assert_eq!(&b[4..8], &c);
         assert_eq!(&b[8..12], &c);
 
-        let mut m = base.clone();
+        let mut m = base;
         blend_rect(&mut m, 4, r, c, 0.5);
         assert!((100..=110).contains(&m[4]), "got {}", m[4]);
         // Outside the rect nothing moves.

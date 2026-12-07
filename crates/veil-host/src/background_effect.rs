@@ -137,7 +137,7 @@ impl GlobalDispatch<ExtBackgroundEffectManagerV1, (), State> for State {
         _dh: &DisplayHandle,
         _client: &Client,
         resource: New<ExtBackgroundEffectManagerV1>,
-        _: &(),
+        (): &(),
         data_init: &mut DataInit<'_, State>,
     ) {
         let manager = data_init.init(resource, ());
@@ -151,7 +151,7 @@ impl Dispatch<ExtBackgroundEffectManagerV1, (), State> for State {
         _client: &Client,
         res: &ExtBackgroundEffectManagerV1,
         request: ext_background_effect_manager_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, State>,
     ) {
@@ -194,7 +194,7 @@ impl Dispatch<ExtBackgroundEffectSurfaceV1, (), State> for State {
         _client: &Client,
         res: &ExtBackgroundEffectSurfaceV1,
         request: ext_background_effect_surface_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
@@ -231,7 +231,7 @@ impl Dispatch<ExtBackgroundEffectSurfaceV1, (), State> for State {
         state: &mut State,
         _client: smithay::reexports::wayland_server::backend::ClientId,
         res: &ExtBackgroundEffectSurfaceV1,
-        _: &(),
+        (): &(),
     ) {
         state.background_effect.remove_effect_object(&res.id());
     }

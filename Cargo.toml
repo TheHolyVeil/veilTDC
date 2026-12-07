@@ -83,3 +83,27 @@ strip         = true
 inherits  = "release"
 opt-level = "z"
 
+# Opt-in pedantic/nursery lints that the tree is already clean on.
+# Every member crate inherits these via `[lints] workspace = true`.
+[workspace.lints.clippy]
+uninlined_format_args = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+explicit_iter_loop = "warn"
+map_unwrap_or = "warn"
+ignored_unit_patterns = "warn"
+unnested_or_patterns = "warn"
+derive_partial_eq_without_eq = "warn"
+assigning_clones = "warn"
+bool_to_int_with_if = "warn"
+manual_string_new = "warn"
+range_plus_one = "warn"
+tuple_array_conversions = "warn"
+needless_raw_string_hashes = "warn"
+equatable_if_let = "warn"
+if_not_else = "warn"
+stable_sort_primitive = "warn"
+format_push_string = "warn"
+ignore_without_reason = "warn"
+unused_peekable = "warn"
+iter_with_drain = "warn"

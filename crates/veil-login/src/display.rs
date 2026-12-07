@@ -190,7 +190,7 @@ mod tests {
 
     /// Hardware check: `cargo test -p veil-login live_probe -- --ignored --nocapture`
     #[test]
-    #[ignore]
+    #[ignore = "needs real display hardware"]
     fn live_probe() {
         let outs = probe();
         for o in &outs {

@@ -35,7 +35,7 @@ pub fn edits_from_args(args: &Value) -> Result<Vec<Edit>, String> {
         Some(_) => return Err(format!("`set` must be an object of path: value. {USAGE}")),
     };
 
-    let mut edits = Vec::with_capacity(unset.len() + set.map_or(0, |m| m.len()));
+    let mut edits = Vec::with_capacity(unset.len() + set.map_or(0, serde_json::Map::len));
     for path in unset {
         let path = path.as_str().ok_or_else(|| format!("`unset` entries must be strings. {USAGE}"))?;
         edits.push(Edit::Unset(path.to_string()));

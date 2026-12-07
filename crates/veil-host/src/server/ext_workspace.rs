@@ -250,7 +250,7 @@ impl GlobalDispatch<ExtWorkspaceManagerV1, (), State> for State {
         dh: &DisplayHandle,
         _client: &Client,
         resource: New<ExtWorkspaceManagerV1>,
-        _: &(),
+        (): &(),
         data_init: &mut DataInit<'_, State>,
     ) {
         let manager = data_init.init(resource, ());
@@ -271,7 +271,7 @@ impl Dispatch<ExtWorkspaceManagerV1, (), State> for State {
         client: &Client,
         manager: &ExtWorkspaceManagerV1,
         request: ext_workspace_manager_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
@@ -310,7 +310,7 @@ impl Dispatch<ExtWorkspaceHandleV1, (usize, u8), State> for State {
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        if let ext_workspace_handle_v1::Request::Activate = request {
+        if matches!(request, ext_workspace_handle_v1::Request::Activate) {
             let p = &mut state.ext_workspace.pending;
             if p.len() >= MAX_PENDING {
                 p.remove(0);

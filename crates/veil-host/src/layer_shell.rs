@@ -216,7 +216,7 @@ mod tests {
     use super::*;
 
     fn policy_with(ns: &[&str]) -> LayerPolicy {
-        LayerPolicy { trusted_namespaces: ns.iter().map(|s| s.to_string()).collect() }
+        LayerPolicy { trusted_namespaces: ns.iter().map(std::string::ToString::to_string).collect() }
     }
 
     #[test]

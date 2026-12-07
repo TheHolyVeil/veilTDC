@@ -50,7 +50,7 @@ fn default_units() -> String {
 
 /// One `custom:<name>` widget: run `command` every `interval` seconds and
 /// show the first line of its output.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomWidget {
     pub name: String,
     pub command: String,

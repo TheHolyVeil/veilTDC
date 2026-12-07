@@ -54,7 +54,7 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
             Ok(cfg) => cfg,
             Err(e) => {
                 let short_err = e.lines().next().unwrap_or("Syntax error").to_string();
-                eprintln!("[config] failed to parse {:?}: {}", p, e);
+                eprintln!("[config] failed to parse {p:?}: {e}");
                 state.show_osd("CONFIG ERROR", short_err, None, Duration::from_secs(4));
                 return;
             }
@@ -66,7 +66,7 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
         .as_ref()
         .and_then(|p| std::fs::metadata(p).ok())
         .and_then(|m| m.modified().ok());
-    state.config_path = path.clone();
+    state.config_path.clone_from(&path);
 
     state.keybinds = new_cfg.keybinds;
     state.float_rules = new_cfg.windows.float;

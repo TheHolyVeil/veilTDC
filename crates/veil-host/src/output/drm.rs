@@ -171,19 +171,15 @@ fn pick_mode(modes: &[drm::control::Mode], refresh: veil_config::RefreshPref) ->
         RefreshPref::Preferred => first,
         RefreshPref::Max => same_size().max_by_key(|m| mode_mhz(m)).copied()?,
         RefreshPref::Hz(n) => {
-            match same_size()
+            if let Some(m) = same_size()
                 .filter(|m| m.vrefresh() == n)
-                .max_by_key(|m| mode_mhz(m))
-            {
-                Some(m) => *m,
-                None => {
-                    eprintln!(
-                        "[veil-host] DRM: no {}x{}@{n}Hz mode, using the preferred mode",
-                        first.size().0,
-                        first.size().1
-                    );
-                    first
-                }
+                .max_by_key(|m| mode_mhz(m)) { *m } else {
+                eprintln!(
+                    "[veil-host] DRM: no {}x{}@{n}Hz mode, using the preferred mode",
+                    first.size().0,
+                    first.size().1
+                );
+                first
             }
         }
     };
@@ -386,12 +382,9 @@ impl DrmOutput {
         let mut errs = Vec::new();
 
         for con in &connected {
-            let auto = match pick_mode(con.modes(), refresh) {
-                Some(m) => m,
-                None => {
-                    errs.push(format!("{:?}: no modes", con.handle()));
-                    continue;
-                }
+            let auto = if let Some(m) = pick_mode(con.modes(), refresh) { m } else {
+                errs.push(format!("{:?}: no modes", con.handle()));
+                continue;
             };
             let name = connector_name(con.interface(), con.interface_id());
             // A `[display."NAME"] mode` the display really lists wins over the
@@ -399,12 +392,9 @@ impl DrmOutput {
             let mode = match displays.get(&name).and_then(|d| d.mode) {
                 Some(spec) => {
                     let keys: Vec<modes::ModeKey> = con.modes().iter().map(mode_key).collect();
-                    match modes::find_mode(&keys, &spec) {
-                        Some(i) => con.modes()[i],
-                        None => {
-                            eprintln!("[veil-host] DRM: {name} lists no {spec} mode, using the automatic one");
-                            auto
-                        }
+                    if let Some(i) = modes::find_mode(&keys, &spec) { con.modes()[i] } else {
+                        eprintln!("[veil-host] DRM: {name} lists no {spec} mode, using the automatic one");
+                        auto
                     }
                 }
                 None => auto,
@@ -424,12 +414,9 @@ impl DrmOutput {
                 .filter_map(|enc| card.get_encoder(enc).ok())
                 .flat_map(|info| res.filter_crtcs(info.possible_crtcs()))
                 .find(|c| !claimed.contains(c));
-            let crtc = match crtc {
-                Some(c) => c,
-                None => {
-                    errs.push(format!("{:?}: no free CRTC", con.handle()));
-                    continue;
-                }
+            let crtc = if let Some(c) = crtc { c } else {
+                errs.push(format!("{:?}: no free CRTC", con.handle()));
+                continue;
             };
 
             let (mw, mh) = mode.size();
@@ -487,7 +474,7 @@ impl DrmOutput {
                     connected: true,
                     last_probe: std::time::Instant::now(),
                     modeset_err: 0,
-                    gamma_size: card.get_crtc(crtc).map(|i| i.gamma_length()).unwrap_or(0),
+                    gamma_size: card.get_crtc(crtc).map_or(0, |i| i.gamma_length()),
                     gamma: None,
                 })
             })();
@@ -673,7 +660,11 @@ impl OutputBackend for DrmOutput {
             h: 0,
         };
 
-        if !self.monitors[monitor].flip_pending {
+        if self.monitors[monitor].flip_pending {
+            // render_frame ran, blit happened, page_flip deferred until VBLANK clears flip_pending.
+            self.monitors[monitor].needs_flip = true;
+            self.flip_skipped += 1;
+        } else {
             let card = &self.cards[card_idx];
             let crtc = self.monitors[monitor].crtc;
             let fb = self.monitors[monitor].fbs[back];
@@ -705,10 +696,6 @@ impl OutputBackend for DrmOutput {
                     }
                 }
             }
-        } else {
-            // render_frame ran, blit happened, page_flip deferred until VBLANK clears flip_pending.
-            self.monitors[monitor].needs_flip = true;
-            self.flip_skipped += 1;
         }
         let t_flip1 = self.trace.then(std::time::Instant::now);
 
@@ -1105,12 +1092,9 @@ impl DrmOutput {
             return Ok(());
         }
         let identity;
-        let ramp: &[u16] = match &m.gamma {
-            Some(r) => r,
-            None => {
-                identity = identity_ramp(size);
-                &identity
-            }
+        let ramp: &[u16] = if let Some(r) = &m.gamma { r } else {
+            identity = identity_ramp(size);
+            &identity
         };
         let (r, rest) = ramp.split_at(size);
         let (g, b) = rest.split_at(size);

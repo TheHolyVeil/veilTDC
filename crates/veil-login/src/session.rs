@@ -66,7 +66,7 @@ fn from_desktop_file(path: &Path) -> Option<SessionEntry> {
 /// mid-token codes (`--file=%f`) are caught and `%%` is not mistakenly dropped.
 fn clean_exec(exec: &str) -> String {
     let mut out = String::with_capacity(exec.len());
-    let mut chars = exec.chars().peekable();
+    let mut chars = exec.chars();
     while let Some(c) = chars.next() {
         if c == '%' {
             match chars.next() {

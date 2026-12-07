@@ -63,8 +63,7 @@ pub(super) fn parse_font(root: &Table, default: &FontSettings) -> FontSettings {
                     .filter(|s| *s > 0.0)
                     .map(|s| (s as f32).clamp(8.0, 48.0)),
                 weight: string(t, "weight")
-                    .map(|s| FontWeight::from_str(&s))
-                    .unwrap_or(default.weight),
+                    .map_or(default.weight, |s| FontWeight::from_str(&s)),
             }
         }
         _ => default.clone(),
@@ -137,8 +136,7 @@ pub(super) fn parse_idle(root: &Table, default: &IdleConfig) -> IdleConfig {
         return default.clone();
     };
     let lid_action = string(it, "lid_action")
-        .map(|s| LidAction::parse_str(&s))
-        .unwrap_or(default.lid_action);
+        .map_or(default.lid_action, |s| LidAction::parse_str(&s));
 
     IdleConfig {
         enabled: get_bool(it, "enabled", default.enabled),
@@ -154,7 +152,7 @@ pub(super) fn parse_keyboard(root: &Table, default: &KeyboardConfig) -> Keyboard
         return default.clone();
     };
     let text = |key: &str, d: &str| {
-        string(kt, key).map(|s| s.trim().to_string()).unwrap_or_else(|| d.to_string())
+        string(kt, key).map_or_else(|| d.to_string(), |s| s.trim().to_string())
     };
     KeyboardConfig {
         layout: text("layout", &default.layout),
@@ -252,8 +250,7 @@ pub(super) fn parse_bar(root: &Table, default: &BarConfig) -> BarConfig {
     };
     let enabled = get_bool(bt, "enabled", default.enabled);
     let position = string(bt, "position")
-        .map(|s| BarPosition::from_str(&s))
-        .unwrap_or(default.position);
+        .map_or(default.position, |s| BarPosition::from_str(&s));
     let shell = get_bool(bt, "shell", default.shell);
 
     let height = uint32(bt, "height").filter(|h| *h > 0).unwrap_or(default.height);
@@ -300,7 +297,7 @@ pub(super) fn parse_bar(root: &Table, default: &BarConfig) -> BarConfig {
         }
         custom.sort_by(|a, b| a.name.cmp(&b.name));
     } else {
-        custom = default.custom.clone();
+        custom.clone_from(&default.custom);
     }
 
     BarConfig {

@@ -151,8 +151,7 @@ pub(super) fn layer_commit(state: &mut State, surface: &WlSurface) -> Option<usi
     let initial_sent = with_states(surface, |s| {
         s.data_map
             .get::<LayerSurfaceData>()
-            .map(|d| d.lock().unwrap().initial_configure_sent)
-            .unwrap_or(false)
+            .is_some_and(|d| d.lock().unwrap().initial_configure_sent)
     });
     if !initial_sent {
         layer.layer_surface().send_configure();
@@ -311,28 +310,25 @@ pub(super) fn layer_click_focus(state: &mut State) -> bool {
         .pointer
         .current_focus()
         .and_then(|s| find_layer_for_surface(state, &s));
-    match hit {
-        Some(ls) => {
-            if ls.cached_state().keyboard_interactivity != WlrKbd::None {
-                let s = ls.wl_surface().clone();
-                if state.keyboard.current_focus().as_ref() != Some(&s) {
-                    let serial = state.next_serial();
-                    let kb = state.keyboard.clone();
-                    kb.set_focus(state, Some(s), serial);
-                }
+    if let Some(ls) = hit {
+        if ls.cached_state().keyboard_interactivity != WlrKbd::None {
+            let s = ls.wl_surface().clone();
+            if state.keyboard.current_focus().as_ref() != Some(&s) {
+                let serial = state.next_serial();
+                let kb = state.keyboard.clone();
+                kb.set_focus(state, Some(s), serial);
             }
-            true
         }
-        None => {
-            let on_layer = state
-                .keyboard
-                .current_focus()
-                .is_some_and(|f| find_layer_for_surface(state, &f).is_some());
-            if on_layer {
-                refocus_keyboard(state);
-            }
-            false
+        true
+    } else {
+        let on_layer = state
+            .keyboard
+            .current_focus()
+            .is_some_and(|f| find_layer_for_surface(state, &f).is_some());
+        if on_layer {
+            refocus_keyboard(state);
         }
+        false
     }
 }
 
@@ -465,8 +461,7 @@ pub(super) fn blit_layers_animated(
             let id = ls.wl_surface().id();
             let alpha = fades
                 .get(&id)
-                .map(|f| f.alpha.value(now))
-                .unwrap_or(1.0);
+                .map_or(1.0, |f| f.alpha.value(now));
                 if let Some(b) = blur.as_deref_mut().filter(|b| b.cfg.layer_allowed(ls.namespace())) {
                 blur_behind(back, w, h, b, ls.wl_surface(), (g.loc.x, g.loc.y), layer_bounds(cache, ls.wl_surface(), (g.loc.x, g.loc.y)), clip, alpha);
             }
@@ -538,7 +533,7 @@ pub(super) fn blur_footprints(state: &State, idx: usize) -> Vec<Rect> {
             .toplevels
             .iter()
             .filter(|t| t.alive() && t.monitor == idx && t.workspace == m.active_workspace)
-            .map(|t| t.wl_surface());
+            .map(super::types::Window::wl_surface);
         for (i, surf) in surfs.enumerate() {
             let Some(surf) = surf else { continue };
             let r = m.layout_rects.get(i).copied().unwrap_or(Rect { x: 0, y: 0, w, h });
@@ -688,7 +683,7 @@ pub(super) fn window_anim_tick(state: &mut State) -> bool {
     // Workspace slides (Sector 4): a finished one is cleared, and one more
     // frame is queued so the new workspace lands exactly in place.
     let mut sliding = false;
-    for m in state.monitors.iter_mut() {
+    for m in &mut state.monitors {
         match &m.ws_slide {
             Some(s) if s.anim.is_busy(now) => sliding = true,
             Some(_) => {

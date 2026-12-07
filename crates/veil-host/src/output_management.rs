@@ -78,7 +78,7 @@ pub fn displays_json(heads: &[HeadInfo]) -> serde_json::Value {
 /// report as disabled).
 const VERSION: u32 = 4;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModeInfo {
     pub width: i32,
     pub height: i32,
@@ -87,7 +87,7 @@ pub struct ModeInfo {
 }
 
 /// Backend-side snapshot of one output.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadInfo {
     pub name: String,
     pub description: String,
@@ -394,7 +394,7 @@ impl GlobalDispatch<ZwlrOutputManagerV1, (), State> for State {
         dh: &DisplayHandle,
         client: &Client,
         resource: New<ZwlrOutputManagerV1>,
-        _: &(),
+        (): &(),
         data_init: &mut DataInit<'_, State>,
     ) {
         let manager = data_init.init(resource, ());
@@ -415,7 +415,7 @@ impl Dispatch<ZwlrOutputManagerV1, (), State> for State {
         _client: &Client,
         manager: &ZwlrOutputManagerV1,
         request: zwlr_output_manager_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, State>,
     ) {
@@ -518,10 +518,10 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, ConfigHeadData, State> for State {
                     st.refuse("scaling a display is not supported");
                 }
             }
-            R::SetAdaptiveSync { state } => {
-                if state != wayland_server::WEnum::Value(zwlr_output_head_v1::AdaptiveSyncState::Disabled) {
-                    st.refuse("adaptive sync is not supported");
-                }
+            R::SetAdaptiveSync { state }
+                if state != wayland_server::WEnum::Value(zwlr_output_head_v1::AdaptiveSyncState::Disabled) =>
+            {
+                st.refuse("adaptive sync is not supported");
             }
             _ => {}
         }
@@ -689,7 +689,7 @@ mod tests {
         let h = heads();
         let expect = vec![("eDP-1".to_string(), 0, (0, 0)), ("DP-1".to_string(), 1, (1920, 0))];
         assert!(!satisfied(&expect, &h), "DP-1 is still on mode 0");
-        let mut moved = h.clone();
+        let mut moved = h;
         moved[1].current = 1;
         assert!(satisfied(&expect, &moved));
         moved[1].position = (0, 0);

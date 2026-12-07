@@ -208,10 +208,10 @@ impl Core {
         let resident = n.resident;
         self.effects.push(Effect::Action { id, key: key.to_string() });
         self.store.mark_read(id);
-        if !resident {
-            self.close_toast(id, CloseReason::Dismissed, now);
-        } else {
+        if resident {
             self.after(now);
+        } else {
+            self.close_toast(id, CloseReason::Dismissed, now);
         }
     }
 
@@ -390,7 +390,7 @@ mod tests {
                 NotifyArgs {
                     app_name: self.app.into(),
                     summary: self.summary.into(),
-                    actions: self.actions.iter().map(|s| s.to_string()).collect(),
+                    actions: self.actions.iter().map(std::string::ToString::to_string).collect(),
                     expire_timeout: self.timeout,
                     hints: Hints { urgency: self.urgency, transient: self.transient, resident: self.resident, ..Hints::default() },
                     ..NotifyArgs::default()

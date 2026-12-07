@@ -9,3 +9,6 @@ tiny-skia = { workspace = true }
 tracing   = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[lints]
+workspace = true

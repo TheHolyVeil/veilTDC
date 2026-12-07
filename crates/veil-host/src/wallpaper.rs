@@ -221,7 +221,7 @@ fn load_scaled(
     bg: [u8; 4],
 ) -> Result<Vec<Layer>, String> {
     let mut reader = image::ImageReader::open(path)
-        .and_then(|r| r.with_guessed_format())
+        .and_then(image::ImageReader::with_guessed_format)
         .map_err(|e| e.to_string())?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DIM);

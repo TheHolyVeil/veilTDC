@@ -28,3 +28,6 @@ futures-lite           = { workspace = true }
 [dev-dependencies]
 tempfile               = { workspace = true }
 veil-config            = { path = "../veil-config" }
+
+[lints]
+workspace = true

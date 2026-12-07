@@ -263,22 +263,22 @@ impl XwmHandler for LoopData {
         self.state.xwm_state(xwm)
     }
     fn new_window(&mut self, xwm: XwmId, window: X11Surface) {
-        self.state.new_window(xwm, window)
+        self.state.new_window(xwm, window);
     }
     fn new_override_redirect_window(&mut self, xwm: XwmId, window: X11Surface) {
-        self.state.new_override_redirect_window(xwm, window)
+        self.state.new_override_redirect_window(xwm, window);
     }
     fn map_window_request(&mut self, xwm: XwmId, window: X11Surface) {
-        self.state.map_window_request(xwm, window)
+        self.state.map_window_request(xwm, window);
     }
     fn mapped_override_redirect_window(&mut self, xwm: XwmId, window: X11Surface) {
-        self.state.mapped_override_redirect_window(xwm, window)
+        self.state.mapped_override_redirect_window(xwm, window);
     }
     fn unmapped_window(&mut self, xwm: XwmId, window: X11Surface) {
-        self.state.unmapped_window(xwm, window)
+        self.state.unmapped_window(xwm, window);
     }
     fn destroyed_window(&mut self, xwm: XwmId, window: X11Surface) {
-        self.state.destroyed_window(xwm, window)
+        self.state.destroyed_window(xwm, window);
     }
     fn configure_request(
         &mut self,
@@ -291,7 +291,7 @@ impl XwmHandler for LoopData {
         reorder: Option<Reorder>,
     ) {
         self.state
-            .configure_request(xwm, window, x, y, w, h, reorder)
+            .configure_request(xwm, window, x, y, w, h, reorder);
     }
     fn configure_notify(
         &mut self,
@@ -300,13 +300,13 @@ impl XwmHandler for LoopData {
         geometry: Rectangle<i32, Logical>,
         above: Option<X11Window>,
     ) {
-        self.state.configure_notify(xwm, window, geometry, above)
+        self.state.configure_notify(xwm, window, geometry, above);
     }
     fn resize_request(&mut self, xwm: XwmId, window: X11Surface, button: u32, edges: ResizeEdge) {
-        XwmHandler::resize_request(&mut self.state, xwm, window, button, edges)
+        XwmHandler::resize_request(&mut self.state, xwm, window, button, edges);
     }
     fn move_request(&mut self, xwm: XwmId, window: X11Surface, button: u32) {
-        XwmHandler::move_request(&mut self.state, xwm, window, button)
+        XwmHandler::move_request(&mut self.state, xwm, window, button);
     }
 }
 

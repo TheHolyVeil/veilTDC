@@ -326,7 +326,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 fn write_atomic(target: &Path, data: &str) -> std::io::Result<()> {
     let dir = target.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "config.toml".into());
+    let name = target.file_name().map_or_else(|| "config.toml".into(), |n| n.to_string_lossy().into_owned());
     let tmp = dir.join(format!(".{name}.veil-tmp-{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
 
@@ -492,7 +492,7 @@ mod tests {
     }
 
     fn launchers(items: &[&str]) -> EditValue {
-        EditValue::List(items.iter().map(|s| s.to_string()).collect())
+        EditValue::List(items.iter().map(std::string::ToString::to_string).collect())
     }
 
     #[test]

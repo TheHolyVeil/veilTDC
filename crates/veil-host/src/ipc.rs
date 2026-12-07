@@ -158,7 +158,7 @@ impl IpcServer {
     pub fn flush_outgoing(&mut self) {
         let mut to_remove = Vec::new();
 
-        for (&id, client) in self.clients.iter_mut() {
+        for (&id, client) in &mut self.clients {
             if client.outgoing.len() > MAX_SUBSCRIBER_QUEUE {
                 tracing::warn!("Dropping slow IPC client {id}: queue exceeds 1 MiB limit");
                 to_remove.push(id);
@@ -200,7 +200,7 @@ impl IpcServer {
         let mut to_remove = Vec::new();
         let mut buf = [0u8; 8192];
 
-        for (&id, client) in self.clients.iter_mut() {
+        for (&id, client) in &mut self.clients {
             loop {
                 match client.stream.read(&mut buf) {
                     Ok(0) => {
@@ -271,7 +271,7 @@ impl IpcServer {
         };
 
         let mut to_drop = Vec::new();
-        for (&id, client) in self.clients.iter_mut() {
+        for (&id, client) in &mut self.clients {
             if client.subscriptions.contains(topic) {
                 if client.outgoing.len() + bytes.len() > MAX_SUBSCRIBER_QUEUE {
                     to_drop.push(id);
@@ -345,7 +345,7 @@ impl IpcServer {
                     return None;
                 }
                 if let Some(client) = self.clients.get_mut(&client_id) {
-                    client.name = Some(name.clone());
+                    client.name = Some(name);
                 }
                 let reply = ServerMessage::Hello {
                     version: PROTOCOL_VERSION,
@@ -439,7 +439,7 @@ mod tests {
         client.set_read_timeout(Some(std::time::Duration::from_millis(500))).unwrap();
         server.poll_incoming();
         let id = *server.clients.keys().max().unwrap();
-        let sub = ClientMessage::Subscribe { topics: topics.iter().map(|t| t.to_string()).collect() };
+        let sub = ClientMessage::Subscribe { topics: topics.iter().map(std::string::ToString::to_string).collect() };
         server.process_message(id, sub, serde_json::Value::Null, serde_json::Value::Null);
         client
     }

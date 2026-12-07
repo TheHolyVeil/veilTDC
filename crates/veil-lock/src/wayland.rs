@@ -291,7 +291,7 @@ fn spawn_auth(user: &str, password: Zeroizing<String>) -> Receiver<Outcome> {
 }
 
 fn wall_millis() -> u32 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_millis()).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_millis())
 }
 
 /// Wait for the Wayland socket to become readable; `None` waits forever.

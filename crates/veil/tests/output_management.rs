@@ -141,7 +141,7 @@ struct App {
 }
 
 impl Dispatch<WlRegistry, ()> for App {
-    fn event(app: &mut Self, reg: &WlRegistry, ev: wl_registry::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+    fn event(app: &mut Self, reg: &WlRegistry, ev: wl_registry::Event, (): &(), _: &Connection, qh: &QueueHandle<Self>) {
         if let wl_registry::Event::Global { name, interface, version } = ev {
             if interface == "zwlr_output_manager_v1" {
                 app.manager = Some(reg.bind::<ZwlrOutputManagerV1, _, _>(name, version.min(4), qh, ()));
@@ -151,7 +151,7 @@ impl Dispatch<WlRegistry, ()> for App {
 }
 
 impl Dispatch<ZwlrOutputManagerV1, ()> for App {
-    fn event(app: &mut Self, _: &ZwlrOutputManagerV1, ev: zwlr_output_manager_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(app: &mut Self, _: &ZwlrOutputManagerV1, ev: zwlr_output_manager_v1::Event, (): &(), _: &Connection, _: &QueueHandle<Self>) {
         match ev {
             zwlr_output_manager_v1::Event::Head { head } => app.heads.push(HeadState { obj: head, name: String::new(), modes: Vec::new() }),
             zwlr_output_manager_v1::Event::Done { serial } => app.serial = serial,
@@ -164,7 +164,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for App {
 }
 
 impl Dispatch<ZwlrOutputHeadV1, ()> for App {
-    fn event(app: &mut Self, head: &ZwlrOutputHeadV1, ev: zwlr_output_head_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(app: &mut Self, head: &ZwlrOutputHeadV1, ev: zwlr_output_head_v1::Event, (): &(), _: &Connection, _: &QueueHandle<Self>) {
         match ev {
             zwlr_output_head_v1::Event::Name { name } => {
                 if let Some(h) = app.heads.iter_mut().find(|h| &h.obj == head) {
@@ -186,7 +186,7 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for App {
 }
 
 impl Dispatch<ZwlrOutputModeV1, ()> for App {
-    fn event(app: &mut Self, mode: &ZwlrOutputModeV1, ev: zwlr_output_mode_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(app: &mut Self, mode: &ZwlrOutputModeV1, ev: zwlr_output_mode_v1::Event, (): &(), _: &Connection, _: &QueueHandle<Self>) {
         let Some(m) = app.heads.iter_mut().flat_map(|h| h.modes.iter_mut()).find(|m| &m.obj == mode) else { return };
         match ev {
             zwlr_output_mode_v1::Event::Size { width, height } => (m.width, m.height) = (width, height),
@@ -197,7 +197,7 @@ impl Dispatch<ZwlrOutputModeV1, ()> for App {
 }
 
 impl Dispatch<ZwlrOutputConfigurationV1, ()> for App {
-    fn event(app: &mut Self, _: &ZwlrOutputConfigurationV1, ev: zwlr_output_configuration_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(app: &mut Self, _: &ZwlrOutputConfigurationV1, ev: zwlr_output_configuration_v1::Event, (): &(), _: &Connection, _: &QueueHandle<Self>) {
         app.result = Some(match ev {
             zwlr_output_configuration_v1::Event::Succeeded => "succeeded",
             zwlr_output_configuration_v1::Event::Failed => "failed",
@@ -208,7 +208,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, ()> for App {
 }
 
 impl Dispatch<ZwlrOutputConfigurationHeadV1, ()> for App {
-    fn event(_: &mut Self, _: &ZwlrOutputConfigurationHeadV1, _: <ZwlrOutputConfigurationHeadV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(_: &mut Self, _: &ZwlrOutputConfigurationHeadV1, _: <ZwlrOutputConfigurationHeadV1 as Proxy>::Event, (): &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 
 struct Client {
@@ -276,7 +276,7 @@ fn take_plan() -> Option<veil_host::output::DisplayPlan> {
 
 #[test]
 fn a_client_can_list_test_apply_and_be_refused() {
-    let _slot = PLAN_SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let _slot = PLAN_SLOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(env) = start() else {
         eprintln!("skipping: XDG_RUNTIME_DIR not set");
         return;
@@ -355,7 +355,7 @@ fn a_client_can_list_test_apply_and_be_refused() {
 
 #[test]
 fn an_apply_the_display_never_honours_fails_instead_of_hanging() {
-    let _slot = PLAN_SLOT.lock().unwrap_or_else(|e| e.into_inner());
+    let _slot = PLAN_SLOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(env) = start() else {
         eprintln!("skipping: XDG_RUNTIME_DIR not set");
         return;

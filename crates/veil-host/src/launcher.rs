@@ -117,8 +117,7 @@ fn in_path(bin: &str) -> bool {
     };
     std::env::split_paths(&path).any(|d| {
         std::fs::metadata(d.join(bin))
-            .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     })
 }
 
@@ -223,7 +222,7 @@ fn clean_exec(exec: &str) -> String {
     let mut chars = exec.chars();
     while let Some(c) = chars.next() {
         if c == '%' {
-            if let Some('%') = chars.next() {
+            if chars.next() == Some('%') {
                 out.push('%'); // %% -> literal %
             } // any other %x field code, or a trailing lone %, is stripped
         } else {

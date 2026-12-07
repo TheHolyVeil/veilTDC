@@ -410,7 +410,7 @@ fn basename(p: &str) -> &str {
 
 /// Is `prog` an executable file, either as given (absolute) or on `PATH`?
 pub fn in_path(prog: &str) -> bool {
-    let is_exe = |p: &Path| p.metadata().map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false);
+    let is_exe = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
     if prog.contains('/') {
         return is_exe(Path::new(prog));
     }
@@ -522,7 +522,7 @@ mod tests {
     fn shell_quoting_survives_a_real_shell() {
         let argv: Vec<String> = ["it's", "a b", "$HOME", "`id`", "x;y", "", "naïve ✓", "--k=v w", "plain-1.2/x"]
             .iter()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         let out = Command::new("sh")
             .arg("-c")

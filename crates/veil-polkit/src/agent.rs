@@ -133,7 +133,7 @@ impl HelperSession {
             return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "helper stdio not captured"));
         };
         // Setuid helper: the cookie is the first line on stdin.
-        if let Err(e) = stdin.write_all(format!("{cookie}\n").as_bytes()).and_then(|_| stdin.flush()) {
+        if let Err(e) = stdin.write_all(format!("{cookie}\n").as_bytes()).and_then(|()| stdin.flush()) {
             let _ = child.kill();
             let _ = child.wait();
             return Err(e);
@@ -183,14 +183,11 @@ fn spawn_reader<R: Read + Send + 'static>(source: R, tx: Sender<HelperEvent>) ->
                     let _ = tx.send(HelperEvent::Closed);
                     return;
                 }
-                Ok(_) => match parse_line(&line) {
-                    Some(ev) => {
-                        if tx.send(ev).is_err() {
-                            return;
-                        }
+                Ok(_) => if let Some(ev) = parse_line(&line) {
+                    if tx.send(ev).is_err() {
+                        return;
                     }
-                    None => tracing::debug!("helper: unrecognised line {:?}", line.trim_end()),
-                },
+                } else { tracing::debug!("helper: unrecognised line {:?}", line.trim_end()) },
             }
         }
     })?;

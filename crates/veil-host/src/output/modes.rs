@@ -26,7 +26,7 @@ pub fn find_mode(modes: &[ModeKey], spec: &ModeSpec) -> Option<usize> {
         }
         match (spec.hz, best) {
             (Some(hz), _) if (mhz + 500) / 1000 != hz => {}
-            (None, None) | (Some(_), None) => best = Some(i),
+            (None | Some(_), None) => best = Some(i),
             (None, Some(_)) => {}
             (Some(_), Some(b)) => {
                 if mhz > modes[b].2 {
@@ -56,12 +56,9 @@ pub fn mode_changes(
     for (i, h) in heads.iter().enumerate() {
         let wanted = match plan.get(&h.name).and_then(|d| d.mode) {
             _ if exact.contains_key(&h.name) => exact[&h.name],
-            Some(spec) => match find_mode(&keys(h), &spec) {
-                Some(idx) => idx,
-                None => {
-                    warnings.push(format!("{}: the display lists no {spec} mode; keeping the automatic one", h.name));
-                    h.auto
-                }
+            Some(spec) => if let Some(idx) = find_mode(&keys(h), &spec) { idx } else {
+                warnings.push(format!("{}: the display lists no {spec} mode; keeping the automatic one", h.name));
+                h.auto
             },
             None => h.auto,
         };

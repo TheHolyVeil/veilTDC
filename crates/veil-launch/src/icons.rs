@@ -134,8 +134,8 @@ pub struct IconEnv {
 impl IconEnv {
     pub fn from_env() -> Self {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-        let config = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
-        let data_home = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+        let config = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map_or_else(|| home.join(".config"), PathBuf::from);
+        let data_home = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map_or_else(|| home.join(".local/share"), PathBuf::from);
         let data_dirs = std::env::var("XDG_DATA_DIRS").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
 
         let mut dirs = vec![data_home.join("icons"), home.join(".icons")];
@@ -532,7 +532,7 @@ mod tests {
         put(tmp.path(), "bad.png", b"\x89PNG\r\n\x1a\nnot really");
         put(tmp.path(), "empty.svg", "");
         put(tmp.path(), "icon.xpm", "/* XPM */");
-        put(tmp.path(), "zero.svg", r##"<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"/>"##);
+        put(tmp.path(), "zero.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"/>"#);
         let big = vec![b'a'; MAX_FILE_BYTES as usize + 1];
         put(tmp.path(), "big.svg", &big);
         for f in ["bad.svg", "bad.png", "empty.svg", "icon.xpm", "zero.svg", "big.svg", "missing.svg"] {

@@ -37,7 +37,7 @@ impl<T: Clone + Send + 'static> Poller<T> {
                 if worker.stop.load(Ordering::Relaxed) {
                     break;
                 }
-                *worker.value.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
+                *worker.value.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(v);
                 worker.version.fetch_add(1, Ordering::Release);
                 // Sleep in slices so dropping the poller is noticed quickly.
                 let mut left = wait;
@@ -61,7 +61,7 @@ impl<T: Clone + Send + 'static> Poller<T> {
 
     /// The most recent sample, if there is one yet.
     pub fn latest(&self) -> Option<T> {
-        self.shared.value.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.shared.value.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Bumps with every new sample.
@@ -86,11 +86,11 @@ impl Seen {
     /// True once per new sample.
     pub fn changed<T: Clone + Send + 'static>(&mut self, p: &Poller<T>) -> bool {
         let v = p.version();
-        if v != self.0 {
+        if v == self.0 {
+            false
+        } else {
             self.0 = v;
             true
-        } else {
-            false
         }
     }
 }

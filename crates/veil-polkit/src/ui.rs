@@ -561,7 +561,7 @@ mod tests {
                 tx_password: tx_pass,
                 rx_outcome: rx_out,
                 cancelled: cancelled.clone(),
-                authenticated: authenticated.clone(),
+                authenticated,
             },
         );
 

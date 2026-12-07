@@ -47,16 +47,13 @@ fn main() {
                 );
                 let (id, svc) = (n.id, Arc::clone(&svc));
                 let click = n.buttons().next().map(|a| a.key.clone());
-                std::thread::spawn(move || match click {
-                    Some(key) => {
-                        std::thread::sleep(Duration::from_millis(300));
-                        svc.action(id, &key);
-                        svc.closed(id, CloseReason::Dismissed);
-                    }
-                    None => {
-                        std::thread::sleep(Duration::from_secs(1));
-                        svc.closed(id, CloseReason::Expired);
-                    }
+                std::thread::spawn(move || if let Some(key) = click {
+                    std::thread::sleep(Duration::from_millis(300));
+                    svc.action(id, &key);
+                    svc.closed(id, CloseReason::Dismissed);
+                } else {
+                    std::thread::sleep(Duration::from_secs(1));
+                    svc.closed(id, CloseReason::Expired);
                 });
             }
         }

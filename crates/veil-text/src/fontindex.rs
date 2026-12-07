@@ -10,6 +10,7 @@
 //! `name` table of each file (a few KB), never the glyph data, so scanning
 //! about a thousand fonts takes tens of milliseconds, not seconds.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ pub struct FontIndex {
 pub(crate) fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, ' ' | '-' | '_'))
-        .flat_map(|c| c.to_lowercase())
+        .flat_map(char::to_lowercase)
         .collect()
 }
 
@@ -194,7 +195,7 @@ impl FontIndex {
             {
                 continue;
             }
-            out.push_str(&format!("{}\t{}\t{}\t{}\n", p, e.mtime, e.family, e.style));
+            let _ = writeln!(out, "{p}\t{}\t{}\t{}", e.mtime, e.family, e.style);
         }
         out
     }
@@ -248,7 +249,7 @@ fn collect_font_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 
 fn is_font_file(p: &Path) -> bool {
     matches!(
-        p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+        p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
         Some("ttf" | "otf" | "ttc" | "otc")
     )
 }
@@ -313,7 +314,7 @@ pub fn parse_name_table(t: &[u8]) -> Option<(String, String)> {
             let (len, off) = (be16(t, r + 8)? as usize, be16(t, r + 10)? as usize);
             let raw = t.get(strings + off..strings + off + len)?;
             let (rank, s) = match plat {
-                3 => (if lang == 0x0409 { 0 } else { 1 }, utf16be(raw)),
+                3 => (u8::from(lang != 0x0409), utf16be(raw)),
                 0 => (2, utf16be(raw)),
                 1 => (3, raw.iter().map(|&b| b as char).collect()),
                 _ => continue,
@@ -345,7 +346,7 @@ pub(crate) mod tests {
         let mut strings = Vec::new();
         let mut records = Vec::new();
         for (id, s) in names {
-            let utf16: Vec<u8> = s.encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+            let utf16: Vec<u8> = s.encode_utf16().flat_map(u16::to_be_bytes).collect();
             records.extend_from_slice(&3u16.to_be_bytes()); // platform: Windows
             records.extend_from_slice(&1u16.to_be_bytes()); // encoding: Unicode BMP
             records.extend_from_slice(&0x0409u16.to_be_bytes()); // English (US)
@@ -466,7 +467,7 @@ pub(crate) mod tests {
         assert_eq!(first.entries()[0].family, "Alpha");
 
         // Poison the cached family; an unchanged file must keep the cached value.
-        let mut poisoned = first.clone();
+        let mut poisoned = first;
         poisoned.entries[0].family = "FromCache".into();
         assert_eq!(FontIndex::scan_dirs(std::slice::from_ref(&dir), Some(&poisoned)).entries()[0].family, "FromCache");
 

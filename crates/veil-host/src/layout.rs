@@ -887,7 +887,7 @@ mod tests {
         let r = l.rects(12, 100, 80);
         assert_eq!(r.len(), 12);
         let mut xs: Vec<i32> = r.iter().map(|rect| rect.x).collect();
-        xs.sort();
+        xs.sort_unstable();
         xs.dedup();
         assert_eq!(xs.len(), 12); // every column is at a distinct x — none reused
     }

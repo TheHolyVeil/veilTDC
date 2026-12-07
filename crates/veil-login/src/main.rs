@@ -288,7 +288,7 @@ fn main() {
     // malloc arena — so gkr-pam's session hook (which forks gnome-keyring-daemon
     // and does control-socket I/O) runs the way it does under sddm-helper.
     let argv: Vec<String> = std::env::args().collect();
-    if argv.get(1).map(|s| s == "--session").unwrap_or(false) {
+    if argv.get(1).is_some_and(|s| s == "--session") {
         run_session_helper(&argv);
         return;
     }
@@ -320,18 +320,15 @@ fn main() {
     // process must never join a logind session itself.
     let greeter_holder = if bare_tty {
         eprintln!("[velogin] opening logind greeter session on seat0/tty{current_tty}…");
-        match open_greeter_session(current_tty) {
-            Some((holder, id)) => {
-                std::env::set_var("XDG_SESSION_ID", id);
-                std::env::set_var("XDG_SEAT", "seat0");
-                std::env::set_var("XDG_VTNR", current_tty.to_string());
-                std::env::set_var("LIBSEAT_BACKEND", "logind");
-                Some(holder)
-            }
-            None => {
-                eprintln!("[velogin] warning: failed to open logind greeter session");
-                None
-            }
+        if let Some((holder, id)) = open_greeter_session(current_tty) {
+            std::env::set_var("XDG_SESSION_ID", id);
+            std::env::set_var("XDG_SEAT", "seat0");
+            std::env::set_var("XDG_VTNR", current_tty.to_string());
+            std::env::set_var("LIBSEAT_BACKEND", "logind");
+            Some(holder)
+        } else {
+            eprintln!("[velogin] warning: failed to open logind greeter session");
+            None
         }
     } else {
         None
@@ -489,7 +486,6 @@ fn main() {
     {
         let weak = ui.as_weak();
         let session_names: Vec<String> = sessions.iter().map(|s| s.name.clone()).collect();
-        let fail_count = fail_count.clone();
         ui.on_login(move |username, password, session_idx| {
             let Some(ui) = weak.upgrade() else { return };
             ui.set_busy(true);
@@ -534,10 +530,10 @@ fn main() {
                             eprintln!("[velogin] auth failed: {e}");
                             ui.set_busy(false);
                             ui.set_password("".into());
-                            let msg = if !std::path::Path::new("/etc/pam.d/velogin").is_file() {
-                                "missing /etc/pam.d/velogin".into()
-                            } else {
+                            let msg = if std::path::Path::new("/etc/pam.d/velogin").is_file() {
                                 "authentication failed".into()
+                            } else {
+                                "missing /etc/pam.d/velogin".into()
                             };
                             ui.set_error_msg(msg);
                             shake_card(&ui);
@@ -636,7 +632,7 @@ fn reexec_into_session(
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
         return std::io::Error::last_os_error();
     }
-    let (rd, wr) = (fds[0], fds[1]);
+    let [rd, wr] = fds;
 
     // Buffer the whole password into the pipe, then close the write end so the
     // helper reads it and sees EOF. Passwords are far under the pipe capacity,
@@ -825,9 +821,7 @@ fn load_avatar(ui: &LoginWindow, username: &str) {
     let name = username.trim();
     let initial = name
         .chars()
-        .next()
-        .map(|c| c.to_uppercase().to_string())
-        .unwrap_or_else(|| "?".into());
+        .next().map_or_else(|| "?".into(), |c| c.to_uppercase().to_string());
     ui.set_user_initial(initial.into());
 
     let generation = AVATAR_GEN.fetch_add(1, SeqCst) + 1;
@@ -837,7 +831,7 @@ fn load_avatar(ui: &LoginWindow, username: &str) {
     };
     let cached = avatar_cache()
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(name)
         .cloned();
     if let Some(px) = cached {
@@ -851,7 +845,7 @@ fn load_avatar(ui: &LoginWindow, username: &str) {
         let px = decode_image(&path, &AVATAR_CAPS);
         avatar_cache()
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(key, px.clone());
         let _ = slint::invoke_from_event_loop(move || {
             if AVATAR_GEN.load(SeqCst) != generation {
@@ -1024,7 +1018,7 @@ fn start_cooldown(ui: &LoginWindow, secs: u32) {
 fn power_action(verb: &str) {
     eprintln!("[velogin] {verb} requested");
     let st = std::process::Command::new("systemctl").arg(verb).status();
-    if !st.map(|s| s.success()).unwrap_or(false) {
+    if !st.is_ok_and(|s| s.success()) {
         eprintln!("[velogin] systemctl {verb} failed");
     }
 }

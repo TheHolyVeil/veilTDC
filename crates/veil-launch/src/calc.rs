@@ -259,7 +259,7 @@ fn format(v: f64) -> String {
     }
     let abs = v.abs();
     if !(1e-6..1e15).contains(&abs) {
-        let s = format!("{:.11e}", v);
+        let s = format!("{v:.11e}");
         let (mant, exp) = s.split_once('e').unwrap_or((&s, "0"));
         let mant = mant.trim_end_matches('0').trim_end_matches('.');
         return format!("{mant}e{exp}");

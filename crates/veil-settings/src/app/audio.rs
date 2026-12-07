@@ -98,7 +98,7 @@ impl SettingsApp {
 
         // Device name.
         let name_color = if is_default { t.ok } else { t.text };
-        let label = if is_default { format!("★ {}", name) } else { name.to_string() };
+        let label = if is_default { format!("★ {name}") } else { name.to_string() };
         let label = self.ts.ellipsize(&label, Role::UI, m.font, cw * 0.55);
         self.ts.draw(pm, &label, cx + pad, ry + m.px(10.0), Role::UI, m.font, name_color);
 
@@ -119,7 +119,7 @@ impl SettingsApp {
             fill_rounded_rect(pm, bar_x, bar_y, fill_w, bar_h, bar_h / 2.0, t.accent);
         }
         // Pct label.
-        let vol_text = if muted { "muted".to_string() } else { format!("{}%", volume) };
+        let vol_text = if muted { "muted".to_string() } else { format!("{volume}%") };
         let (vw, _) = self.ts.measure(&vol_text, Role::UI, m.small);
         self.ts.draw(pm, &vol_text, bar_x + bar_w - vw, bar_y + bar_h + m.px(3.0), Role::UI, m.small, t.text_dim);
     }

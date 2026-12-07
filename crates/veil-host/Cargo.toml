@@ -39,3 +39,6 @@ mimalloc           = { workspace = true }
 tempfile           = { workspace = true }
 # Real notify client against the real IPC server (one end-to-end test in ipc.rs).
 veil-notify        = { path = "../veil-notify" }
+
+[lints]
+workspace = true

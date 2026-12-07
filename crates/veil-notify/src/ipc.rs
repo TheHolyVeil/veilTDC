@@ -31,7 +31,7 @@ use crate::waker::Waker;
 pub const COMPONENT_NAME: &str = "notify";
 
 /// Master to main loop.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Incoming {
     /// The compositor said hello; the palette and config it sent are for the
     /// toast and panel theme and font (step 5).
@@ -56,7 +56,7 @@ pub struct IpcConfig {
 
 impl Default for IpcConfig {
     fn default() -> Self {
-        let socket = std::env::var("VEIL_IPC_SOCKET").map(PathBuf::from).unwrap_or_else(|_| veil_ipc::socket_path());
+        let socket = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), PathBuf::from);
         IpcConfig { socket, ping: Duration::from_secs(3), retry_min: Duration::from_secs(1), retry_max: Duration::from_secs(10), waker: None }
     }
 }
@@ -206,7 +206,7 @@ fn session(
         .send(&ClientMessage::Hello { version: PROTOCOL_VERSION, name: COMPONENT_NAME.into() })
         .and_then(|()| {
             conn.send(&ClientMessage::Subscribe {
-                topics: [topics::NOTIFY_CONTROL, topics::PALETTE, topics::CONFIG].iter().map(|t| t.to_string()).collect(),
+                topics: [topics::NOTIFY_CONTROL, topics::PALETTE, topics::CONFIG].iter().map(std::string::ToString::to_string).collect(),
             })
         })
         .and_then(|()| wanted.map_or(Ok(()), |s| conn.publish(s)));
@@ -432,7 +432,7 @@ mod tests {
         let mut peer = server.accept();
         let ipc = std::sync::Arc::new(ipc);
         let spammer = {
-            let ipc = ipc.clone();
+            let ipc = ipc;
             std::thread::spawn(move || {
                 for i in 0..40 {
                     ipc.publish(state(i, false)); // every 10 ms, well inside the 80 ms ping interval

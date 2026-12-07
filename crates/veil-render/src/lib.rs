@@ -19,7 +19,7 @@ type BorrowedRgba<'a> = image::ImageBuffer<image::Rgba<u8>, &'a [u8]>;
 
 /// One terminal cell in half-block colour mode.
 /// `▀` is always the character; fg = top pixel, bg = bottom pixel.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ColorCell {
     pub fg: [u8; 3],
     pub bg: [u8; 3],
@@ -65,7 +65,7 @@ pub fn rgba_to_halfblocks(
 /* ── Braille / quadrant sub-cell renderers ───────────────────────────────── */
 
 /// One terminal cell in braille/quadrant mode: `ch` drawn in `fg` over `bg`.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct BrailleCell {
     pub ch: char,
     pub fg: [u8; 3],
@@ -286,7 +286,7 @@ pub struct TermFrame {
 }
 
 pub fn render_chars(frame: &TermFrame) -> Vec<char> {
-    frame.cells.iter().map(|c| c.rendered()).collect()
+    frame.cells.iter().map(Cell::rendered).collect()
 }
 
 // ── GUI path ──────────────────────────────────────────────────────────────────
@@ -528,7 +528,7 @@ pub fn render_kitty_frame(rgba: &[u8], src_w: u32, src_h: u32, cols: u16, rows: 
 
     for (i, chunk) in b64_bytes.chunks(CHUNK).enumerate() {
         let s = std::str::from_utf8(chunk).unwrap_or("");
-        let more = if i + 1 < num_chunks { 1 } else { 0 };
+        let more = i32::from(i + 1 < num_chunks);
         if i == 0 {
             use std::fmt::Write as _;
             // o=z: zlib payload  i=1,p=1: stable IDs for atomic in-place update

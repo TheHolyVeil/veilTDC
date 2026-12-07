@@ -103,7 +103,7 @@ impl LockController {
     }
 
     fn client_alive(&self) -> bool {
-        self.lock_res.as_ref().is_some_and(|r| r.is_alive())
+        self.lock_res.as_ref().is_some_and(wayland_server::Resource::is_alive)
     }
 
     fn owns(&self, lock: &ExtSessionLockV1) -> bool {
@@ -169,7 +169,7 @@ impl Dispatch<ExtSessionLockV1, SessionLockState> for State {
         }
         <SessionLockManagerState as Dispatch<ExtSessionLockV1, SessionLockState, State>>::request(
             state, client, lock, request, data, dh, data_init,
-        )
+        );
     }
 }
 
@@ -384,7 +384,7 @@ pub fn tick(state: &mut State, now: Instant) {
     // Follow monitor size changes; drop dead surfaces.
     state.lock.surfaces.retain(|e| e.surface.alive());
     let mut resized = false;
-    for e in state.lock.surfaces.iter_mut() {
+    for e in &mut state.lock.surfaces {
         let Some(m) = state.monitors.get(e.idx) else { continue };
         let size = (m.output_w, m.output_h);
         if e.size != size {

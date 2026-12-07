@@ -23,7 +23,7 @@ pub struct Link {
 
 /// Connect as `name` using `VEIL_IPC_SOCKET` or the default socket.
 pub fn connect(name: &str) -> Link {
-    let path = std::env::var("VEIL_IPC_SOCKET").map(std::path::PathBuf::from).unwrap_or_else(|_| veil_ipc::socket_path());
+    let path = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), std::path::PathBuf::from);
     connect_to(&path, name, Duration::from_millis(200))
 }
 

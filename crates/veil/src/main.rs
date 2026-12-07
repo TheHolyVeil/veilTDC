@@ -18,7 +18,7 @@ fn main() -> std::io::Result<()> {
     if args.len() > 1 && args[1] == "shell" {
         #[cfg(feature = "shell")]
         {
-            let component = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            let component = args.get(2).map_or("", std::string::String::as_str);
             match component {
                 "bar" => {
                     if let Err(e) = veil_bar::run_bar() {
@@ -123,9 +123,7 @@ fn handle_ctl(args: &[String]) -> std::io::Result<()> {
         return Ok(());
     }
 
-    let sock_path = std::env::var("VEIL_IPC_SOCKET")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| veil_ipc::socket_path());
+    let sock_path = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), std::path::PathBuf::from);
 
     let mut stream = UnixStream::connect(&sock_path)?;
 
@@ -147,11 +145,11 @@ fn handle_ctl(args: &[String]) -> std::io::Result<()> {
         "restart" => veil_ipc::ClientMessage::Cmd {
             id: 1,
             cmd: "component.restart".into(),
-            args: serde_json::json!({ "name": args.get(1).unwrap_or(&"".into()) }),
+            args: serde_json::json!({ "name": args.get(1).unwrap_or(&String::new()) }),
         },
         "wallpaper" => {
             // The compositor reads the file, so hand it an absolute path.
-            let p = std::path::Path::new(args.get(1).map(|s| s.as_str()).unwrap_or(""));
+            let p = std::path::Path::new(args.get(1).map_or("", std::string::String::as_str));
             let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
             veil_ipc::ClientMessage::Cmd {
                 id: 1,

@@ -129,32 +129,29 @@ pub fn wifi_connect(ssid: &str, password: Option<&str>) -> Result<(), String> {
     let status = Command::new("nmcli")
         .args(["-w", "20", "connection", "up", ssid])
         .status();
-    if status.map(|s| s.success()).unwrap_or(false) {
+    if status.is_ok_and(|s| s.success()) {
         return Ok(());
     }
     // New connection.
-    match password {
-        Some(pw) => {
-            let out = Command::new("nmcli")
-                .args(["-w", "20", "dev", "wifi", "connect", ssid, "password", pw])
-                .output()
-                .map_err(|e| e.to_string())?;
-            if out.status.success() {
-                Ok(())
-            } else {
-                Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-            }
+    if let Some(pw) = password {
+        let out = Command::new("nmcli")
+            .args(["-w", "20", "dev", "wifi", "connect", ssid, "password", pw])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
         }
-        None => {
-            let out = Command::new("nmcli")
-                .args(["-w", "20", "dev", "wifi", "connect", ssid])
-                .output()
-                .map_err(|e| e.to_string())?;
-            if out.status.success() {
-                Ok(())
-            } else {
-                Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-            }
+    } else {
+        let out = Command::new("nmcli")
+            .args(["-w", "20", "dev", "wifi", "connect", ssid])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
         }
     }
 }
@@ -243,8 +240,7 @@ pub fn set_sink_volume(id: u32, volume: u8) -> Result<(), String> {
     let ok = Command::new("wpctl")
         .args(["set-volume", &target, &vol_str])
         .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+        .is_ok_and(|s| s.success());
     if ok {
         return Ok(());
     }
@@ -263,8 +259,7 @@ pub fn toggle_sink_mute(id: u32) -> Result<(), String> {
     let ok = Command::new("wpctl")
         .args(["set-mute", &target, "toggle"])
         .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+        .is_ok_and(|s| s.success());
     if ok {
         return Ok(());
     }
@@ -283,8 +278,7 @@ pub fn set_source_volume(id: u32, volume: u8) -> Result<(), String> {
     let ok = Command::new("wpctl")
         .args(["set-volume", &target, &vol_str])
         .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+        .is_ok_and(|s| s.success());
     if ok {
         return Ok(());
     }
@@ -302,8 +296,7 @@ pub fn toggle_source_mute(id: u32) -> Result<(), String> {
     let ok = Command::new("wpctl")
         .args(["set-mute", &target, "toggle"])
         .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+        .is_ok_and(|s| s.success());
     if ok {
         return Ok(());
     }
@@ -415,8 +408,7 @@ fn parse_wpctl_section(text: &str, section: &str) -> Option<Vec<WpctlEntry>> {
         let volume = vol_part
             .split_whitespace()
             .find_map(|w| w.trim_matches(|c| c == '[' || c == ']').parse::<f32>().ok())
-            .map(|f| (f * 100.0).round().min(100.0) as u8)
-            .unwrap_or(0);
+            .map_or(0, |f| (f * 100.0).round().min(100.0) as u8);
         entries.push(WpctlEntry { id, name: name.to_string(), volume, muted, default: is_default });
     }
     if entries.is_empty() { None } else { Some(entries) }

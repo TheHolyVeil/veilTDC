@@ -281,7 +281,7 @@ mod tests {
                 app_name: "Mail".into(),
                 summary: summary.into(),
                 body: body.into(),
-                actions: actions.iter().map(|s| s.to_string()).collect(),
+                actions: actions.iter().map(std::string::ToString::to_string).collect(),
                 hints: Hints { urgency, image_data, ..Hints::default() },
                 ..NotifyArgs::default()
             },

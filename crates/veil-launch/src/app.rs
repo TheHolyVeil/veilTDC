@@ -70,7 +70,7 @@ pub struct LauncherApp {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 fn with_alpha(c: Color, a: f32) -> Color {
@@ -307,7 +307,7 @@ impl LauncherApp {
             Row::App(i) => {
                 let a = &self.apps[*i];
                 let sub = [&a.comment, &a.generic_name].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_default();
-                let letter = a.name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+                let letter = a.name.chars().next().map_or_else(|| "?".into(), |c| c.to_uppercase().collect());
                 (a.name.clone(), sub, letter, false)
             }
         };

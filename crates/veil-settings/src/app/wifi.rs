@@ -14,7 +14,7 @@ impl SettingsApp {
                 // Password prompt overlay.
                 let net_idx = *net_idx;
                 let ssid = self.wifi.networks.get(net_idx).map(|n| n.ssid.clone()).unwrap_or_default();
-                let prompt = format!("Password for \"{}\"", ssid);
+                let prompt = format!("Password for \"{ssid}\"");
                 let prompt = self.ts.ellipsize(&prompt, Role::UI, m.font, cw - pad * 2.0);
                 self.ts.draw(pm, &prompt, cx + pad, cy + ch * 0.3, Role::UI, m.font, t.text);
                 // Input box.

@@ -45,7 +45,7 @@ pub(super) fn ipc_command(
         c::WORKSPACE_SWITCH => {
             let n = args
                 .get("n")
-                .and_then(|v| v.as_u64())
+                .and_then(serde_json::Value::as_u64)
                 .ok_or("workspace.switch needs {\"n\": 1..9}")?;
             dispatch_action(state, veil_config::Action::SwitchWorkspace(n.min(255) as u8));
             Ok(None)
@@ -57,12 +57,12 @@ pub(super) fn ipc_command(
         }
         c::VOLUME_STEP => {
             use crate::media::MediaCmd;
-            if args.get("mute").and_then(|v| v.as_bool()).unwrap_or(false) {
+            if args.get("mute").and_then(serde_json::Value::as_bool).unwrap_or(false) {
                 state.media.send(MediaCmd::VolumeMute);
             } else {
                 let delta = args
                     .get("delta")
-                    .and_then(|v| v.as_i64())
+                    .and_then(serde_json::Value::as_i64)
                     .ok_or("volume.step needs {\"delta\": n} or {\"mute\": true}")?;
                 // The worker steps by 5%; a delta of 10 is two steps.
                 let steps = (delta.unsigned_abs() / 5).clamp(1, 4);

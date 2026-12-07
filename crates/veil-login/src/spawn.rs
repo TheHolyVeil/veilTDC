@@ -289,16 +289,7 @@ pub fn launch(
         // control socket there. Best-effort: don't fail the login if this
         // cannot be created.
         if unsafe { libc::geteuid() } == 0 {
-            if !std::path::Path::new(&runtime_dir).exists() {
-                // create with default perms, then fix owner/perm
-                let _ = std::fs::create_dir_all(&runtime_dir);
-                if let Ok(dir_cstr) = CString::new(runtime_dir.clone()) {
-                    unsafe {
-                        libc::chown(dir_cstr.as_ptr(), uid as libc::uid_t, gid as libc::gid_t);
-                        libc::chmod(dir_cstr.as_ptr(), 0o700);
-                    }
-                }
-            } else {
+            if std::path::Path::new(&runtime_dir).exists() {
                 // Try to fix permissions/ownership if they are wrong (best-effort).
                 if let Ok(metadata) = std::fs::metadata(&runtime_dir) {
                     #[cfg(unix)]
@@ -319,6 +310,15 @@ pub fn launch(
                                 }
                             }
                         }
+                    }
+                }
+            } else {
+                // create with default perms, then fix owner/perm
+                let _ = std::fs::create_dir_all(&runtime_dir);
+                if let Ok(dir_cstr) = CString::new(runtime_dir.clone()) {
+                    unsafe {
+                        libc::chown(dir_cstr.as_ptr(), uid as libc::uid_t, gid as libc::gid_t);
+                        libc::chmod(dir_cstr.as_ptr(), 0o700);
                     }
                 }
             }
@@ -406,8 +406,7 @@ pub fn launch(
     let local_bin = format!("{}/.local/bin", home.to_string_lossy());
     if let Some(path) = env.get_mut(b"PATH".as_slice()) {
         let has_local = std::str::from_utf8(path)
-            .map(|p| p.split(':').any(|d| d == local_bin))
-            .unwrap_or(false);
+            .is_ok_and(|p| p.split(':').any(|d| d == local_bin));
         if !has_local {
             path.extend(format!(":{local_bin}").into_bytes());
         }

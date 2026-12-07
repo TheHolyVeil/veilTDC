@@ -81,7 +81,7 @@ impl MediaWidget {
     }
 
     fn now(&self) -> Now {
-        self.shared.now.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.shared.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 }
 
@@ -156,7 +156,7 @@ async fn worker_loop(shared: Arc<Shared>, clicks: mpsc::Receiver<()>) {
 }
 
 fn publish(shared: &Shared, now: Now) {
-    let mut g = shared.now.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = shared.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if *g != now {
         *g = now;
         shared.version.fetch_add(1, Ordering::Release);
@@ -235,7 +235,7 @@ mod tests {
 
     /// Needs a session bus and a player; run with `--ignored` to look at it.
     #[test]
-    #[ignore]
+    #[ignore = "needs a session bus and a running media player"]
     fn live_poll() {
         let r = futures_lite::future::block_on(async {
             let conn = zbus::Connection::session().await.unwrap();

@@ -102,7 +102,7 @@ impl SysRqBridge {
         }
         let dev = VirtualDevice::builder()
             .and_then(|b| b.name("veil-sysrq").with_keys(&keys))
-            .and_then(|b| b.build());
+            .and_then(evdev::uinput::VirtualDeviceBuilder::build);
         let dev = match dev {
             Ok(d) => {
                 eprintln!("[veil-host] evdev: SysRq bridge ready (Alt+SysRq+<key> works under Veil)");

@@ -178,7 +178,7 @@ fn update(e: &mut Entry, new: &Snap, outputs: &[Output]) {
 /// Diff the live windows against what bound clients know. Call every loop
 /// tick; it rate-limits itself and does nothing while nobody is bound.
 pub(super) fn sync(state: &mut State) {
-    state.foreign_toplevel.managers.retain(|m| m.is_alive());
+    state.foreign_toplevel.managers.retain(wayland_server::Resource::is_alive);
     if state.foreign_toplevel.managers.is_empty() {
         state.foreign_toplevel.entries.clear();
         return;
@@ -221,29 +221,26 @@ pub(super) fn sync(state: &mut State) {
     });
 
     for (wl, snap) in live {
-        match ft.entries.iter().position(|e| e.surface == wl) {
-            Some(i) => {
-                let e = &mut ft.entries[i];
-                e.resources.retain(|r| r.is_alive());
-                if e.snap != snap {
-                    update(e, &snap, outputs);
-                    e.snap = snap;
+        if let Some(i) = ft.entries.iter().position(|e| e.surface == wl) {
+            let e = &mut ft.entries[i];
+            e.resources.retain(wayland_server::Resource::is_alive);
+            if e.snap != snap {
+                update(e, &snap, outputs);
+                e.snap = snap;
+            }
+        } else {
+            let mut resources = Vec::new();
+            for m in &ft.managers {
+                if let Some(h) = new_handle(dh, m, &wl) {
+                    announce(&h, &snap, outputs);
+                    resources.push(h);
                 }
             }
-            None => {
-                let mut resources = Vec::new();
-                for m in &ft.managers {
-                    if let Some(h) = new_handle(dh, m, &wl) {
-                        announce(&h, &snap, outputs);
-                        resources.push(h);
-                    }
-                }
-                ft.entries.push(Entry {
-                    surface: wl,
-                    snap,
-                    resources,
-                });
-            }
+            ft.entries.push(Entry {
+                surface: wl,
+                snap,
+                resources,
+            });
         }
     }
 }
@@ -286,14 +283,14 @@ impl GlobalDispatch<ZwlrForeignToplevelManagerV1, (), State> for State {
         dh: &DisplayHandle,
         _client: &Client,
         resource: New<ZwlrForeignToplevelManagerV1>,
-        _: &(),
+        (): &(),
         data_init: &mut DataInit<'_, State>,
     ) {
         let manager = data_init.init(resource, ());
         let outputs = &state.layer_outputs;
         let ft = &mut state.foreign_toplevel;
         // Tell the new client about every window we already know.
-        for e in ft.entries.iter_mut() {
+        for e in &mut ft.entries {
             if let Some(h) = new_handle(dh, &manager, &e.surface) {
                 announce(&h, &e.snap, outputs);
                 e.resources.push(h);
@@ -309,11 +306,11 @@ impl Dispatch<ZwlrForeignToplevelManagerV1, (), State> for State {
         _client: &Client,
         manager: &ZwlrForeignToplevelManagerV1,
         request: zwlr_foreign_toplevel_manager_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        if let zwlr_foreign_toplevel_manager_v1::Request::Stop = request {
+        if matches!(request, zwlr_foreign_toplevel_manager_v1::Request::Stop) {
             manager.finished();
             state.foreign_toplevel.managers.retain(|m| m != manager);
         }
@@ -365,8 +362,10 @@ mod tests {
     }
 
     fn words(b: &[u8]) -> Vec<u32> {
-        b.chunks_exact(4)
-            .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+        b.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_ne_bytes(*c))
             .collect()
     }
 

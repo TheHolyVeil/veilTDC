@@ -27,7 +27,7 @@ use wayland_protocols_wlr::gamma_control::v1::server::{
     zwlr_gamma_control_v1::{self, ZwlrGammaControlV1},
 };
 use wayland_server::backend::GlobalId;
-use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New};
 
 const VERSION: u32 = 1;
 /// Upper bound on a LUT length we will believe (real hardware: 256 to 4096).
@@ -95,7 +95,7 @@ impl GlobalDispatch<ZwlrGammaControlManagerV1, (), State> for State {
         _dh: &DisplayHandle,
         _client: &Client,
         resource: New<ZwlrGammaControlManagerV1>,
-        _: &(),
+        (): &(),
         data_init: &mut DataInit<'_, State>,
     ) {
         data_init.init(resource, ());
@@ -108,7 +108,7 @@ impl Dispatch<ZwlrGammaControlManagerV1, (), State> for State {
         _client: &Client,
         _manager: &ZwlrGammaControlManagerV1,
         request: zwlr_gamma_control_manager_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, State>,
     ) {
@@ -117,7 +117,7 @@ impl Dispatch<ZwlrGammaControlManagerV1, (), State> for State {
                 .and_then(|o| state.layer_outputs.iter().position(|x| *x == o));
             let gc = &mut state.gamma;
             let size = mon.and_then(|m| gc.sizes.get(m).copied()).unwrap_or(0);
-            let busy = mon.is_some_and(|m| gc.controllers.get(m).is_some_and(|c| c.as_ref().is_some_and(|c| c.is_alive())));
+            let busy = mon.is_some_and(|m| gc.controllers.get(m).is_some_and(|c| c.as_ref().is_some_and(wayland_server::Resource::is_alive)));
             let ctl = data_init.init(id, mon.unwrap_or(usize::MAX));
             match mon {
                 Some(m) if size > 0 && !busy => {
@@ -146,14 +146,11 @@ impl Dispatch<ZwlrGammaControlV1, usize, State> for State {
             return;
         }
         if let zwlr_gamma_control_v1::Request::SetGamma { fd } = request {
-            match read_ramp(fd, gc.sizes[mon]) {
-                Some(ramp) => crate::output::queue_gamma(mon, Some(ramp)),
-                None => {
-                    // The protocol's answer to a bad table: the controller is dead.
-                    gc.controllers[mon] = None;
-                    ctl.failed();
-                    crate::output::queue_gamma(mon, None);
-                }
+            if let Some(ramp) = read_ramp(fd, gc.sizes[mon]) { crate::output::queue_gamma(mon, Some(ramp)) } else {
+                // The protocol's answer to a bad table: the controller is dead.
+                gc.controllers[mon] = None;
+                ctl.failed();
+                crate::output::queue_gamma(mon, None);
             }
         }
     }
@@ -197,7 +194,7 @@ mod tests {
     fn wrong_length_files_are_rejected() {
         let bytes = vec![0u8; 4 * 3 * 2];
         assert_eq!(read_ramp(file_with(&bytes[..bytes.len() - 2]), 4), None);
-        let mut long = bytes.clone();
+        let mut long = bytes;
         long.extend_from_slice(&[0, 0]);
         assert_eq!(read_ramp(file_with(&long), 4), None);
     }

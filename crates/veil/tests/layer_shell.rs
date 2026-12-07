@@ -88,7 +88,7 @@ fn start(shell_bar: bool, trusted: &[&str]) -> Option<Env> {
         shell: ShellOptions {
             ipc_socket: Some(ipc_path.clone()),
             shell_exe: Some(PathBuf::from(env!("CARGO_BIN_EXE_veil"))),
-            trusted_namespaces: trusted.iter().map(|s| s.to_string()).collect(),
+            trusted_namespaces: trusted.iter().map(std::string::ToString::to_string).collect(),
         },
         ..HostConfig::default()
     };
@@ -835,7 +835,7 @@ fn output_filter_limits_surfaces_to_one_output() {
             refresh_per_monitor: vec![60_000, 60_000],
         })
         .unwrap();
-    wait_for("two monitors", Duration::from_secs(5), || env.layers()["outputs"].as_array().map(|o| o.len()) == Some(2));
+    wait_for("two monitors", Duration::from_secs(5), || env.layers()["outputs"].as_array().map(std::vec::Vec::len) == Some(2));
     let count = |ns: &str| {
         env.layers()["outputs"].as_array().unwrap().iter()
             .filter(|o| o["layers"].as_array().unwrap().iter().any(|l| l["namespace"] == ns))

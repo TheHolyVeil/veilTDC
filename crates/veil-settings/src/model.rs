@@ -226,21 +226,18 @@ fn to_json(value: &EditValue) -> Value {
 /// single-image spelling, and both together would show the old image too.
 pub fn request(path: &str, value: Option<&EditValue>) -> Value {
     let also_clear = path == "wallpaper.paths";
-    match value {
-        Some(v) => {
-            let mut args = json!({ "set": { path: to_json(v) } });
-            if also_clear {
-                args["unset"] = json!(["wallpaper.path"]);
-            }
-            args
+    if let Some(v) = value {
+        let mut args = json!({ "set": { path: to_json(v) } });
+        if also_clear {
+            args["unset"] = json!(["wallpaper.path"]);
         }
-        None => {
-            let mut paths = vec![path];
-            if also_clear {
-                paths.push("wallpaper.path");
-            }
-            json!({ "unset": paths })
+        args
+    } else {
+        let mut paths = vec![path];
+        if also_clear {
+            paths.push("wallpaper.path");
         }
+        json!({ "unset": paths })
     }
 }
 
@@ -707,7 +704,7 @@ mod tests {
 
     #[test]
     fn list_edits_stop_at_the_ends_and_never_mutate() {
-        let l: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        let l: Vec<String> = ["a", "b", "c"].iter().map(std::string::ToString::to_string).collect();
         assert_eq!(shifted(&l, 1, 1), Some((vec!["a".into(), "c".into(), "b".into()], 2)));
         assert_eq!(shifted(&l, 1, -1), Some((vec!["b".into(), "a".into(), "c".into()], 0)));
         assert_eq!(shifted(&l, 0, -1), None);

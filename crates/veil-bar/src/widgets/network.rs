@@ -15,7 +15,7 @@ use veil_ui::{Metrics, Theme, Widget};
 use crate::poll::{Poller, Seen};
 use crate::util::{label, run_capture, truncate_chars};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
     Wifi { iface: String, signal: Option<u8> },
     Wired,

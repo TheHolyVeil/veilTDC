@@ -149,7 +149,7 @@ pub fn wrap_spans(spans: &[Span], max_width: f32, max_lines: usize, measure: Mea
             Tok::Space => w.pending_space = !w.cur.is_empty(),
             Tok::Newline => {
                 // Two or more newlines in a row make a single blank line.
-                let blank_already = w.cur.is_empty() && w.lines.last().is_some_and(|l| l.is_empty());
+                let blank_already = w.cur.is_empty() && w.lines.last().is_some_and(std::vec::Vec::is_empty);
                 if !blank_already {
                     w.end_line();
                 }
@@ -165,10 +165,10 @@ pub fn wrap_spans(spans: &[Span], max_width: f32, max_lines: usize, measure: Mea
     let mut lines = w.lines;
     let measure = w.measure;
 
-    while lines.last().is_some_and(|l| l.is_empty()) {
+    while lines.last().is_some_and(std::vec::Vec::is_empty) {
         lines.pop();
     }
-    while lines.first().is_some_and(|l| l.is_empty()) {
+    while lines.first().is_some_and(std::vec::Vec::is_empty) {
         lines.remove(0);
     }
     if lines.len() > max_lines {

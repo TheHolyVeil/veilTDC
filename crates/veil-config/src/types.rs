@@ -197,7 +197,7 @@ impl Default for ScreenshotConfig {
 /// Render quality ladder (`quality` in config.toml), best to last resort:
 /// Kitty graphics, then halfblock in truecolor / 256 / 16 colours, then ASCII.
 /// `Sixel` parses but is not implemented; it resolves like `Auto`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Quality {
     Auto,
     Kitty,     // kitty graphics protocol (real pixels)

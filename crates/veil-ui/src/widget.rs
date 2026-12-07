@@ -7,7 +7,7 @@ use veil_text::{TextSystem, BASE_SIZE};
 use crate::theme::Theme;
 
 /// What a click on a widget asks the host application to do.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Run a command line (`sh -c`), detached.
     Exec(String),

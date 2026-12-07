@@ -128,8 +128,7 @@ pub(super) fn draw_bar(
     let highest = occupancy
         .iter()
         .rposition(|&c| c > 0)
-        .map(|i| i as u8 + 1)
-        .unwrap_or(0)
+        .map_or(0, |i| i as u8 + 1)
         .max(active_ws + 1)
         .min(veil_config::WORKSPACE_COUNT);
     let mut cx = 2i32;
@@ -320,7 +319,7 @@ pub(super) fn draw_launcher_overlay(
         });
     } else {
         if scroll_offset > 0 {
-            lines.push(format!("^ {} MORE ABOVE", scroll_offset));
+            lines.push(format!("^ {scroll_offset} MORE ABOVE"));
         }
         let end_idx = (scroll_offset + PAGE_SIZE).min(matches.len());
         for m in &matches[scroll_offset..end_idx] {
@@ -353,7 +352,7 @@ pub(super) fn draw_launcher_overlay(
     // Highlight bar behind the selected match row
     if !matches.is_empty() {
         let relative_selected = selected - scroll_offset;
-        let above_indicator = if scroll_offset > 0 { 1 } else { 0 };
+        let above_indicator = usize::from(scroll_offset > 0);
         let row = header_rows + above_indicator + relative_selected;
         let ry = y0 + pad + row as i32 * line_h as i32 - 2;
         fill_rect(back, w, h, x0 + 2, ry, box_w - 4, line_h, theme.highlight);
@@ -401,7 +400,7 @@ pub(super) fn draw_power_menu_overlay(
         String::new(),
     ];
     let header_rows = lines.len();
-    for a in crate::powermenu::POWER_ACTIONS.iter() {
+    for a in &crate::powermenu::POWER_ACTIONS {
         lines.push(a.label().to_string());
     }
 

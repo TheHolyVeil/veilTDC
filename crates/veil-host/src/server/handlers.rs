@@ -83,7 +83,7 @@ impl CompositorHandler for State {
                     return;
                 }
             };
-            let inserted = handle.insert_source(source, move |_, _, data| {
+            let inserted = handle.insert_source(source, move |(), (), data| {
                 let dh = data.display.handle();
                 let cs = data.state.client_compositor_state(&client);
                 cs.blocker_cleared(&mut data.state, &dh);
@@ -210,37 +210,34 @@ impl CompositorHandler for State {
                     tracing::debug!("commit {} → surface_buffers {}x{}", surface.id(), w, h);
                     self.surface_buffers
                         .insert(surface.id(), SurfaceBuf { rgba: dest, w, h });
-                    match toplevel_rect_for(self, surface) {
-                        Some((m, r)) => {
-                            // Sector 3: a toplevel's first buffer opens it with
-                            // a fade and a small rise.
-                            if old_size.is_none() {
-                                self.window_fades.insert(
-                                    surface.id(),
-                                    crate::anim::SurfaceFade::map_for(
-                                        Instant::now(),
-                                        std::time::Duration::from_millis(crate::anim::WINDOW_OPEN_MS),
-                                    ),
-                                );
-                            }
-                            let d = surface_damage(r, surface, &[old_size, Some((w, h))]);
-                            mark_dirty_rect(self, m, d)
+                    if let Some((m, r)) = toplevel_rect_for(self, surface) {
+                        // Sector 3: a toplevel's first buffer opens it with
+                        // a fade and a small rise.
+                        if old_size.is_none() {
+                            self.window_fades.insert(
+                                surface.id(),
+                                crate::anim::SurfaceFade::map_for(
+                                    Instant::now(),
+                                    std::time::Duration::from_millis(crate::anim::WINDOW_OPEN_MS),
+                                ),
+                            );
                         }
-                        None => {
-                            // Not a root toplevel: a layer surface (precise
-                            // rect when known), or a subsurface/popup/cursor.
-                            let precise = match layer_monitor {
-                                Some(li) => layer_commit_damage(self, li, surface, Some((w, h))),
-                                None => false,
-                            };
-                            if !precise {
-                                if layer_monitor.is_some() {
-                                    CAUSE_LAYER.fetch_add(1, Ordering::Relaxed);
-                                } else {
-                                    CAUSE_NONROOT.fetch_add(1, Ordering::Relaxed);
-                                }
-                                mark_dirty_full(self);
+                        let d = surface_damage(r, surface, &[old_size, Some((w, h))]);
+                        mark_dirty_rect(self, m, d);
+                    } else {
+                        // Not a root toplevel: a layer surface (precise
+                        // rect when known), or a subsurface/popup/cursor.
+                        let precise = match layer_monitor {
+                            Some(li) => layer_commit_damage(self, li, surface, Some((w, h))),
+                            None => false,
+                        };
+                        if !precise {
+                            if layer_monitor.is_some() {
+                                CAUSE_LAYER.fetch_add(1, Ordering::Relaxed);
+                            } else {
+                                CAUSE_NONROOT.fetch_add(1, Ordering::Relaxed);
                             }
+                            mark_dirty_full(self);
                         }
                     }
                 } else {
@@ -275,19 +272,16 @@ impl CompositorHandler for State {
                 } else {
                     self.surface_buffers.remove(&surface.id()).map(|b| (b.w, b.h))
                 };
-                match toplevel_rect_for(self, surface) {
-                    Some((m, r)) => {
-                        let d = surface_damage(r, surface, &[old]);
-                        mark_dirty_rect(self, m, d)
-                    }
-                    None => {
-                        let precise = match layer_monitor {
-                            Some(li) => layer_commit_damage(self, li, surface, None),
-                            None => false,
-                        };
-                        if !precise {
-                            mark_dirty_full(self);
-                        }
+                if let Some((m, r)) = toplevel_rect_for(self, surface) {
+                    let d = surface_damage(r, surface, &[old]);
+                    mark_dirty_rect(self, m, d);
+                } else {
+                    let precise = match layer_monitor {
+                        Some(li) => layer_commit_damage(self, li, surface, None),
+                        None => false,
+                    };
+                    if !precise {
+                        mark_dirty_full(self);
                     }
                 }
             }
@@ -371,7 +365,7 @@ impl CompositorHandler for State {
             match toplevel_rect_for(self, surface) {
                 Some((m, r)) => {
                     let d = surface_damage(r, surface, &[Some((old.w, old.h))]);
-                    mark_dirty_rect(self, m, d)
+                    mark_dirty_rect(self, m, d);
                 }
                 None => mark_dirty_full(self),
             }
@@ -471,7 +465,7 @@ impl XdgShellHandler for State {
         // and those grabs would fight it. Keyboard focus stays on the parent
         // toplevel, which both Qt and GTK handle for menu navigation. The
         // seat/serial aren't validated — Veil has a single seat.
-        self.popup_grabs.retain(|p| p.alive());
+        self.popup_grabs.retain(smithay::wayland::shell::xdg::PopupSurface::alive);
         self.popup_grabs.push(surface);
     }
     fn reposition_request(
@@ -540,7 +534,7 @@ impl SeatHandler for State {
         &mut self.seat_state
     }
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
-        let client = focused.and_then(|s| s.client());
+        let client = focused.and_then(wayland_server::Resource::client);
         set_data_device_focus::<State>(&self.display_handle, seat, client);
         // Text input focus tracks keyboard focus — required for Chromium text fields.
         seat.text_input().set_focus(focused.cloned());

@@ -62,7 +62,7 @@ pub fn arrange(names: &[String], sizes: &[(u32, u32)], cfg: &BTreeMap<String, Di
     for (i, a) in placed.iter().enumerate() {
         if let Some(j) = placed[i + 1..].iter().position(|b| overlaps(a, b)) {
             let j = i + 1 + j;
-            let name = |k: usize| names.get(k).map_or_else(|| format!("#{k}"), |n| n.clone());
+            let name = |k: usize| names.get(k).map_or_else(|| format!("#{k}"), std::clone::Clone::clone);
             return Arranged {
                 positions: row(),
                 warning: Some(format!(
@@ -133,7 +133,7 @@ mod tests {
     use super::*;
 
     fn names(n: &[&str]) -> Vec<String> {
-        n.iter().map(|s| s.to_string()).collect()
+        n.iter().map(std::string::ToString::to_string).collect()
     }
     fn cfg(entries: &[(&str, Option<i32>, Option<i32>)]) -> BTreeMap<String, DisplayConfig> {
         entries.iter().map(|&(n, x, y)| (n.to_string(), DisplayConfig { x, y, mode: None })).collect()

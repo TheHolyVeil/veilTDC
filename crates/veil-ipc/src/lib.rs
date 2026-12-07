@@ -70,7 +70,7 @@ pub mod commands {
 }
 
 /// Messages sent from Client to Compositor.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ClientMessage {
     Hello {
@@ -90,7 +90,7 @@ pub enum ClientMessage {
 }
 
 /// Messages sent from Compositor to Client.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerMessage {
     Hello {

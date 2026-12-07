@@ -30,7 +30,7 @@ pub fn region_rects(ops: &[(bool, Rect)]) -> Vec<Rect> {
             out.push(r);
         } else {
             let mut next = Vec::with_capacity(out.len() + 3);
-            for o in out.drain(..) {
+            for o in out {
                 subtract_rect(o, r, &mut next);
             }
             out = next;

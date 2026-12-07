@@ -509,7 +509,7 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
                 pressed,
                 state.monitors[idx].pointer_pos.0,
                 state.monitors[idx].pointer_pos.1,
-                focus.as_ref().map(|s| s.id()),
+                focus.as_ref().map(wayland_server::Resource::id),
             );
             let ptr = state.pointer.clone();
             ptr.button(

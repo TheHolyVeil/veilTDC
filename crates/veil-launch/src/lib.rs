@@ -30,7 +30,7 @@ pub fn run_launch() -> Result<(), Box<dyn std::error::Error>> {
 
     let link = veil_ui::link::connect("launch");
     let apps = desktop::scan(&desktop::ScanEnv::from_env());
-    let history = History::default_path().map(|p| History::load(&p)).unwrap_or_else(History::in_memory);
+    let history = History::default_path().map_or_else(History::in_memory, |p| History::load(&p));
 
     let mut stream = link.stream;
     let mut app = LauncherApp::new(apps, history, link.tokens, link.font.as_ref(), Box::new(move |run| execute(&mut stream, run)));

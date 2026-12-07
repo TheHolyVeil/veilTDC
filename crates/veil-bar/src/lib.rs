@@ -104,7 +104,7 @@ impl App {
                             .map(|arr| {
                                 arr.iter()
                                     .map(|m| {
-                                        let active = m.get("active").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+                                        let active = m.get("active").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize;
                                         let occupied = m
                                             .get("occupied")
                                             .and_then(|v| v.as_array())
@@ -125,14 +125,14 @@ impl App {
                         self.needs_redraw = true;
                     }
                     "volume" => {
-                        let vol = data.get("volume").and_then(|v| v.as_u64()).unwrap_or(50).min(100) as u8;
-                        let muted = data.get("muted").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let vol = data.get("volume").and_then(serde_json::Value::as_u64).unwrap_or(50).min(100) as u8;
+                        let muted = data.get("muted").and_then(serde_json::Value::as_bool).unwrap_or(false);
                         self.bar.on_volume(vol, muted);
                         self.needs_redraw = true;
                     }
                     "notifications" => {
-                        let count = data.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                        let dnd = data.get("dnd").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let count = data.get("count").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
+                        let dnd = data.get("dnd").and_then(serde_json::Value::as_bool).unwrap_or(false);
                         self.bar.on_notifications(count, dnd);
                         self.needs_redraw = true;
                     }
@@ -193,7 +193,7 @@ impl App {
             match ev {
                 UiInputEvent::Press { x, output, .. } => actions.extend(self.bar.on_press(&output, x as f32)),
                 UiInputEvent::Scroll { x, dy, output, .. } => {
-                    actions.extend(self.bar.on_scroll(&output, x as f32, dy as f32))
+                    actions.extend(self.bar.on_scroll(&output, x as f32, dy as f32));
                 }
                 UiInputEvent::Motion { .. } => {}
                 // The bar has no right-click or hover-leave behaviour (yet).
@@ -208,10 +208,7 @@ impl App {
     fn run_action(&mut self, action: Action) {
         match action {
             Action::Exec(cmd) => spawn_detached(&cmd),
-            Action::Ipc { cmd, args } => match &mut self.ipc {
-                Some(ipc) => ipc.send_cmd(&cmd, args),
-                None => tracing::warn!("bar: no compositor connection for '{cmd}'"),
-            },
+            Action::Ipc { cmd, args } => if let Some(ipc) = &mut self.ipc { ipc.send_cmd(&cmd, args) } else { tracing::warn!("bar: no compositor connection for '{cmd}'") },
         }
         self.needs_redraw = true;
     }
@@ -259,9 +256,7 @@ fn spawn_detached(cmd: &str) {
 /// reply so the first surface already has the right height, edge and font.
 /// Everything that arrives before the hello is handed back in order.
 fn connect_ipc() -> (Option<Ipc>, Vec<ServerMessage>) {
-    let socket_path = std::env::var("VEIL_IPC_SOCKET")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| veil_ipc::socket_path());
+    let socket_path = std::env::var("VEIL_IPC_SOCKET").map_or_else(|_| veil_ipc::socket_path(), std::path::PathBuf::from);
     let stream = match UnixStream::connect(&socket_path) {
         Ok(s) => s,
         Err(e) => {
@@ -275,7 +270,7 @@ fn connect_ipc() -> (Option<Ipc>, Vec<ServerMessage>) {
     ipc.send(&ClientMessage::Subscribe {
         topics: ["workspaces", "focus", "volume", "notifications", "palette", "config"]
             .iter()
-            .map(|t| t.to_string())
+            .map(std::string::ToString::to_string)
             .collect(),
     });
 

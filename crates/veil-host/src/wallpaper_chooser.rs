@@ -451,7 +451,7 @@ fn blit_thumb(back: &mut [u8], w: u32, h: u32, x: i32, y: i32, px: &[u8]) {
 /// `None` on any decode or IO error.
 fn decode_thumb(path: &std::path::Path) -> Option<Vec<u8>> {
     let mut reader = image::ImageReader::open(path)
-        .and_then(|r| r.with_guessed_format())
+        .and_then(image::ImageReader::with_guessed_format)
         .ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn clicks_map_to_engine_indices() {
         let f = files(30);
-        let mut c = WallpaperChooser::new(f.clone(), 0);
+        let mut c = WallpaperChooser::new(f, 0);
         let (w, h) = (1920u32, 1080u32);
         let g = geometry(w, h);
         c.set_view(g.cols, g.rows);

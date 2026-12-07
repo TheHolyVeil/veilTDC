@@ -227,7 +227,7 @@ mod size_tests {
 /// True when stdin is a Linux virtual console (`TERM=linux` or `/dev/tty<N>`),
 /// i.e. a bare TTY that could own a DRM master. Serial lines do not count.
 pub fn is_bare_tty() -> bool {
-    if std::env::var("TERM").map(|t| t == "linux").unwrap_or(false) {
+    if std::env::var("TERM").is_ok_and(|t| t == "linux") {
         return true;
     }
     let tty_name = unsafe {
@@ -238,7 +238,7 @@ pub fn is_bare_tty() -> bool {
             std::ffi::CStr::from_ptr(name)
                 .to_str()
                 .ok()
-                .map(|s| s.to_string())
+                .map(std::string::ToString::to_string)
         }
     };
     if let Some(name) = tty_name {
@@ -292,14 +292,14 @@ pub fn detect(
     let refresh = opts.refresh;
     let displays = opts.displays.clone();
     let force = match std::env::var("VEIL_OUTPUT").ok().as_deref() {
-        Some("drm") | Some("kms") => Some(Force::Drm),
-        Some("terminal") | Some("term") => Some(Force::Terminal),
+        Some("drm" | "kms") => Some(Force::Drm),
+        Some("terminal" | "term") => Some(Force::Terminal),
         _ => None,
     };
 
     if force == Some(Force::Terminal) {
         eprintln!("[veil-host] VEIL_OUTPUT=terminal → terminal output");
-        return Ok(Box::new(TerminalOutput::new(opts.clone())?));
+        return Ok(Box::new(TerminalOutput::new(opts)?));
     }
 
     if force == Some(Force::Drm) {
@@ -328,12 +328,12 @@ pub fn detect(
     // If running under a Wayland/X11 compositor, use terminal output.
     if std::env::var("WAYLAND_DISPLAY").is_ok() || std::env::var("DISPLAY").is_ok() {
         eprintln!("[veil-host] detected compositor via env, using terminal output");
-        return Ok(Box::new(TerminalOutput::new(opts.clone())?));
+        return Ok(Box::new(TerminalOutput::new(opts)?));
     }
 
     if pref == veil_config::OutputPref::Terminal {
         eprintln!("[veil-host] config.toml output=terminal → terminal output");
-        return Ok(Box::new(TerminalOutput::new(opts.clone())?));
+        return Ok(Box::new(TerminalOutput::new(opts)?));
     }
 
     if pref == veil_config::OutputPref::Drm {
@@ -344,7 +344,7 @@ pub fn detect(
     // If SSH session (and not on a bare TTY console), use terminal output
     if std::env::var("SSH_CLIENT").is_ok() || std::env::var("SSH_TTY").is_ok() {
         eprintln!("[veil-host] detected SSH session, using terminal output");
-        return Ok(Box::new(TerminalOutput::new(opts.clone())?));
+        return Ok(Box::new(TerminalOutput::new(opts)?));
     }
 
     // Fallback: try DRM/KMS
@@ -359,7 +359,7 @@ pub fn detect(
                 return Err(e);
             }
             eprintln!("[veil-host] falling back to terminal output");
-            Ok(Box::new(TerminalOutput::new(opts.clone())?))
+            Ok(Box::new(TerminalOutput::new(opts)?))
         }
     }
 }

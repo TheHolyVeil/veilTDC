@@ -28,7 +28,7 @@ use smithay::reexports::wayland_protocols::ext::idle_notify::v1::server::{
 };
 use smithay::reexports::wayland_server::{
     protocol::wl_surface::WlSurface, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch,
-    New, Resource,
+    New,
 };
 
 use crate::server::{LoopData, State};
@@ -74,7 +74,7 @@ impl IdleNotify {
     }
 
     fn inhibited(&mut self) -> bool {
-        self.inhibitors.retain(|s| s.is_alive());
+        self.inhibitors.retain(wayland_server::Resource::is_alive);
         !self.inhibitors.is_empty()
     }
 
@@ -160,7 +160,7 @@ impl IdleNotify {
         let Some(next) = next else { return };
         let wait = next.saturating_duration_since(Instant::now());
         self.armed = lh
-            .insert_source(Timer::from_duration(wait), |_, _, data: &mut LoopData| {
+            .insert_source(Timer::from_duration(wait), |_, (), data: &mut LoopData| {
                 let lh = data.state.loop_handle.clone();
                 data.state.idle_notify.armed = None;
                 data.state.idle_notify.tick();
@@ -177,7 +177,7 @@ impl GlobalDispatch<ExtIdleNotifierV1, (), State> for State {
         _dh: &DisplayHandle,
         _client: &Client,
         resource: New<ExtIdleNotifierV1>,
-        _: &(),
+        (): &(),
         data_init: &mut DataInit<'_, State>,
     ) {
         data_init.init(resource, ());
@@ -190,7 +190,7 @@ impl Dispatch<ExtIdleNotifierV1, (), State> for State {
         _client: &Client,
         _res: &ExtIdleNotifierV1,
         request: ext_idle_notifier_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, State>,
     ) {
@@ -222,7 +222,7 @@ impl Dispatch<ExtIdleNotificationV1, (), State> for State {
         _client: &Client,
         _res: &ExtIdleNotificationV1,
         _request: ext_idle_notification_v1::Request,
-        _: &(),
+        (): &(),
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
@@ -232,7 +232,7 @@ impl Dispatch<ExtIdleNotificationV1, (), State> for State {
         state: &mut State,
         _client: smithay::reexports::wayland_server::backend::ClientId,
         res: &ExtIdleNotificationV1,
-        _: &(),
+        (): &(),
     ) {
         state.idle_notify.notifs.retain(|n| &n.res != res);
     }

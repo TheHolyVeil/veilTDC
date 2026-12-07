@@ -174,7 +174,7 @@ impl Panel {
     }
 
     pub fn nav_up(&mut self) {
-        if let Screen::Main = self.screen {
+        if self.screen == Screen::Main {
             let cols = 3usize;
             if self.selected >= cols {
                 self.selected -= cols;
@@ -183,7 +183,7 @@ impl Panel {
     }
 
     pub fn nav_down(&mut self) {
-        if let Screen::Main = self.screen {
+        if self.screen == Screen::Main {
             let cols = 3usize;
             if self.selected + cols < Action::ALL.len() {
                 self.selected += cols;
@@ -192,12 +192,11 @@ impl Panel {
     }
 
     pub fn select_number(&mut self, n: usize) -> (bool, Option<Action>) {
-        if let Screen::Main = self.screen {
-            if n < Action::ALL.len() {
+        if self.screen == Screen::Main
+            && n < Action::ALL.len() {
                 self.selected = n;
                 return self.key_enter();
             }
-        }
         (false, None)
     }
 

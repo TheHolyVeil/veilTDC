@@ -600,7 +600,7 @@ mod config_tests {
 
     #[test]
     fn refresh_follows_the_published_config() {
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         set_config(true, 500);
         let mut dwt = Dwt::new(config_timeout());
         assert_eq!(dwt.timeout, Some(Duration::from_millis(500)));
@@ -622,7 +622,7 @@ mod config_tests {
 
     #[test]
     fn the_env_override_is_never_refreshed_away() {
-        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         set_config(true, 500);
         let mut dwt = Dwt::new(Some(Duration::from_millis(900)));
         dwt.env = Some(Some(Duration::from_millis(900)));

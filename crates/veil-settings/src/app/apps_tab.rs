@@ -158,25 +158,22 @@ impl SettingsApp {
             self.status = Status::Err(msg);
             return Flow::Redraw;
         }
-        match self.apps.mode.clone() {
-            AppsMode::Rebind(i) => {
-                let mut entries = entries;
-                let Some(l) = entries.get_mut(i) else {
-                    self.apps_cancel();
-                    return Flow::Redraw;
-                };
-                l.key = chosen.clone();
-                let said = format!("{} now runs {}", model::key_label(&self.cfg, &chosen), l.command);
-                self.save_launchers(entries, &said);
-                self.apps.mode = AppsMode::List;
-            }
-            _ => {
-                self.apps.mode = AppsMode::AddCommand(chosen);
-                self.editing = Some(LineEdit::default());
-                self.status = Status::None;
-                self.blink_epoch = Instant::now();
-                self.blink_on = true;
-            }
+        if let AppsMode::Rebind(i) = self.apps.mode.clone() {
+            let mut entries = entries;
+            let Some(l) = entries.get_mut(i) else {
+                self.apps_cancel();
+                return Flow::Redraw;
+            };
+            l.key.clone_from(&chosen);
+            let said = format!("{} now runs {}", model::key_label(&self.cfg, &chosen), l.command);
+            self.save_launchers(entries, &said);
+            self.apps.mode = AppsMode::List;
+        } else {
+            self.apps.mode = AppsMode::AddCommand(chosen);
+            self.editing = Some(LineEdit::default());
+            self.status = Status::None;
+            self.blink_epoch = Instant::now();
+            self.blink_on = true;
         }
         Flow::Redraw
     }
@@ -200,7 +197,7 @@ impl SettingsApp {
                     self.apps_cancel();
                     return Flow::Redraw;
                 };
-                l.command = command.clone();
+                l.command.clone_from(&command);
                 (format!("{} now runs {command}", model::key_label(&self.cfg, &l.key)), i)
             }
             _ => return Flow::Idle,

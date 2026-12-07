@@ -174,7 +174,7 @@ impl BarLayout {
         for e in self.sections.iter_mut().flatten() {
             let any = e.widget.as_any_mut();
             if let Some(w) = any.downcast_mut::<WindowTitleWidget>() {
-                w.title = self.title.clone();
+                w.title.clone_from(&self.title);
             } else if let Some(w) = any.downcast_mut::<AudioWidget>() {
                 (w.volume, w.muted) = self.volume;
             } else if let Some(w) = any.downcast_mut::<NotificationsWidget>() {
@@ -201,7 +201,7 @@ impl BarLayout {
             for e in self.sections.iter_mut().flatten() {
                 if let Some(ws) = e.widget.as_any_mut().downcast_mut::<WorkspacesWidget>() {
                     ws.active = active;
-                    ws.occupied = occupied.clone();
+                    ws.occupied.clone_from(&occupied);
                 }
             }
         }

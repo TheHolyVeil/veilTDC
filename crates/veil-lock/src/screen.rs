@@ -381,15 +381,12 @@ impl LockScreen {
         }
 
         // The power menu under the field, or the hint that opens it.
-        match self.menu {
-            Some(m) => draw_menu(&mut self.text, &mut pm, t, m, cx, fy + fh + 110.0 * s, s),
-            None => {
-                let hint = "Tab  Power options";
-                let hs = 16.0 * s;
-                let (hw, hh) = self.text.measure(hint, Role::UI, hs);
-                let y = h as f32 - 36.0 * s - hh;
-                self.text.draw(&mut pm, hint, cx - hw / 2.0, y, Role::UI, hs, with_alpha(t.text_dim, 0.8));
-            }
+        if let Some(m) = self.menu { draw_menu(&mut self.text, &mut pm, t, m, cx, fy + fh + 110.0 * s, s) } else {
+            let hint = "Tab  Power options";
+            let hs = 16.0 * s;
+            let (hw, hh) = self.text.measure(hint, Role::UI, hs);
+            let y = h as f32 - 36.0 * s - hh;
+            self.text.draw(&mut pm, hint, cx - hw / 2.0, y, Role::UI, hs, with_alpha(t.text_dim, 0.8));
         }
 
         pm.take()

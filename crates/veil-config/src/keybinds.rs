@@ -131,8 +131,7 @@ pub(super) fn parse_keybinds(root: &Table) -> Keybinds {
 
     let mod_key = get("mod_key")
         .and_then(Value::as_str)
-        .map(ModKey::from_str)
-        .unwrap_or(default.mod_key);
+        .map_or(default.mod_key, ModKey::from_str);
 
     let mut binds: Vec<(char, Action)> = KEYBIND_FIELDS
         .iter()

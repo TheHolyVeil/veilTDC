@@ -79,13 +79,10 @@ impl Default for Config {
 
 /// `$XDG_RUNTIME_DIR/veil/notify-history.json`, so it survives a crash and not a logout.
 pub fn default_history_path() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(dir) => PathBuf::from(dir).join("veil").join("notify-history.json"),
-        None => {
-            // SAFETY: geteuid has no preconditions and cannot fail.
-            let uid = unsafe { libc::geteuid() };
-            std::env::temp_dir().join(format!("veil-notify-{uid}")).join("notify-history.json")
-        }
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") { PathBuf::from(dir).join("veil").join("notify-history.json") } else {
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        std::env::temp_dir().join(format!("veil-notify-{uid}")).join("notify-history.json")
     }
 }
 
@@ -177,7 +174,7 @@ pub struct App {
 }
 
 fn wall_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 impl App {
@@ -197,7 +194,7 @@ impl App {
 
         let mut ipc_cfg = IpcConfig::default();
         if let Some(p) = &overrides.ipc_socket {
-            ipc_cfg.socket = p.clone();
+            ipc_cfg.socket.clone_from(p);
         }
         ipc_cfg.waker = Some(waker.clone());
         let ipc = Ipc::spawn(ipc_cfg).map_err(|e| format!("IPC thread: {e}"))?;
@@ -666,7 +663,7 @@ impl App {
         let mut changed = false;
         let mut actions = Vec::new();
         let mut dead = Vec::new();
-        for (&id, s) in self.surfaces.iter_mut() {
+        for (&id, s) in &mut self.surfaces {
             if let Err(e) = s.client.dispatch() {
                 tracing::warn!("notify: lost the compositor for toast {id}: {e}");
                 dead.push(id);

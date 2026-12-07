@@ -110,7 +110,7 @@ impl GpuImporter {
                     .map_texture(&m)
                     .map_err(|e| eprintln!("[veil-host] gpu: map_texture failed: {e}"))
                     .ok()
-                    .map(|bytes| bytes.to_vec()),
+                    .map(<[u8]>::to_vec),
                 None => None,
             }
         };
