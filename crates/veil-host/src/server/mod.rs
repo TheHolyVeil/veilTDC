@@ -525,6 +525,7 @@ pub fn run(
         polkit_cfg,
         blur_cfg,
         idle_cfg,
+        power_source: veil_config::PowerSource::default(),
         keyboard_cfg,
         default_layout: default_layout.into(),
         dpms_active: dpms,

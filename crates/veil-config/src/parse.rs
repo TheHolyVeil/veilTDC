@@ -158,6 +158,24 @@ pub(super) fn parse_idle(root: &Table, default: &IdleConfig) -> IdleConfig {
         dpms_timeout: uint32(it, "dpms_timeout").unwrap_or(default.dpms_timeout),
         suspend_timeout: uint32(it, "suspend_timeout").unwrap_or(default.suspend_timeout),
         lid_action,
+        ac: parse_idle_override(it, "ac", &default.ac),
+        battery: parse_idle_override(it, "battery", &default.battery),
+    }
+}
+
+/// `[idle.ac]` / `[idle.battery]`: each key present overrides the plain
+/// `[idle]` value on that power source; absent or wrong-typed keys stay unset.
+fn parse_idle_override(idle: &Table, key: &str, default: &IdleOverride) -> IdleOverride {
+    let Some(t) = tbl(idle, key) else {
+        return *default;
+    };
+    IdleOverride {
+        lock_timeout: uint32(t, "lock_timeout").or(default.lock_timeout),
+        dpms_timeout: uint32(t, "dpms_timeout").or(default.dpms_timeout),
+        suspend_timeout: uint32(t, "suspend_timeout").or(default.suspend_timeout),
+        lid_action: string(t, "lid_action")
+            .map(|s| LidAction::parse_str(&s))
+            .or(default.lid_action),
     }
 }
 

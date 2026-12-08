@@ -9,7 +9,9 @@
 //! `config.set` validates against this before anything touches the file, so
 //! a caller can only write keys listed here, with values of the right shape.
 
-use crate::{parse_hex_color, Chord, ChordAction, ScreenshotKind, VeilConfig, KEYBIND_FIELDS};
+use crate::{
+    parse_hex_color, Chord, ChordAction, PowerSource, ScreenshotKind, VeilConfig, KEYBIND_FIELDS,
+};
 
 /// What a setting holds, with its limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -261,6 +263,14 @@ pub static SETTINGS: &[SettingDef] = &[
     def!("idle.dpms_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "Seconds idle before the display blanks; 0 disables."),
     def!("idle.suspend_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "Seconds idle before suspending; 0 disables."),
     def!("idle.lid_action", Kind::Choice(&["nothing", "lock", "suspend", "lock+suspend"]), TAB_POWER, "What closing the lid does."),
+    def!("idle.ac.lock_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "While plugged in: seconds idle before locking; 0 disables."),
+    def!("idle.ac.dpms_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "While plugged in: seconds idle before the display blanks; 0 disables."),
+    def!("idle.ac.suspend_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "While plugged in: seconds idle before suspending; 0 disables."),
+    def!("idle.ac.lid_action", Kind::Choice(&["nothing", "lock", "suspend", "lock+suspend"]), TAB_POWER, "While plugged in: what closing the lid does."),
+    def!("idle.battery.lock_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "On battery: seconds idle before locking; 0 disables."),
+    def!("idle.battery.dpms_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "On battery: seconds idle before the display blanks; 0 disables."),
+    def!("idle.battery.suspend_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "On battery: seconds idle before suspending; 0 disables."),
+    def!("idle.battery.lid_action", Kind::Choice(&["nothing", "lock", "suspend", "lock+suspend"]), TAB_POWER, "On battery: what closing the lid does."),
     // ── General ─────────────────────────────────────────────────────────────
     def!("default_layout", Kind::Choice(&["dwindle", "scroller"]), TAB_GENERAL, "Tiling layout new workspaces start in."),
     def!("fps", Kind::Int { min: 0, max: 1000 }, TAB_GENERAL, "Frame-rate cap; 0 matches the display."),
@@ -392,6 +402,24 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
         "idle.dpms_timeout" => Int(i64::from(cfg.idle.dpms_timeout)),
         "idle.suspend_timeout" => Int(i64::from(cfg.idle.suspend_timeout)),
         "idle.lid_action" => s(cfg.idle.lid_action.as_str()),
+        // The per-source rows show what is in force on that source, so a key
+        // left out of `[idle.ac]` reads as the plain `[idle]` value it follows.
+        "idle.ac.lock_timeout" => Int(i64::from(cfg.idle.resolved(PowerSource::Ac).lock_timeout)),
+        "idle.ac.dpms_timeout" => Int(i64::from(cfg.idle.resolved(PowerSource::Ac).dpms_timeout)),
+        "idle.ac.suspend_timeout" => Int(i64::from(
+            cfg.idle.resolved(PowerSource::Ac).suspend_timeout,
+        )),
+        "idle.ac.lid_action" => s(cfg.idle.resolved(PowerSource::Ac).lid_action.as_str()),
+        "idle.battery.lock_timeout" => Int(i64::from(
+            cfg.idle.resolved(PowerSource::Battery).lock_timeout,
+        )),
+        "idle.battery.dpms_timeout" => Int(i64::from(
+            cfg.idle.resolved(PowerSource::Battery).dpms_timeout,
+        )),
+        "idle.battery.suspend_timeout" => Int(i64::from(
+            cfg.idle.resolved(PowerSource::Battery).suspend_timeout,
+        )),
+        "idle.battery.lid_action" => s(cfg.idle.resolved(PowerSource::Battery).lid_action.as_str()),
         "default_layout" => s(cfg.default_layout.as_str()),
         "fps" => Int(i64::from(cfg.fps)),
         "refresh" => Str(cfg.refresh.as_text()),
@@ -865,6 +893,7 @@ mod tests {
              [font]\nfamily = \"Inter\"\nsize = 16\nweight = \"bold\"\n\
              [keyboard]\nlayout = \"de\"\nrepeat_rate = 30\n\
              [idle]\nlid_action = \"lock\"\n\
+             [idle.battery]\nsuspend_timeout = 300\n\
              [wallpaper]\npaths = [\"/a.png\"]\ninterval = 60\nfit = \"fit\"\n\
              [bar]\nposition = \"top\"\nleft = [\"clock\"]\n\
              [bar.widgets.weather]\nlat = 52.5\nlon = 13.4\n",
@@ -880,6 +909,14 @@ mod tests {
         assert_eq!(get("keyboard.layout"), EditValue::Str("de".into()));
         assert_eq!(get("keyboard.repeat_rate"), EditValue::Int(30));
         assert_eq!(get("idle.lid_action"), EditValue::Str("lock".into()));
+        // Per-source rows read what is in force there: the override where set,
+        // the plain `[idle]` value where not.
+        assert_eq!(get("idle.battery.suspend_timeout"), EditValue::Int(300));
+        assert_eq!(get("idle.ac.suspend_timeout"), EditValue::Int(1800));
+        assert_eq!(
+            get("idle.battery.lid_action"),
+            EditValue::Str("lock".into())
+        );
         assert_eq!(
             get("wallpaper.paths"),
             EditValue::List(vec!["/a.png".into()])

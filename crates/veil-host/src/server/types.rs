@@ -470,6 +470,10 @@ pub struct State {
     pub blur_cfg: veil_config::BlurConfig,
     /// `idle = { ... }` — see `veil_config::IdleConfig`.
     pub idle_cfg: veil_config::IdleConfig,
+    /// Where the machine draws power from right now. Picks which of
+    /// `idle_cfg`'s per-source overrides the idle timers and lid switch use
+    /// (`state.idle_now()`). Stays `Ac` until something reports otherwise.
+    pub power_source: veil_config::PowerSource,
     /// `[keyboard]` as last applied, so a reload only rebuilds the keymap
     /// (which every client then re-receives) when it actually changed.
     pub keyboard_cfg: veil_config::KeyboardConfig,
@@ -641,6 +645,12 @@ impl State {
     pub(crate) fn next_serial(&mut self) -> Serial {
         self.serial_counter = self.serial_counter.wrapping_add(1);
         Serial::from(self.serial_counter)
+    }
+
+    /// The idle settings in force right now: `idle_cfg` with the overrides of
+    /// the current `power_source` applied.
+    pub fn idle_now(&self) -> veil_config::IdleConfig {
+        self.idle_cfg.resolved(self.power_source)
     }
 
     /// Lock the session. False when there is no lock client to hold it.

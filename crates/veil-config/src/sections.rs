@@ -260,6 +260,13 @@ impl LidAction {
 /// dpms_timeout = 600          # seconds to blank display (0 = disabled)
 /// suspend_timeout = 1800      # seconds to auto-suspend (0 = disabled)
 /// lid_action = "lock+suspend" # "nothing" | "lock" | "suspend" | "lock+suspend"
+///
+/// # Optional per power source; a key left out follows the values above.
+/// [idle.ac]                   # plugged in
+/// suspend_timeout = 0
+/// dpms_timeout = 0
+/// [idle.battery]              # on battery
+/// suspend_timeout = 600
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdleConfig {
@@ -273,6 +280,10 @@ pub struct IdleConfig {
     pub suspend_timeout: u32,
     /// Action taken when the laptop lid is closed.
     pub lid_action: LidAction,
+    /// Overrides while plugged in (`[idle.ac]`).
+    pub ac: IdleOverride,
+    /// Overrides while on battery (`[idle.battery]`).
+    pub battery: IdleOverride,
 }
 
 impl Default for IdleConfig {
@@ -283,6 +294,47 @@ impl Default for IdleConfig {
             dpms_timeout: 600,
             suspend_timeout: 1800,
             lid_action: LidAction::LockSuspend,
+            ac: IdleOverride::default(),
+            battery: IdleOverride::default(),
+        }
+    }
+}
+
+/// Where the machine gets its power. A machine with no battery is always `Ac`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PowerSource {
+    #[default]
+    Ac,
+    Battery,
+}
+
+/// The idle settings one power source may override. `None` follows the plain
+/// `[idle]` value, so `[idle.battery]` can be just the one key that differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IdleOverride {
+    pub lock_timeout: Option<u32>,
+    pub dpms_timeout: Option<u32>,
+    pub suspend_timeout: Option<u32>,
+    pub lid_action: Option<LidAction>,
+}
+
+impl IdleConfig {
+    /// The settings in force on `source`: the plain values with that source's
+    /// overrides applied. The result carries no overrides of its own, so it
+    /// is what the idle timers and the lid switch read.
+    pub fn resolved(&self, source: PowerSource) -> IdleConfig {
+        let o = match source {
+            PowerSource::Ac => self.ac,
+            PowerSource::Battery => self.battery,
+        };
+        IdleConfig {
+            enabled: self.enabled,
+            lock_timeout: o.lock_timeout.unwrap_or(self.lock_timeout),
+            dpms_timeout: o.dpms_timeout.unwrap_or(self.dpms_timeout),
+            suspend_timeout: o.suspend_timeout.unwrap_or(self.suspend_timeout),
+            lid_action: o.lid_action.unwrap_or(self.lid_action),
+            ac: IdleOverride::default(),
+            battery: IdleOverride::default(),
         }
     }
 }

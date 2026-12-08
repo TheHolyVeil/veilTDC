@@ -131,8 +131,14 @@ pub fn tabs() -> Vec<TabDef> {
 
 /// `bar.widgets.weather.lat` → `Weather lat`; `keyboard.repeat_rate` →
 /// `Keyboard repeat rate`; `keybinds.focus_left` → `Focus left`;
-/// `screenshot.full.keys` → `Screenshot full`.
+/// `screenshot.full.keys` → `Screenshot full`; `idle.ac.suspend_timeout` →
+/// `Plugged in suspend timeout`, `idle.battery.lid_action` → `On battery lid action`.
 pub fn label(path: &str) -> String {
+    for (prefix, name) in [("idle.ac.", "Plugged in"), ("idle.battery.", "On battery")] {
+        if let Some(rest) = path.strip_prefix(prefix) {
+            return format!("{name} {}", rest.replace('_', " "));
+        }
+    }
     let path = match path.strip_suffix(".keys") {
         Some(p) if p.starts_with("screenshot.") => p,
         _ => path,
@@ -581,6 +587,11 @@ mod tests {
     #[test]
     fn labels_read_like_words() {
         assert_eq!(label("keyboard.repeat_rate"), "Keyboard repeat rate");
+        assert_eq!(
+            label("idle.ac.suspend_timeout"),
+            "Plugged in suspend timeout"
+        );
+        assert_eq!(label("idle.battery.lid_action"), "On battery lid action");
         assert_eq!(label("bar.widgets.weather.lat"), "Weather lat");
         assert_eq!(label("fps"), "Fps");
         assert_eq!(label(""), "");

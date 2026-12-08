@@ -151,29 +151,31 @@ pub(super) fn idle_tick(state: &mut State, now: Instant) {
     if state.idle_notify.is_inhibited() {
         return;
     }
+    // Per-source overrides (`[idle.ac]` / `[idle.battery]`) already applied.
+    let cfg = state.idle_now();
     let elapsed = now.saturating_duration_since(state.idle_notify.last_activity());
 
     // Lock timeout
-    if state.idle_cfg.lock_timeout > 0
+    if cfg.lock_timeout > 0
         && !state.idle_locked
-        && elapsed >= Duration::from_secs(state.idle_cfg.lock_timeout as u64)
+        && elapsed >= Duration::from_secs(cfg.lock_timeout as u64)
     {
         state.idle_locked = true;
         state.request_lock();
     }
 
     // DPMS timeout
-    if state.idle_cfg.dpms_timeout > 0
+    if cfg.dpms_timeout > 0
         && state.dpms_active.load(Ordering::Relaxed)
-        && elapsed >= Duration::from_secs(state.idle_cfg.dpms_timeout as u64)
+        && elapsed >= Duration::from_secs(cfg.dpms_timeout as u64)
     {
         state.set_dpms(false);
     }
 
     // Suspend timeout
-    if state.idle_cfg.suspend_timeout > 0
+    if cfg.suspend_timeout > 0
         && !state.idle_suspended
-        && elapsed >= Duration::from_secs(state.idle_cfg.suspend_timeout as u64)
+        && elapsed >= Duration::from_secs(cfg.suspend_timeout as u64)
     {
         state.idle_suspended = true;
         state.request_suspend();

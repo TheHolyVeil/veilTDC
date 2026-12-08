@@ -49,6 +49,16 @@ pub(super) const IDLE_KEYS: &[&str] = &[
     "dpms_timeout",
     "suspend_timeout",
     "lid_action",
+    "ac",
+    "battery",
+];
+/// Keys an `[idle.ac]` / `[idle.battery]` table accepts (no `enabled`: the
+/// master switch is not per power source).
+pub(super) const IDLE_SOURCE_KEYS: &[&str] = &[
+    "lock_timeout",
+    "dpms_timeout",
+    "suspend_timeout",
+    "lid_action",
 ];
 pub(super) const KEYBOARD_KEYS: &[&str] = &[
     "layout",
@@ -163,6 +173,13 @@ pub(super) fn lint_config(root: &Table) -> Vec<String> {
     ] {
         if let Some(t) = tbl(root, name) {
             lint_table(name, t, known, &mut out);
+        }
+    }
+    if let Some(idle) = tbl(root, "idle") {
+        for source in ["ac", "battery"] {
+            if let Some(t) = tbl(idle, source) {
+                lint_table(&format!("idle.{source}"), t, IDLE_SOURCE_KEYS, &mut out);
+            }
         }
     }
     if let Some(dt) = tbl(root, "display") {

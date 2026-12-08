@@ -755,6 +755,58 @@ mod idle_tests {
             LidAction::LockSuspend
         );
     }
+
+    #[test]
+    fn per_source_tables_override_only_the_keys_they_set() {
+        let c = parse(
+            "[idle]\nsuspend_timeout = 900\n\
+             [idle.ac]\nsuspend_timeout = 0\ndpms_timeout = 0\nlid_action = \"nothing\"\n\
+             [idle.battery]\ndpms_timeout = 120\n",
+        );
+        // The plain values are untouched.
+        assert_eq!(c.suspend_timeout, 900);
+        assert_eq!(c.dpms_timeout, 600);
+        assert_eq!(c.lid_action, LidAction::LockSuspend);
+
+        let ac = c.resolved(PowerSource::Ac);
+        assert_eq!(ac.suspend_timeout, 0);
+        assert_eq!(ac.dpms_timeout, 0);
+        assert_eq!(ac.lock_timeout, 300, "unset key follows [idle]");
+        assert_eq!(ac.lid_action, LidAction::Nothing);
+
+        let bat = c.resolved(PowerSource::Battery);
+        assert_eq!(bat.dpms_timeout, 120);
+        assert_eq!(bat.suspend_timeout, 900, "unset key follows [idle]");
+        assert_eq!(bat.lid_action, LidAction::LockSuspend);
+    }
+
+    #[test]
+    fn no_per_source_tables_resolve_to_the_plain_values() {
+        let c = parse("idle = { lock_timeout = 120 }");
+        assert_eq!(c.resolved(PowerSource::Ac), c);
+        assert_eq!(c.resolved(PowerSource::Battery), c);
+    }
+
+    #[test]
+    fn a_wrong_typed_override_stays_unset() {
+        let c = parse("[idle.battery]\nsuspend_timeout = \"soon\"\n");
+        assert_eq!(c.battery.suspend_timeout, None);
+        assert_eq!(c.resolved(PowerSource::Battery), IdleConfig::default());
+    }
+
+    #[test]
+    fn per_source_keys_are_linted() {
+        let root =
+            test_root("[idle.ac]\nsuspend_timeout = 0\nenabled = false\nsuspend_timout = 5\n");
+        let warnings = lint_config(&root);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("idle.ac.enabled")));
+        assert!(warnings
+            .iter()
+            .any(|w| w.contains("idle.ac.suspend_timout") && w.contains("`suspend_timeout`")));
+        // `ac` and `battery` themselves are known keys of `[idle]`.
+        assert!(lint_config(&test_root("[idle.battery]\nlock_timeout = 60\n")).is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -965,6 +1017,7 @@ mod input_tests {
                 "windows" => WINDOWS_KEYS,
                 "blur" => BLUR_KEYS,
                 "idle" => IDLE_KEYS,
+                "idle.ac" | "idle.battery" => IDLE_SOURCE_KEYS,
                 "keyboard" => KEYBOARD_KEYS,
                 "touchpad" => TOUCHPAD_KEYS,
                 "display.name" => DISPLAY_KEYS,

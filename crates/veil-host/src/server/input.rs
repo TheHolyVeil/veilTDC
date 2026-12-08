@@ -774,7 +774,7 @@ pub(super) fn apply_input(state: &mut State, cmd: InputCmd) {
         InputCmd::LidSwitch { closed } => {
             tracing::info!("[idle/session] lid switch: closed={closed}");
             if closed {
-                match state.idle_cfg.lid_action {
+                match state.idle_now().lid_action {
                     veil_config::LidAction::Nothing => {
                         tracing::debug!("[idle/session] lid closed: configured action is nothing");
                     }
