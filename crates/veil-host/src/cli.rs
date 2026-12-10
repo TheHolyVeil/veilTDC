@@ -248,6 +248,20 @@ pub fn run_cli() -> std::io::Result<()> {
     cfg.polkit = vcfg.polkit.clone();
     cfg.blur = vcfg.blur.clone();
     cfg.idle = vcfg.idle.clone();
+    // `VEIL_NO_AUTOSTART=1` skips the list: a nested dev session inside Veil
+    // would otherwise start a second copy of every login app.
+    if !std::env::var("VEIL_NO_AUTOSTART").is_ok_and(|v| !v.is_empty() && v != "0") {
+        cfg.autostart.clone_from(&vcfg.autostart);
+        // Then the XDG autostart apps meant for this desktop, when asked for.
+        // A command the list already has is not started twice.
+        if vcfg.autostart_xdg {
+            for e in veil_config::xdg_autostart::xdg_entries() {
+                if !cfg.autostart.contains(&e.exec) {
+                    cfg.autostart.push(e.exec);
+                }
+            }
+        }
+    }
     cfg.default_layout = vcfg.default_layout;
     cfg.keyboard = vcfg.keyboard.clone();
     cfg.fps = vcfg.fps; // 0 = match the display (resolved in SetMonitors)

@@ -216,6 +216,7 @@ pub fn run(
     polkit_cfg: veil_config::PolkitConfig,
     blur_cfg: veil_config::BlurConfig,
     idle_cfg: veil_config::IdleConfig,
+    autostart: Vec<String>,
     default_layout: veil_config::DefaultLayout,
     keyboard_cfg: veil_config::KeyboardConfig,
     shell_opts: crate::ShellOptions,
@@ -440,6 +441,7 @@ pub fn run(
         .and_then(|p| std::fs::metadata(p).ok())
         .and_then(|m| m.modified().ok());
 
+    let power = crate::power::PowerWatcher::spawn(crate::power::PowerProfiles::of(&idle_cfg));
     let state = State {
         compositor_state,
         xdg_shell_state,
@@ -543,6 +545,8 @@ pub fn run(
         power_menu: None,
         wallpaper_chooser: None,
         media: crate::media::MediaWorker::spawn(),
+        power,
+        autostart,
         suppressed_keys: std::collections::HashSet::new(),
         swallow_left_release: false,
         drag: None,
@@ -944,6 +948,8 @@ pub fn run(
             // Frame callbacks are fired inside composite_and_send after the frame is sent.
             wallpaper_tick(&mut data.state);
             media_tick(&mut data.state);
+            power_tick(&mut data.state);
+            autostart_tick(&mut data.state);
             idle_tick(&mut data.state, now);
             crate::session_lock::tick(&mut data.state, now);
             // Sector 2: advance layer map/unmap fades and drain finished ones.

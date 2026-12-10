@@ -144,6 +144,42 @@ pub(super) fn media_tick(state: &mut State) {
     }
 }
 
+/// Per-tick: adopt a power source the watcher reported. Cheap: one channel
+/// poll. The idle timers and lid switch read `power_source` the next time
+/// they run, so a plug or unplug takes effect on the very next tick.
+pub(super) fn power_tick(state: &mut State) {
+    if let Some(source) = state.power.try_recv() {
+        if source != state.power_source {
+            tracing::info!("[idle] power source is now {source:?}");
+            state.power_source = source;
+        }
+    }
+}
+
+/// Is it time to start the login commands? X11 apps find their display
+/// through the environment each child is given, so wait for XWayland to report
+/// ready; if it never does (not installed, or it failed) start anyway.
+fn autostart_due(xwayland_ready: bool, since_start: Duration) -> bool {
+    xwayland_ready || since_start >= Duration::from_secs(3)
+}
+
+/// Run the `autostart` commands, once. Nothing here waits for the commands, and
+/// each is its own `sh -c`, so a slow or broken one cannot hold up the others.
+pub(super) fn autostart_tick(state: &mut State) {
+    if state.autostart.is_empty() {
+        return;
+    }
+    let ready = super::actions::XWAYLAND_DISPLAY.load(std::sync::atomic::Ordering::Relaxed)
+        != super::actions::XWAYLAND_UNSET;
+    if !autostart_due(ready, state.start_time.elapsed()) {
+        return;
+    }
+    for exec in std::mem::take(&mut state.autostart) {
+        tracing::info!("[autostart] {exec}");
+        super::actions::spawn_command(&state.socket_name, &exec);
+    }
+}
+
 pub(super) fn idle_tick(state: &mut State, now: Instant) {
     if !state.idle_cfg.enabled {
         return;
@@ -235,4 +271,16 @@ pub(super) fn composite_interval_for(fps: u32, refresh_mhz: u32) -> Duration {
         fps as u64 * 1000
     };
     Duration::from_micros(1_000_000_000 / mhz * 9 / 10)
+}
+
+#[cfg(test)]
+mod autostart_tests {
+    use super::*;
+
+    #[test]
+    fn waits_for_xwayland_but_not_forever() {
+        assert!(!autostart_due(false, Duration::from_millis(500)));
+        assert!(autostart_due(true, Duration::from_millis(500)));
+        assert!(autostart_due(false, Duration::from_secs(3)));
+    }
 }

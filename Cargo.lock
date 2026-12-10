@@ -5422,11 +5422,13 @@ dependencies = [
 name = "veil-host"
 version = "4.0.2"
 dependencies = [
+ "async-channel",
  "calloop 0.14.5",
  "chrono",
  "crossterm",
  "drm 0.15.0",
  "evdev",
+ "futures-lite",
  "image",
  "libc",
  "libseat",
@@ -5447,6 +5449,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-server",
  "wl-clipboard-rs",
+ "zbus 6.6.0",
 ]
 
 [[package]]

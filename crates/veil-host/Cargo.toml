@@ -12,6 +12,9 @@ edition = "2021"
 [dependencies]
 smithay            = { workspace = true }
 calloop            = { workspace = true }
+zbus               = { workspace = true }
+futures-lite       = { workspace = true }
+async-channel      = { workspace = true }
 tracing            = { workspace = true }
 chrono             = { workspace = true }
 veil-render        = { path = "../veil-render" }

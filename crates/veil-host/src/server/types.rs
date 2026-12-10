@@ -509,6 +509,11 @@ pub struct State {
     pub wallpaper_chooser: Option<WallpaperChooser>,
     /// Volume/brightness helpers run on their own thread (see `media.rs`).
     pub media: crate::media::MediaWorker,
+    /// Follows plug/unplug and applies the per-source power profile; its
+    /// answers reach `power_source` through `power_tick`.
+    pub power: crate::power::PowerWatcher,
+    /// Login commands not started yet; `autostart_tick` empties it once.
+    pub autostart: Vec<String>,
     /// N6: evdev keycodes whose *press* we intercepted. The matching release
     /// is intercepted too, so a client never sees a release with no press.
     pub suppressed_keys: std::collections::HashSet<u32>,

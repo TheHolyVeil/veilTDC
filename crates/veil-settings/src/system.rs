@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// Run a command with a hard time limit. `Command::output()` has none, so one
 /// hung tool would hang whatever called it.
-fn run(cmd: &mut Command, limit: Duration) -> std::io::Result<Output> {
+pub(crate) fn run(cmd: &mut Command, limit: Duration) -> std::io::Result<Output> {
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

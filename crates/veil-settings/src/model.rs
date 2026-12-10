@@ -8,7 +8,7 @@ use veil_config::schema::{EditValue, Kind, SettingDef, BAR_WIDGETS, SETTINGS};
 use veil_config::{Action, Chord, ChordAction, ScreenshotKind, VeilConfig, KEYBIND_FIELDS};
 
 /// Tabs in the order they appear. Config tabs must match a tab name used in
-/// schema.rs; system tabs (WiFi, Audio) are dynamic and have no schema rows.
+/// schema.rs; system tabs (WiFi, Bluetooth, Audio) are dynamic and have no schema rows.
 const CONFIG_TAB_ORDER: &[&str] = &[
     "Wallpaper and theme",
     "Fonts",
@@ -34,10 +34,16 @@ pub enum TabKind {
     BarLayout,
     /// Mod-key app launchers (`keybinds.apps`): key, command, order.
     Apps,
+    /// Commands run once at login (`autostart`): command, order.
+    Startup,
     /// Live WiFi management (nmcli).
     Wifi,
     /// Live audio control (wpctl / pactl).
     Audio,
+    /// Live Bluetooth management (bluetoothctl).
+    Bluetooth,
+    /// Version and hardware facts, with a copy button for bug reports.
+    About,
     /// Monitors: resolution, refresh rate and arrangement (`[display.*]`),
     /// read from the compositor's `display.list`.
     Displays,
@@ -103,6 +109,18 @@ pub fn tabs() -> Vec<TabDef> {
             kind: TabKind::Apps,
         },
     );
+    // Login commands follow the launchers: both are "what runs".
+    let at = result
+        .iter()
+        .position(|t| t.name == "App launchers")
+        .map_or(result.len(), |i| i + 1);
+    result.insert(
+        at,
+        TabDef {
+            name: "Startup apps",
+            kind: TabKind::Startup,
+        },
+    );
 
     // Displays sit with the other hardware input settings.
     let at = result
@@ -123,8 +141,16 @@ pub fn tabs() -> Vec<TabDef> {
         kind: TabKind::Wifi,
     });
     result.push(TabDef {
+        name: "Bluetooth",
+        kind: TabKind::Bluetooth,
+    });
+    result.push(TabDef {
         name: "Audio",
         kind: TabKind::Audio,
+    });
+    result.push(TabDef {
+        name: "About",
+        kind: TabKind::About,
     });
     result
 }
@@ -552,10 +578,11 @@ mod tests {
     #[test]
     fn tabs_follow_the_order_and_hide_what_has_no_row() {
         let t = tabs();
-        // Last two are WiFi and Audio.
-        let last_two: Vec<_> = t.iter().rev().take(2).map(|t| t.name).collect();
-        assert!(last_two.contains(&"WiFi"));
-        assert!(last_two.contains(&"Audio"));
+        // Last four are WiFi, Bluetooth, Audio and About.
+        let last_four: Vec<_> = t.iter().rev().take(4).map(|t| t.name).collect();
+        for name in ["WiFi", "Bluetooth", "Audio", "About"] {
+            assert!(last_four.contains(&name), "{name}");
+        }
         // Config tabs come first.
         let config_names: Vec<_> = t
             .iter()
@@ -573,11 +600,13 @@ mod tests {
         // Nothing listed twice, nothing dropped except the two exclusions.
         let eligible = SETTINGS
             .iter()
-            // The launchers and bar sections have tabs of their own, not rows.
+            // The launchers, startup commands and bar sections have tabs of
+            // their own, not rows.
             .filter(|d| {
                 !d.path.contains('*')
                     && d.path != "wallpaper.path"
                     && d.tab != "App launchers"
+                    && d.tab != "Startup apps"
                     && d.tab != "Bar layout"
             })
             .count();

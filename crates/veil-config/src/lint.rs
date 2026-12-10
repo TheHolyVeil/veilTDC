@@ -4,6 +4,8 @@ pub(super) const TOP_KEYS: &[&str] = &[
     "quality",
     "fps",
     "clipboard_sync",
+    "autostart",
+    "autostart_xdg",
     "refresh",
     "cage_timeout_secs",
     "input",
@@ -59,6 +61,7 @@ pub(super) const IDLE_SOURCE_KEYS: &[&str] = &[
     "dpms_timeout",
     "suspend_timeout",
     "lid_action",
+    "power_profile",
 ];
 pub(super) const KEYBOARD_KEYS: &[&str] = &[
     "layout",

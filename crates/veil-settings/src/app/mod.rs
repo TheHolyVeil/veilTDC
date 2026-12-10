@@ -20,13 +20,16 @@ use veil_ui::{
 use crate::model::{self, TabDef, TabKind};
 use crate::system;
 
+mod about;
 mod apps_tab;
 mod audio;
 mod bar_tab;
+mod bluetooth;
 mod displays;
+mod startup;
 mod wifi;
 #[allow(unused_imports)]
-use {apps_tab::*, audio::*, bar_tab::*, displays::*, wifi::*};
+use {about::*, apps_tab::*, audio::*, bar_tab::*, bluetooth::*, displays::*, startup::*, wifi::*};
 #[cfg(test)]
 mod tests;
 
@@ -244,14 +247,22 @@ pub struct SettingsApp {
     wifi: WifiState,
     /// Audio tab state (lazy-initialised).
     audio: AudioState,
+    /// Bluetooth tab state (lazy-initialised).
+    bt: BluetoothState,
+    /// About tab rows, read on a thread when the tab is first opened.
+    about: AboutState,
     /// Bar layout tab state.
     bar: BarState,
     /// App launchers tab state.
     apps: AppsState,
+    /// Startup apps tab: selection and whether a command is being typed.
+    startup: StartupState,
     /// Displays tab state (lazy-loaded from the compositor).
     displays: DisplaysState,
     /// Finished background work (Wi-Fi / audio commands), applied in `tick`.
     results: Receiver<system::Done>,
+    /// Finished Bluetooth work, applied in `poll_system`.
+    bt_results: Receiver<crate::bluetooth::BtDone>,
 }
 
 pub struct Layout {
@@ -274,6 +285,7 @@ impl SettingsApp {
     ) -> Self {
         let font_cfg = font.cloned().unwrap_or_default();
         let (jobs, results) = system::spawn_worker();
+        let (bt_jobs, bt_results) = crate::bluetooth::spawn_worker();
         Self {
             cfg,
             tabs: model::tabs(),
@@ -294,13 +306,21 @@ impl SettingsApp {
             size: (0, 0),
             wifi: WifiState::new(jobs.clone()),
             audio: AudioState::new(jobs),
+            bt: BluetoothState::new(bt_jobs),
+            about: AboutState::new(),
             bar: BarState::new(),
             apps: AppsState {
                 sel: 0,
                 mode: AppsMode::List,
             },
+            startup: StartupState {
+                sel: 0,
+                mode: StartupMode::List,
+                xdg: 0,
+            },
             displays: DisplaysState::new(),
             results,
+            bt_results,
         }
     }
 
@@ -523,6 +543,7 @@ impl SettingsApp {
         self.capture = false;
         self.bar.adding = false;
         self.apps.mode = AppsMode::List;
+        self.startup.mode = StartupMode::List;
         self.tab = tab;
         self.sel = 0;
         self.scroll = 0;
@@ -536,6 +557,11 @@ impl SettingsApp {
             TabKind::Audio if self.audio.needs_refresh() => {
                 self.audio.refresh();
             }
+            TabKind::Bluetooth if self.bt.needs_refresh() => self.bt.refresh(),
+            TabKind::About if self.about.needs_refresh() => self.about.refresh(),
+            TabKind::Startup => {
+                self.startup.xdg = veil_config::xdg_autostart::xdg_entries().len();
+            }
             TabKind::Displays if !self.displays.loaded => self.displays_load(),
             _ => {}
         }
@@ -545,7 +571,8 @@ impl SettingsApp {
 
     /// Apply what the worker has finished. True when something changed.
     fn poll_system(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.poll_bluetooth();
+        changed |= self.poll_about();
         while let Ok(done) = self.results.try_recv() {
             changed = true;
             match done {
@@ -796,11 +823,20 @@ impl SettingsApp {
             TabKind::Apps => {
                 self.draw_apps_tab(&mut pm, w, h);
             }
+            TabKind::Startup => {
+                self.draw_startup_tab(&mut pm, w, h);
+            }
             TabKind::Wifi => {
                 self.draw_wifi_tab(&mut pm, w, h);
             }
             TabKind::Audio => {
                 self.draw_audio_tab(&mut pm, w, h);
+            }
+            TabKind::Bluetooth => {
+                self.draw_bluetooth_tab(&mut pm, w, h);
+            }
+            TabKind::About => {
+                self.draw_about_tab(&mut pm, w, h);
             }
             TabKind::Displays => {
                 self.draw_displays_tab(&mut pm, w, h);
@@ -828,6 +864,11 @@ impl SettingsApp {
                     "Up/Down select  Left/Right volume  M mute  Tab section".to_string(),
                     t.text_dim,
                 ),
+                TabKind::Bluetooth => (
+                    "Up/Down select  Enter pair/connect/disconnect  P power  R scan  Del forget"
+                        .to_string(),
+                    t.text_dim,
+                ),
                 TabKind::Displays if self.displays.confirm.is_some() => (
                     "Enter keep these settings   Esc undo them".to_string(),
                     t.text_dim,
@@ -842,6 +883,18 @@ impl SettingsApp {
                         AppsMode::List => "Up/Down select  Enter edit command  K rekey  A add  Shift+Up/Down reorder  Del remove",
                         AppsMode::AddKey | AppsMode::Rebind(_) => "Press the key   Enter works   Esc cancels",
                         AppsMode::AddCommand(_) | AppsMode::EditCommand(_) => "Type the command   Enter save   Esc cancel",
+                    };
+                    (hint.to_string(), t.text_dim)
+                }
+                TabKind::About => ("C copy as text  R refresh".to_string(), t.text_dim),
+                TabKind::Startup => {
+                    let hint = match self.startup.mode {
+                        StartupMode::List => {
+                            "Up/Down select  Enter edit  A add  Shift+Up/Down reorder  Del remove"
+                        }
+                        StartupMode::Add | StartupMode::Edit(_) => {
+                            "Type the command   Enter save   Esc cancel"
+                        }
                     };
                     (hint.to_string(), t.text_dim)
                 }
@@ -920,8 +973,11 @@ impl ModalApp for SettingsApp {
         match self.tabs[self.tab].kind {
             TabKind::Wifi => return self.wifi_key(key),
             TabKind::Audio => return self.audio_key(key),
+            TabKind::Bluetooth => return self.bluetooth_key(key),
+            TabKind::About => return self.about_key(key),
             TabKind::BarLayout => return self.bar_key(key),
             TabKind::Apps => return self.apps_key(key),
+            TabKind::Startup => return self.startup_key(key),
             TabKind::Displays => return self.displays_key(key),
             _ => {}
         }
@@ -976,8 +1032,11 @@ impl ModalApp for SettingsApp {
         match self.tabs[self.tab].kind {
             TabKind::Wifi => return self.wifi_pointer(ev, w, h),
             TabKind::Audio => return self.audio_pointer(ev, w, h),
+            TabKind::Bluetooth => return self.bluetooth_pointer(ev, w, h),
+            TabKind::About => return Flow::Idle,
             TabKind::BarLayout => return self.bar_pointer(ev, w, h),
             TabKind::Apps => return self.apps_pointer(ev, w, h),
+            TabKind::Startup => return self.startup_pointer(ev, w, h),
             TabKind::Displays => return self.displays_pointer(ev, w, h),
             _ => {}
         }
@@ -1045,8 +1104,11 @@ impl ModalApp for SettingsApp {
             BLINK.saturating_sub(Duration::from_millis((phase % BLINK.as_millis()) as u64))
         });
         // Poll the worker while a system tab is open (10 Hz, nothing is redrawn unless it answered).
-        let poll = matches!(self.tabs[self.tab].kind, TabKind::Wifi | TabKind::Audio)
-            .then_some(Duration::from_millis(100));
+        let poll = matches!(
+            self.tabs[self.tab].kind,
+            TabKind::Wifi | TabKind::Audio | TabKind::Bluetooth | TabKind::About
+        )
+        .then_some(Duration::from_millis(100));
         let displays = self.displays_next_tick(now);
         [pending, blink, poll, displays].into_iter().flatten().min()
     }

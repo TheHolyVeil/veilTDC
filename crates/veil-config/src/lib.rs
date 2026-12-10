@@ -5,6 +5,7 @@ pub mod schema;
 mod types;
 pub mod wire;
 pub mod writer;
+pub mod xdg_autostart;
 #[allow(unused_imports)]
 pub use types::*;
 mod keybinds;
@@ -33,6 +34,13 @@ pub struct VeilConfig {
     /// Offer the host compositor's clipboard to clients inside Veil, and push
     /// their copies back out (`clipboard_sync` in config.toml). Turn off for privacy.
     pub clipboard_sync: bool,
+    /// Commands to run once at login, in order, each through `sh -c`
+    /// (`autostart = ["nm-applet", "foot"]` in config.toml). Changes apply at
+    /// the next login; a reload does not start anything.
+    pub autostart: Vec<String>,
+    /// Also run the apps in the XDG autostart directories (`autostart_xdg`).
+    /// Off by default: existing installs would suddenly start apps.
+    pub autostart_xdg: bool,
     /// DRM display-mode refresh selection (`refresh` in config.toml).
     pub refresh: RefreshPref,
     pub cage_timeout_secs: u32,
@@ -96,6 +104,8 @@ impl Default for VeilConfig {
             // 0 = match the display (so a 180 Hz panel is not capped to 60).
             fps: 0,
             clipboard_sync: true,
+            autostart: Vec::new(),
+            autostart_xdg: false,
             refresh: RefreshPref::Preferred,
             cage_timeout_secs: 8,
             input: true,
@@ -234,6 +244,16 @@ pub fn parse_config(src: &str) -> Result<VeilConfig, String> {
             .unwrap_or(d.quality),
         fps: uint32(&root, "fps").unwrap_or(d.fps),
         clipboard_sync: get_bool(&root, "clipboard_sync", d.clipboard_sync),
+        autostart_xdg: get_bool(&root, "autostart_xdg", d.autostart_xdg),
+        autostart: strings(&root, "autostart").map_or_else(
+            || d.autostart.clone(),
+            |v| {
+                v.into_iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            },
+        ),
         // The documented forms are "max", "preferred" and a bare number
         // (`refresh = 144`); a number is not a string, so ask for it too.
         refresh: string(&root, "refresh")

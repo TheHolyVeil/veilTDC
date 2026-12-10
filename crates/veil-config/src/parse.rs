@@ -176,6 +176,10 @@ fn parse_idle_override(idle: &Table, key: &str, default: &IdleOverride) -> IdleO
         lid_action: string(t, "lid_action")
             .map(|s| LidAction::parse_str(&s))
             .or(default.lid_action),
+        // An unknown profile name stays unset rather than guessing one.
+        power_profile: string(t, "power_profile")
+            .and_then(|s| PowerProfile::parse_str(&s))
+            .or(default.power_profile),
     }
 }
 

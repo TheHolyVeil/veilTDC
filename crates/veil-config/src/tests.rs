@@ -781,6 +781,28 @@ mod idle_tests {
     }
 
     #[test]
+    fn power_profiles_parse_per_source_and_default_to_unchanged() {
+        let c = parse(
+            "[idle.ac]\npower_profile = \"performance\"\n\
+             [idle.battery]\npower_profile = \"power-saver\"\n",
+        );
+        assert_eq!(c.power_profile(PowerSource::Ac), PowerProfile::Performance);
+        assert_eq!(
+            c.power_profile(PowerSource::Battery),
+            PowerProfile::PowerSaver
+        );
+        // Nothing set, or a name that is not a profile: leave the daemon alone.
+        assert_eq!(
+            parse("").power_profile(PowerSource::Battery),
+            PowerProfile::Unchanged
+        );
+        let bad = parse("[idle.ac]\npower_profile = \"turbo\"\n");
+        assert_eq!(bad.power_profile(PowerSource::Ac), PowerProfile::Unchanged);
+        assert_eq!(PowerProfile::Unchanged.ppd_name(), None);
+        assert_eq!(PowerProfile::PowerSaver.ppd_name(), Some("power-saver"));
+    }
+
+    #[test]
     fn no_per_source_tables_resolve_to_the_plain_values() {
         let c = parse("idle = { lock_timeout = 120 }");
         assert_eq!(c.resolved(PowerSource::Ac), c);
@@ -1054,5 +1076,51 @@ mod windows_tests {
         assert!(!c.windows.float_defaults);
         let d = parse_config("").unwrap();
         assert!(d.windows.float.is_empty() && d.windows.float_defaults);
+    }
+}
+
+mod autostart_tests {
+    use crate::schema::{check, current, find, EditValue};
+    use crate::*;
+
+    #[test]
+    fn autostart_parses_trims_and_drops_blanks() {
+        let c = parse_config("autostart = [\"nm-applet\", \"  foot -e htop  \", \"\", \"   \"]\n")
+            .unwrap();
+        assert_eq!(c.autostart, ["nm-applet", "foot -e htop"]);
+    }
+
+    #[test]
+    fn autostart_defaults_to_nothing_and_ignores_a_wrong_type() {
+        assert!(VeilConfig::default().autostart.is_empty());
+        assert!(parse_config("").unwrap().autostart.is_empty());
+        assert!(parse_config("autostart = \"foot\"\n")
+            .unwrap()
+            .autostart
+            .is_empty());
+    }
+
+    #[test]
+    fn autostart_is_an_exec_setting_the_settings_app_can_read_and_check() {
+        let def = find("autostart").expect("autostart is in the schema");
+        assert!(def.exec, "it runs commands, like keybinds.apps");
+        let c = parse_config("autostart = [\"a\", \"b\"]\n").unwrap();
+        assert_eq!(
+            current(&c, "autostart"),
+            Some(EditValue::List(vec!["a".into(), "b".into()]))
+        );
+        assert!(check("autostart", &EditValue::List(vec!["foot".into()])).is_ok());
+        assert!(check("autostart", &EditValue::List(vec!["bad\ncmd".into()])).is_err());
+        assert!(check("autostart", &EditValue::List(vec!["x".into(); 65])).is_err());
+    }
+
+    #[test]
+    fn a_misspelt_autostart_is_linted() {
+        let root: toml::Table = "autostrat = [\"foot\"]\n".parse().unwrap();
+        let warnings = lint_config(&root);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("`autostart`"), "{warnings:?}");
+        let ok: toml::Table = "autostart = [\"foot\"]\n".parse().unwrap();
+        assert!(lint_config(&ok).is_empty());
     }
 }

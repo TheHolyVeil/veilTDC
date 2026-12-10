@@ -60,6 +60,7 @@ ureq                  = { version = "3.6", default-features = false, features = 
 rustls                = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 png                   = "0.18"
 futures-lite          = "2.7"
+async-channel         = "2.5"
 tiny-skia             = "0.12"
 # SVG icons only: no text shaping, system fonts or embedded raster images.
 resvg                 = { version = "0.51", default-features = false }

@@ -31,6 +31,7 @@ pub mod media;
 pub mod output;
 pub mod output_management;
 pub mod palette;
+pub mod power;
 pub mod powermenu;
 pub mod screencopy;
 pub mod seat;
@@ -86,6 +87,8 @@ pub struct HostConfig {
     pub blur: veil_config::BlurConfig,
     /// `idle = { ... }` — see `veil_config::IdleConfig`.
     pub idle: veil_config::IdleConfig,
+    /// `autostart = [...]`: commands run once at login (see `veil_config::VeilConfig::autostart`).
+    pub autostart: Vec<String>,
     /// Layout fresh workspaces start in (`default_layout` in config.toml).
     pub default_layout: veil_config::DefaultLayout,
     /// `[keyboard]` — XKB layout and key repeat.
@@ -120,6 +123,7 @@ impl Default for HostConfig {
             polkit: veil_config::PolkitConfig::default(),
             blur: veil_config::BlurConfig::default(),
             idle: veil_config::IdleConfig::default(),
+            autostart: Vec::new(),
             default_layout: veil_config::DefaultLayout::default(),
             keyboard: veil_config::KeyboardConfig::default(),
             shell: ShellOptions::default(),
@@ -171,6 +175,7 @@ impl Host {
                     config.polkit,
                     config.blur,
                     config.idle,
+                    config.autostart,
                     config.default_layout,
                     config.keyboard,
                     config.shell,

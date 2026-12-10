@@ -690,10 +690,11 @@ fn delete_resets_to_default() {
 fn tab_key_advances_through_all_tabs_including_wifi_and_audio() {
     let mut h = harness("");
     let n = h.app.tabs.len();
-    // The last two tabs should be WiFi and Audio.
-    let last_names: Vec<_> = h.app.tabs.iter().rev().take(2).map(|t| t.name).collect();
-    assert!(last_names.contains(&"WiFi"));
-    assert!(last_names.contains(&"Audio"));
+    // The last four tabs should be WiFi, Bluetooth, Audio and About.
+    let last_names: Vec<_> = h.app.tabs.iter().rev().take(4).map(|t| t.name).collect();
+    for name in ["WiFi", "Bluetooth", "Audio", "About"] {
+        assert!(last_names.contains(&name), "{name}");
+    }
     // Can tab all the way around.
     for _ in 0..n {
         h.key(Keysym::Tab);
@@ -1063,4 +1064,294 @@ fn every_tab_fits_above_the_footer_however_many_there_are() {
             l.footer.1
         );
     }
+}
+
+// ── Bluetooth tab ──────────────────────────────────────────────────────────
+
+/// The Bluetooth tab with a made-up adapter state and a job channel the test
+/// owns, so nothing here ever runs `bluetoothctl`. Devices are (name, paired,
+/// connected).
+fn bt_harness(
+    powered: bool,
+    devices: &[(&str, bool, bool)],
+) -> (Harness, std::sync::mpsc::Receiver<crate::bluetooth::BtJob>) {
+    let mut h = harness("");
+    h.app.tab = h
+        .app
+        .tabs
+        .iter()
+        .position(|t| matches!(t.kind, TabKind::Bluetooth))
+        .expect("a Bluetooth tab");
+    h.app.bt.snap = crate::bluetooth::BtSnapshot {
+        available: true,
+        powered,
+        devices: devices
+            .iter()
+            .enumerate()
+            .map(
+                |(i, (name, paired, connected))| crate::bluetooth::BtDevice {
+                    addr: format!("AA:BB:CC:DD:EE:{i:02X}"),
+                    name: name.to_string(),
+                    paired: *paired,
+                    connected: *connected,
+                    trusted: false,
+                },
+            )
+            .collect(),
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.app.bt.jobs = tx;
+    (h, rx)
+}
+
+#[test]
+fn bluetooth_enter_picks_disconnect_connect_or_pair() {
+    use crate::bluetooth::BtJob;
+    let (mut h, rx) = bt_harness(
+        true,
+        &[
+            ("Cans", true, true),
+            ("Buds", true, false),
+            ("Mouse", false, false),
+        ],
+    );
+    for (sel, want) in [
+        (0, BtJob::Disconnect("AA:BB:CC:DD:EE:00".into())),
+        (1, BtJob::Connect("AA:BB:CC:DD:EE:01".into())),
+        (2, BtJob::Pair("AA:BB:CC:DD:EE:02".into())),
+    ] {
+        h.app.bt.sel = sel;
+        h.app.bt.inflight = 0;
+        h.key(Keysym::Return);
+        assert_eq!(rx.try_recv(), Ok(want));
+        assert_eq!(h.app.bt.inflight, 1);
+    }
+}
+
+#[test]
+fn bluetooth_does_not_queue_a_second_job_while_one_runs() {
+    let (mut h, rx) = bt_harness(true, &[("Mouse", false, false)]);
+    h.key(Keysym::Return);
+    assert!(rx.try_recv().is_ok());
+    h.key(Keysym::Return);
+    h.type_text("r");
+    assert!(
+        rx.try_recv().is_err(),
+        "nothing more is queued until the first one answers"
+    );
+    assert_eq!(h.app.bt.inflight, 1);
+    assert!(matches!(&h.app.status, Status::Warn(s) if s.contains("Still working")));
+}
+
+#[test]
+fn bluetooth_that_is_off_says_so_instead_of_trying() {
+    let (mut h, rx) = bt_harness(false, &[("Buds", true, false)]);
+    h.key(Keysym::Return);
+    assert!(rx.try_recv().is_err());
+    assert!(matches!(&h.app.status, Status::Warn(s) if s.contains("is off")));
+    // Power is the one thing that still works.
+    h.type_text("p");
+    assert_eq!(rx.try_recv(), Ok(crate::bluetooth::BtJob::Power(true)));
+}
+
+#[test]
+fn bluetooth_forget_only_touches_paired_devices() {
+    use crate::bluetooth::BtJob;
+    let (mut h, rx) = bt_harness(true, &[("Buds", true, false), ("Mouse", false, false)]);
+    h.app.bt.sel = 1;
+    h.key(Keysym::Delete);
+    assert!(
+        rx.try_recv().is_err(),
+        "an unpaired device has nothing to forget"
+    );
+    h.app.bt.sel = 0;
+    h.key(Keysym::Delete);
+    assert_eq!(rx.try_recv(), Ok(BtJob::Forget("AA:BB:CC:DD:EE:00".into())));
+}
+
+#[test]
+fn bluetooth_arrows_stay_inside_the_list() {
+    let (mut h, _rx) = bt_harness(
+        true,
+        &[("A", true, false), ("B", true, false), ("C", true, false)],
+    );
+    h.key(Keysym::Up);
+    assert_eq!(h.app.bt.sel, 0);
+    for _ in 0..5 {
+        h.key(Keysym::Down);
+    }
+    assert_eq!(h.app.bt.sel, 2);
+}
+
+#[test]
+fn bluetooth_tab_renders_in_every_state() {
+    for (available, powered, devices) in [
+        (
+            true,
+            true,
+            vec![("Buds", true, true), ("Mouse", false, false)],
+        ),
+        (true, false, vec![]),
+        (true, true, vec![]),
+        (false, false, vec![]),
+    ] {
+        let (mut h, _rx) = bt_harness(powered, &devices);
+        h.app.bt.snap.available = available;
+        for (w, hh) in [(1280u32, 800u32), (800, 600)] {
+            assert_eq!(h.app.render(w, hh).len(), (w * hh * 4) as usize);
+        }
+    }
+}
+
+// ── Startup apps tab ───────────────────────────────────────────────────────
+
+fn go_to_startup(h: &mut Harness) {
+    let tab = h
+        .app
+        .tabs
+        .iter()
+        .position(|t| matches!(t.kind, TabKind::Startup))
+        .expect("a Startup apps tab");
+    h.app.set_tab(tab);
+}
+
+fn shift(sym: Keysym) -> Key {
+    Key {
+        sym,
+        text: None,
+        ctrl: false,
+        alt: false,
+        shift: true,
+        repeat: false,
+    }
+}
+
+#[test]
+fn startup_commands_are_added_edited_reordered_and_removed() {
+    let mut h = harness("");
+    go_to_startup(&mut h);
+    assert_eq!(
+        h.app.render(1280, 800).len(),
+        1280 * 800 * 4,
+        "the empty list draws"
+    );
+
+    h.type_text("a");
+    assert_eq!(h.app.startup.mode, StartupMode::Add);
+    assert_eq!(
+        h.app.render(1280, 800).len(),
+        1280 * 800 * 4,
+        "the command field draws"
+    );
+    h.key(Keysym::Return);
+    assert!(
+        matches!(h.app.status(), Status::Err(_)),
+        "an empty command is refused"
+    );
+    assert!(h.sent().is_empty());
+
+    h.type_text("nm-applet --indicator");
+    h.key(Keysym::Return);
+    assert_eq!(h.app.startup.mode, StartupMode::List);
+    assert!(h.app.editing.is_none());
+    assert_eq!(h.app.cfg.autostart, ["nm-applet --indicator"]);
+    assert!(
+        h.file().contains("autostart = [\"nm-applet --indicator\"]"),
+        "{}",
+        h.file()
+    );
+
+    h.type_text("a");
+    h.type_text("foot");
+    h.key(Keysym::Return);
+    assert_eq!(h.app.cfg.autostart, ["nm-applet --indicator", "foot"]);
+    assert_eq!(h.app.startup.sel, 1, "the new one is selected");
+    assert_eq!(
+        h.app.render(1280, 800).len(),
+        1280 * 800 * 4,
+        "a filled list draws"
+    );
+
+    // Shift+Up moves the selected command up and keeps it selected.
+    h.app.key(&shift(Keysym::Up));
+    assert_eq!(h.app.cfg.autostart, ["foot", "nm-applet --indicator"]);
+    assert_eq!(h.app.startup.sel, 0);
+
+    // Enter retypes it.
+    h.key(Keysym::Return);
+    assert_eq!(h.app.startup.mode, StartupMode::Edit(0));
+    for _ in 0..4 {
+        h.key(Keysym::BackSpace);
+    }
+    h.type_text("kitty");
+    h.key(Keysym::Return);
+    assert_eq!(h.app.cfg.autostart, ["kitty", "nm-applet --indicator"]);
+
+    // Delete removes the selected one; removing the last empties the list.
+    h.key(Keysym::Delete);
+    assert_eq!(h.app.cfg.autostart, ["nm-applet --indicator"]);
+    h.key(Keysym::Delete);
+    assert!(h.app.cfg.autostart.is_empty());
+    assert_eq!(h.app.render(1280, 800).len(), 1280 * 800 * 4);
+}
+
+#[test]
+fn escape_abandons_a_startup_command_without_saving() {
+    let mut h = harness("");
+    go_to_startup(&mut h);
+    h.type_text("a");
+    h.type_text("foot");
+    h.key(Keysym::Escape);
+    assert_eq!(h.app.startup.mode, StartupMode::List);
+    assert!(h.app.editing.is_none());
+    assert!(h.sent().is_empty());
+    assert!(h.app.cfg.autostart.is_empty());
+}
+
+#[test]
+fn a_full_startup_list_refuses_one_more_and_keeps_the_command_on_screen() {
+    let items: Vec<String> = (0..64).map(|i| format!("\"cmd{i}\"")).collect();
+    let mut h = harness(&format!("autostart = [{}]\n", items.join(", ")));
+    assert_eq!(h.app.cfg.autostart.len(), 64);
+    go_to_startup(&mut h);
+    h.type_text("a");
+    h.type_text("one-too-many");
+    h.key(Keysym::Return);
+    assert!(
+        matches!(h.app.status(), Status::Err(_)),
+        "{:?}",
+        h.app.status()
+    );
+    assert!(h.app.editing.is_some(), "so it can be fixed");
+    assert_eq!(h.app.cfg.autostart.len(), 64);
+    assert!(h.sent().is_empty());
+}
+
+// ── About tab ──────────────────────────────────────────────────────────────
+
+#[test]
+fn the_about_tab_renders_empty_and_filled_and_escape_closes_it() {
+    let mut h = harness("");
+    h.app.tab = h
+        .app
+        .tabs
+        .iter()
+        .position(|t| matches!(t.kind, TabKind::About))
+        .expect("an About tab");
+    assert_eq!(
+        h.app.render(1280, 800).len(),
+        1280 * 800 * 4,
+        "while reading"
+    );
+    h.app.about.rows = vec![
+        ("Kernel".into(), "6.1.0".into()),
+        ("Memory".into(), "x".repeat(400)),
+    ];
+    assert_eq!(
+        h.app.render(1280, 800).len(),
+        1280 * 800 * 4,
+        "with rows, one far too long"
+    );
+    assert_eq!(h.app.render(640, 480).len(), 640 * 480 * 4);
+    assert!(matches!(h.key(Keysym::Escape), Flow::Close));
 }

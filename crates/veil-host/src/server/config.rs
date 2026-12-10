@@ -108,6 +108,9 @@ pub fn reload_config_with(state: &mut State, announce: bool) {
     }
     state.blur_cfg = new_cfg.blur;
     state.idle_cfg = new_cfg.idle;
+    state
+        .power
+        .set_profiles(crate::power::PowerProfiles::of(&state.idle_cfg));
     state.default_layout = new_cfg.default_layout.into();
     apply_keyboard_config(state, &new_cfg.keyboard);
     crate::input_backend::set_dwt_config(new_cfg.touchpad.dwt, new_cfg.touchpad.dwt_timeout_ms);

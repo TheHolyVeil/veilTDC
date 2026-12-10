@@ -147,6 +147,8 @@ const TAB_BAR_LAYOUT: &str = "Bar layout";
 const TAB_NOTIFY: &str = "Notifications";
 const TAB_POWER: &str = "Power and lock";
 const TAB_GENERAL: &str = "General";
+/// Edited on its own tab (a list with add/edit/reorder), so in no row list.
+const TAB_STARTUP: &str = "Startup apps";
 
 pub static SETTINGS: &[SettingDef] = &[
     // ── Wallpaper and theme ────────────────────────────────────────────────
@@ -228,6 +230,13 @@ pub static SETTINGS: &[SettingDef] = &[
         help: "Mod key plus a key runs a command; each one is also a bar tile, in this order.",
         exec: true,
     },
+    SettingDef {
+        path: "autostart",
+        kind: Kind::TextList,
+        tab: TAB_STARTUP,
+        help: "Commands run once at login, in this order. Each goes through `sh -c`, so `sleep 2; foo` works. A change applies at the next login.",
+        exec: true,
+    },
     // ── Bar ─────────────────────────────────────────────────────────────────
     def!("bar.enabled", Kind::Bool, TAB_BAR, "Show the bar."),
     def!("bar.position", Kind::Choice(&["top", "bottom"]), TAB_BAR, "Which screen edge the bar sits on."),
@@ -271,10 +280,13 @@ pub static SETTINGS: &[SettingDef] = &[
     def!("idle.battery.dpms_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "On battery: seconds idle before the display blanks; 0 disables."),
     def!("idle.battery.suspend_timeout", Kind::Int { min: 0, max: 86_400 }, TAB_POWER, "On battery: seconds idle before suspending; 0 disables."),
     def!("idle.battery.lid_action", Kind::Choice(&["nothing", "lock", "suspend", "lock+suspend"]), TAB_POWER, "On battery: what closing the lid does."),
+    def!("idle.ac.power_profile", Kind::Choice(&["unchanged", "performance", "balanced", "power-saver"]), TAB_POWER, "Power profile to switch to when plugged in (power-profiles-daemon); `unchanged` leaves it alone."),
+    def!("idle.battery.power_profile", Kind::Choice(&["unchanged", "performance", "balanced", "power-saver"]), TAB_POWER, "Power profile to switch to on battery (power-profiles-daemon); `unchanged` leaves it alone."),
     // ── General ─────────────────────────────────────────────────────────────
     def!("default_layout", Kind::Choice(&["dwindle", "scroller"]), TAB_GENERAL, "Tiling layout new workspaces start in."),
     def!("fps", Kind::Int { min: 0, max: 1000 }, TAB_GENERAL, "Frame-rate cap; 0 matches the display."),
     def!("refresh", Kind::Text, TAB_GENERAL, "Display refresh: `preferred`, `max`, or a number of Hz."),
+    def!("autostart_xdg", Kind::Bool, TAB_GENERAL, "Also start the apps in ~/.config/autostart and /etc/xdg/autostart that are meant for this desktop (nm-applet, Steam, ...). Applies at the next login; your Startup apps list runs first."),
     def!("clipboard_sync", Kind::Bool, TAB_GENERAL, "Share the host clipboard with clients. Turn off for privacy."),
     def!("gpu_render", Kind::Bool, TAB_GENERAL, "Use GPU compute shaders for frame encoding."),
     def!("gpu_power", Kind::Choice(&["high", "low"]), TAB_GENERAL, "Which GPU to prefer; `low` picks the integrated one."),
@@ -301,6 +313,12 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
     // is unbound, or when an app launcher took its key. A screenshot chord
     // is empty while the `screenshot` table is absent, because Veil grabs
     // no screenshot keys then.
+    if path == "autostart_xdg" {
+        return Some(Bool(cfg.autostart_xdg));
+    }
+    if path == "autostart" {
+        return Some(list(&cfg.autostart));
+    }
     if path == "keybinds.apps" {
         // Every Launch bind, as `key command`, in the order the parser kept.
         return Some(List(
@@ -420,6 +438,8 @@ pub fn current(cfg: &VeilConfig, path: &str) -> Option<EditValue> {
             cfg.idle.resolved(PowerSource::Battery).suspend_timeout,
         )),
         "idle.battery.lid_action" => s(cfg.idle.resolved(PowerSource::Battery).lid_action.as_str()),
+        "idle.ac.power_profile" => s(cfg.idle.power_profile(PowerSource::Ac).as_str()),
+        "idle.battery.power_profile" => s(cfg.idle.power_profile(PowerSource::Battery).as_str()),
         "default_layout" => s(cfg.default_layout.as_str()),
         "fps" => Int(i64::from(cfg.fps)),
         "refresh" => Str(cfg.refresh.as_text()),
@@ -670,10 +690,11 @@ mod tests {
         assert!(!find("bar.widgets.custom.uptime.interval").unwrap().exec);
         assert_eq!(
             SETTINGS.iter().filter(|d| d.exec).count(),
-            2,
-            "the custom widget command and the launchers"
+            3,
+            "the custom widget command, the launchers and the login commands"
         );
         assert!(find("keybinds.apps").unwrap().exec);
+        assert!(find("autostart").unwrap().exec);
     }
 
     #[test]

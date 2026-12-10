@@ -11,7 +11,9 @@
 //! change at once. With no compositor to ask (run on its own) it makes the
 //! same edit directly, with the same validation.
 
+pub mod about;
 pub mod app;
+pub mod bluetooth;
 pub mod displays;
 pub mod model;
 pub mod system;

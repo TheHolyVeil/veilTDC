@@ -265,7 +265,8 @@ impl LidAction {
 /// [idle.ac]                   # plugged in
 /// suspend_timeout = 0
 /// dpms_timeout = 0
-/// [idle.battery]              # on battery
+/// power_profile = "performance"
+/// power_profile = "power-saver" # "unchanged" | "performance" | "balanced" | "power-saver"
 /// suspend_timeout = 600
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -308,17 +309,70 @@ pub enum PowerSource {
     Battery,
 }
 
-/// The idle settings one power source may override. `None` follows the plain
+/// The settings one power source may override. `None` follows the plain
 /// `[idle]` value, so `[idle.battery]` can be just the one key that differs.
+/// `power_profile` has no plain `[idle]` counterpart: unset means `unchanged`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IdleOverride {
     pub lock_timeout: Option<u32>,
     pub dpms_timeout: Option<u32>,
     pub suspend_timeout: Option<u32>,
     pub lid_action: Option<LidAction>,
+    pub power_profile: Option<PowerProfile>,
+}
+
+/// A power-profiles-daemon profile to switch to when the power source changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PowerProfile {
+    /// Leave whatever profile is active alone.
+    #[default]
+    Unchanged,
+    Performance,
+    Balanced,
+    PowerSaver,
+}
+
+impl PowerProfile {
+    /// The config.toml spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Unchanged => "unchanged",
+            Self::Performance => "performance",
+            Self::Balanced => "balanced",
+            Self::PowerSaver => "power-saver",
+        }
+    }
+
+    /// `None` for anything that is not one of the four spellings.
+    pub fn parse_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "unchanged" | "none" | "keep" => Some(Self::Unchanged),
+            "performance" => Some(Self::Performance),
+            "balanced" => Some(Self::Balanced),
+            "power-saver" | "power_saver" | "powersaver" => Some(Self::PowerSaver),
+            _ => None,
+        }
+    }
+
+    /// The name power-profiles-daemon knows it by; `None` for `Unchanged`.
+    pub fn ppd_name(&self) -> Option<&'static str> {
+        match self {
+            Self::Unchanged => None,
+            other => Some(other.as_str()),
+        }
+    }
 }
 
 impl IdleConfig {
+    /// The profile to switch to on `source` (`Unchanged` when none is set).
+    pub fn power_profile(&self, source: PowerSource) -> PowerProfile {
+        match source {
+            PowerSource::Ac => self.ac.power_profile,
+            PowerSource::Battery => self.battery.power_profile,
+        }
+        .unwrap_or_default()
+    }
+
     /// The settings in force on `source`: the plain values with that source's
     /// overrides applied. The result carries no overrides of its own, so it
     /// is what the idle timers and the lid switch read.
