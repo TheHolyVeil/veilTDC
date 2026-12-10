@@ -187,6 +187,29 @@ impl XdgActivationHandler for State {
     }
 }
 
+impl smithay::wayland::shell::xdg::dialog::XdgDialogHandler for State {
+    /// A modal dialog is tiled like any window otherwise; float it so it
+    /// opens over its parent instead of taking a slot in the layout.
+    fn modal_changed(&mut self, toplevel: ToplevelSurface, is_modal: bool) {
+        if !is_modal {
+            return;
+        }
+        let Some(ti) = self
+            .toplevels
+            .iter()
+            .position(|t| t.alive() && t.wl_surface().as_ref() == Some(toplevel.wl_surface()))
+        else {
+            return;
+        };
+        if self.toplevels[ti].floating {
+            return;
+        }
+        let m = self.toplevels[ti].monitor;
+        self.toplevels[ti].floating = true;
+        relayout_monitor(self, m);
+    }
+}
+
 delegate_compositor!(State);
 delegate_cursor_shape!(State);
 delegate_data_device!(State);
@@ -207,4 +230,7 @@ delegate_xdg_decoration!(State);
 delegate_viewporter!(State);
 delegate_fractional_scale!(State);
 delegate_presentation!(State);
+smithay::delegate_xdg_dialog!(State);
+smithay::delegate_content_type!(State);
+smithay::delegate_single_pixel_buffer!(State);
 smithay::delegate_layer_shell!(State);

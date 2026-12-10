@@ -113,8 +113,14 @@ pub(super) fn apply_float_rules(state: &mut State, wl: &WlSurface, first_commit:
                     })
                     .unwrap_or_default()
             });
+            // xdg-dialog: a modal toplevel is a dialog even without a parent.
+            let modal = with_states(wl, |s| {
+                s.data_map
+                    .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+                    .is_some_and(|d| d.lock().unwrap().modal)
+            });
             (
-                t.parent().is_some(),
+                t.parent().is_some() || modal,
                 (min.w, min.h),
                 (max.w, max.h),
                 app_id,

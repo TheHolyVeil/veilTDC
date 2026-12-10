@@ -297,6 +297,10 @@ pub fn run(
         _,
     >(&dh, Some(&_primary_sel), |_| true);
     let _cursor_shape = CursorShapeManagerState::new::<State>(&dh);
+    let _xdg_dialog = smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<State>(&dh);
+    let _content_type = smithay::wayland::content_type::ContentTypeState::new::<State>(&dh);
+    let _single_pixel =
+        smithay::wayland::single_pixel_buffer::SinglePixelBufferState::new::<State>(&dh);
     let _pointer_constraints = PointerConstraintsState::new::<State>(&dh);
     let _relative_pointer = RelativePointerManagerState::new::<State>(&dh);
     let _idle_inhibit = IdleInhibitManagerState::new::<State>(&dh);
@@ -464,6 +468,9 @@ pub fn run(
         _wlr_data_control,
         _ext_data_control,
         _cursor_shape,
+        _xdg_dialog,
+        _content_type,
+        _single_pixel,
         _pointer_constraints,
         _relative_pointer,
         _idle_inhibit,

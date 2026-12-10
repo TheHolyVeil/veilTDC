@@ -130,6 +130,7 @@ mod import_tests {
             rgba: px.to_vec(),
             w: 1,
             h: 1,
+            raw: None,
         }
     }
 
@@ -202,6 +203,7 @@ mod import_tests {
             rgba: vec![255; 3 * 3 * 4],
             w: 3,
             h: 3,
+            raw: None,
         };
         blit(
             &mut back,
@@ -243,6 +245,7 @@ mod import_tests {
             rgba: vec![255; 4 * 4 * 4],
             w: 4,
             h: 4,
+            raw: None,
         };
         blit(
             &mut back,
@@ -309,6 +312,7 @@ mod import_tests {
             rgba: vec![10, 10, 10, 255, 20, 20, 20, 255],
             w: 2,
             h: 1,
+            raw: None,
         };
         blit(
             &mut back,
@@ -450,11 +454,86 @@ mod import_tests {
         assert_eq!(back[((3 * 16 + 3) * 4) as usize], 255);
     }
 
+    #[test]
+    fn single_pixel_source_is_a_fill() {
+        let mut out = vec![9u8; 3];
+        let px = [10, 20, 30, 255];
+        assert!(scale_into(&px, 1, 1, (0.0, 0.0, 1.0, 1.0), 3, 2, &mut out));
+        assert_eq!(out.len(), 3 * 2 * 4);
+        assert!(out.as_chunks::<4>().0.iter().all(|c| *c == px));
+        // A zero size is refused and leaves the buffer alone.
+        assert!(!scale_into(&px, 1, 1, (0.0, 0.0, 1.0, 1.0), 0, 5, &mut out));
+        assert_eq!(out.len(), 3 * 2 * 4);
+    }
+
+    #[test]
+    fn scale_crops_and_interpolates() {
+        // Two columns, black then white: [0,0,0,255] [255,255,255,255].
+        let src = [0, 0, 0, 255, 255, 255, 255, 255];
+        let mut out = Vec::new();
+        // Upscale x4: left edge stays black, right edge white, middle blends.
+        assert!(scale_into(&src, 2, 1, (0.0, 0.0, 2.0, 1.0), 8, 1, &mut out));
+        assert_eq!(out.len(), 8 * 4);
+        assert_eq!(&out[0..4], &[0, 0, 0, 255]);
+        assert_eq!(&out[28..32], &[255, 255, 255, 255]);
+        assert!(out[16] > 0 && out[16] < 255, "middle is interpolated");
+        // Crop to the right column only: everything is white.
+        assert!(scale_into(&src, 2, 1, (1.0, 0.0, 1.0, 1.0), 4, 1, &mut out));
+        assert!(out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|c| *c == [255, 255, 255, 255]));
+        // Inconsistent input (buffer shorter than its size) is refused.
+        assert!(!scale_into(
+            &src[..4],
+            2,
+            1,
+            (0.0, 0.0, 2.0, 1.0),
+            4,
+            1,
+            &mut out
+        ));
+    }
+
+    #[test]
+    fn retarget_scales_rescales_and_restores() {
+        let mut sb = SurfaceBuf {
+            rgba: vec![7, 8, 9, 255],
+            w: 1,
+            h: 1,
+            raw: None,
+        };
+        let plan = ViewPlan {
+            crop: (0.0, 0.0, 1.0, 1.0),
+            dw: 4,
+            dh: 3,
+        };
+        retarget(&mut sb, Some(plan), Vec::new());
+        assert_eq!((sb.w, sb.h, sb.rgba.len()), (4, 3, 4 * 3 * 4));
+        assert_eq!(sb.raw.as_ref().map(|r| (r.w, r.h)), Some((1, 1)));
+        // A new destination re-scales from the kept buffer.
+        let bigger = ViewPlan {
+            dw: 6,
+            dh: 2,
+            ..plan
+        };
+        retarget(&mut sb, Some(bigger), Vec::new());
+        assert_eq!((sb.w, sb.h, sb.rgba.len()), (6, 2, 6 * 2 * 4));
+        assert_eq!(&sb.rgba[0..4], &[7, 8, 9, 255]);
+        // Dropping the viewport gives the client's own buffer back.
+        retarget(&mut sb, None, Vec::new());
+        assert_eq!((sb.w, sb.h), (1, 1));
+        assert_eq!(sb.rgba, vec![7, 8, 9, 255]);
+        assert!(sb.raw.is_none());
+    }
+
     fn solid(w: u32, h: u32, px: [u8; 4]) -> SurfaceBuf {
         SurfaceBuf {
             rgba: px.repeat((w * h) as usize),
             w,
             h,
+            raw: None,
         }
     }
 

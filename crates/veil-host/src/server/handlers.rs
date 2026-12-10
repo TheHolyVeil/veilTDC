@@ -156,7 +156,16 @@ impl CompositorHandler for State {
                 // vanish until the client sends a supported buffer.
                 let old = self.surface_buffers.remove(&surface.id());
                 let old_size = old.as_ref().map(|b| (b.w, b.h));
-                let mut dest = old.map(|b| b.rgba).unwrap_or_default();
+                // A viewport-scaled entry keeps the client's own buffer in
+                // `raw`: that Vec is reused for the import, and the scaled one
+                // becomes the spare for the scaled output.
+                let (mut dest, mut spare, old_raw) = match old {
+                    Some(b) => match b.raw {
+                        Some(r) => (r.rgba, b.rgba, Some((r.w, r.h, r.plan))),
+                        None => (b.rgba, Vec::new(), None),
+                    },
+                    None => (Vec::new(), Vec::new(), None),
+                };
 
                 // Try shm first, then dmabuf.
                 let imported = with_buffer_contents(&buffer, |ptr, len, data| {
@@ -204,12 +213,37 @@ impl CompositorHandler for State {
                     } else {
                         None
                     }
+                })
+                // wp_single_pixel_buffer: neither shm nor dmabuf. A 1x1 source;
+                // the viewport plan below stretches it to the surface size.
+                .or_else(|| {
+                    let px =
+                        smithay::wayland::single_pixel_buffer::get_single_pixel_buffer(&buffer)
+                            .ok()?
+                            .rgba8888();
+                    dest.clear();
+                    dest.extend_from_slice(&px);
+                    Some((1, 1))
                 });
 
-                if let Some((w, h)) = imported {
+                if let Some((bw, bh)) = imported {
+                    // wp_viewporter crop/stretch and buffer_scale: the cache
+                    // entry is the logical surface, so layout, picking and
+                    // damage all see the size the client means.
+                    let mut sb = SurfaceBuf {
+                        rgba: dest,
+                        w: bw,
+                        h: bh,
+                        raw: None,
+                    };
+                    retarget(
+                        &mut sb,
+                        view_plan(surface, bw, bh),
+                        std::mem::take(&mut spare),
+                    );
+                    let (w, h) = (sb.w, sb.h);
                     tracing::debug!("commit {} → surface_buffers {}x{}", surface.id(), w, h);
-                    self.surface_buffers
-                        .insert(surface.id(), SurfaceBuf { rgba: dest, w, h });
+                    self.surface_buffers.insert(surface.id(), sb);
                     if let Some((m, r)) = toplevel_rect_for(self, surface) {
                         // Sector 3: a toplevel's first buffer opens it with
                         // a fade and a small rise.
@@ -246,8 +280,26 @@ impl CompositorHandler for State {
                         surface.id()
                     );
                     if let Some((w, h)) = old_size {
-                        self.surface_buffers
-                            .insert(surface.id(), SurfaceBuf { rgba: dest, w, h });
+                        let restored = match old_raw {
+                            Some((rw, rh, plan)) => SurfaceBuf {
+                                rgba: spare,
+                                w,
+                                h,
+                                raw: Some(Box::new(RawBuf {
+                                    rgba: dest,
+                                    w: rw,
+                                    h: rh,
+                                    plan,
+                                })),
+                            },
+                            None => SurfaceBuf {
+                                rgba: dest,
+                                w,
+                                h,
+                                raw: None,
+                            },
+                        };
+                        self.surface_buffers.insert(surface.id(), restored);
                     }
                 }
 
@@ -292,6 +344,12 @@ impl CompositorHandler for State {
                 // subsurface offset change could affect area outside its own
                 // parent toplevel's last-known rect, and this is infrequent
                 // enough that precise tracking here isn't worth the risk.
+                // A viewport or buffer_scale change needs no new buffer: re-scale
+                // the cached one (a no-op when the plan is unchanged).
+                if let Some(sb) = self.surface_buffers.get_mut(&surface.id()) {
+                    let (bw, bh) = sb.raw.as_ref().map_or((sb.w, sb.h), |r| (r.w, r.h));
+                    retarget(sb, view_plan(surface, bw, bh), Vec::new());
+                }
                 CAUSE_NONE.fetch_add(1, Ordering::Relaxed);
                 mark_dirty_full(self);
             }

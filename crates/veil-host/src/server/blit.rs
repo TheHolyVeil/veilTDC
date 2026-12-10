@@ -220,6 +220,167 @@ pub(super) fn shm_to_rgba_into(
     Some((w as u32, h as u32))
 }
 
+/// The mapping from a surface's imported buffer (`bw` x `bh` pixels) to its
+/// logical size, from wp_viewporter (source crop, destination size) and
+/// buffer_scale. `None` when the buffer already is the surface: no viewport
+/// and scale 1, or a result that would be over the size limit.
+/// buffer_transform is not applied.
+pub(super) fn view_plan(surface: &WlSurface, bw: u32, bh: u32) -> Option<ViewPlan> {
+    use smithay::wayland::compositor::SurfaceAttributes;
+    use smithay::wayland::viewporter::ViewportCachedState;
+    let (src, dst, scale) = with_states(surface, |s| {
+        let v = *s.cached_state.get::<ViewportCachedState>().current();
+        let scale = s
+            .cached_state
+            .get::<SurfaceAttributes>()
+            .current()
+            .buffer_scale
+            .max(1);
+        (v.src, v.dst, scale as f64)
+    });
+    let full = (0.0, 0.0, bw as f64, bh as f64);
+    let crop = match src {
+        Some(r) => {
+            let c = (
+                r.loc.x * scale,
+                r.loc.y * scale,
+                r.size.w * scale,
+                r.size.h * scale,
+            );
+            // A source rectangle outside the buffer is a client error:
+            // show the whole buffer instead of sampling out of bounds.
+            if c.2 > 0.0
+                && c.3 > 0.0
+                && c.0 >= 0.0
+                && c.1 >= 0.0
+                && c.0 + c.2 <= full.2 + 1e-6
+                && c.1 + c.3 <= full.3 + 1e-6
+            {
+                c
+            } else {
+                full
+            }
+        }
+        None => full,
+    };
+    let (dw, dh) = match dst {
+        Some(d) if d.w > 0 && d.h > 0 => (d.w as u32, d.h as u32),
+        _ if src.is_some() => (
+            (crop.2 / scale).round().max(1.0) as u32,
+            (crop.3 / scale).round().max(1.0) as u32,
+        ),
+        _ => (
+            (bw as f64 / scale).ceil().max(1.0) as u32,
+            (bh as f64 / scale).ceil().max(1.0) as u32,
+        ),
+    };
+    if crop == full && (dw, dh) == (bw, bh) {
+        return None;
+    }
+    surface_size_ok(dw as usize, dh as usize).then_some(ViewPlan { crop, dw, dh })
+}
+
+/// Bilinear resample of the `crop` region of premultiplied RGBA `src` to
+/// `dw` x `dh`, into `out`. Edge samples clamp to the crop so nothing from
+/// outside it bleeds in. A 1x1 source (wp_single_pixel_buffer) is a plain
+/// fill. `false` (and `out` untouched) when the input is inconsistent.
+pub(super) fn scale_into(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    crop: (f64, f64, f64, f64),
+    dw: u32,
+    dh: u32,
+    out: &mut Vec<u8>,
+) -> bool {
+    let (sw, sh, dw, dh) = (sw as usize, sh as usize, dw as usize, dh as usize);
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 || src.len() < sw * sh * 4 {
+        return false;
+    }
+    out.clear();
+    out.resize(dw * dh * 4, 0);
+    if sw == 1 && sh == 1 {
+        let px = [src[0], src[1], src[2], src[3]];
+        for c in out.as_chunks_mut::<4>().0 {
+            *c = px;
+        }
+        return true;
+    }
+    // Sample positions per axis: (index, next index, weight 0..=255).
+    let axis = |start: f64, len: f64, n: usize, dn: usize| -> Vec<(usize, usize, u32)> {
+        let lo = (start.floor().max(0.0) as usize).min(n - 1);
+        let hi = ((start + len).ceil() as usize)
+            .saturating_sub(1)
+            .clamp(lo, n - 1);
+        (0..dn)
+            .map(|d| {
+                let f =
+                    (start + (d as f64 + 0.5) * len / dn as f64 - 0.5).clamp(lo as f64, hi as f64);
+                let i0 = f.floor() as usize;
+                (i0, (i0 + 1).min(hi), ((f - i0 as f64) * 256.0) as u32)
+            })
+            .collect()
+    };
+    let xs = axis(crop.0, crop.2, sw, dw);
+    let ys = axis(crop.1, crop.3, sh, dh);
+    let stride = sw * 4;
+    for (dy, &(y0, y1, wy)) in ys.iter().enumerate() {
+        let r0 = &src[y0 * stride..y0 * stride + stride];
+        let r1 = &src[y1 * stride..y1 * stride + stride];
+        let row = &mut out[dy * dw * 4..(dy + 1) * dw * 4];
+        for (dx, &(x0, x1, wx)) in xs.iter().enumerate() {
+            for c in 0..4 {
+                let top = r0[x0 * 4 + c] as u32 * (256 - wx) + r0[x1 * 4 + c] as u32 * wx;
+                let bot = r1[x0 * 4 + c] as u32 * (256 - wx) + r1[x1 * 4 + c] as u32 * wx;
+                row[dx * 4 + c] = ((top * (256 - wy) + bot * wy) >> 16) as u8;
+            }
+        }
+    }
+    true
+}
+
+/// Bring a cache entry in line with `plan`. The first scale parks the
+/// client's buffer in `raw`; later calls re-scale from it (nothing is done
+/// when the plan is unchanged), and `None` gives the unscaled buffer back.
+/// `spare` is a Vec to reuse for the scaled pixels. If scaling fails the
+/// entry is left as it was.
+pub(super) fn retarget(sb: &mut SurfaceBuf, plan: Option<ViewPlan>, spare: Vec<u8>) {
+    match (plan, sb.raw.take()) {
+        (None, None) => {}
+        (None, Some(raw)) => {
+            sb.rgba = raw.rgba;
+            sb.w = raw.w;
+            sb.h = raw.h;
+        }
+        (Some(p), Some(mut raw)) => {
+            if raw.plan != p {
+                let mut out = std::mem::take(&mut sb.rgba);
+                if scale_into(&raw.rgba, raw.w, raw.h, p.crop, p.dw, p.dh, &mut out) {
+                    raw.plan = p;
+                    sb.w = p.dw;
+                    sb.h = p.dh;
+                }
+                sb.rgba = out;
+            }
+            sb.raw = Some(raw);
+        }
+        (Some(p), None) => {
+            let mut out = spare;
+            if scale_into(&sb.rgba, sb.w, sb.h, p.crop, p.dw, p.dh, &mut out) {
+                let rgba = std::mem::replace(&mut sb.rgba, out);
+                sb.raw = Some(Box::new(RawBuf {
+                    rgba,
+                    w: sb.w,
+                    h: sb.h,
+                    plan: p,
+                }));
+                sb.w = p.dw;
+                sb.h = p.dh;
+            }
+        }
+    }
+}
+
 /// Alpha-over blit `src` onto `back` at `(x, y)`, limited to `clip` (and to
 /// the back buffer, whatever `clip` says). Damage-limited compositing passes
 /// the frame's damage rect here, so pixels outside it are never touched.

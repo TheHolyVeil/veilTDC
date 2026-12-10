@@ -348,6 +348,9 @@ pub struct State {
     pub _wlr_data_control: smithay::wayland::selection::wlr_data_control::DataControlState,
     pub _ext_data_control: smithay::wayland::selection::ext_data_control::DataControlState,
     pub _cursor_shape: CursorShapeManagerState,
+    pub _xdg_dialog: smithay::wayland::shell::xdg::dialog::XdgDialogState,
+    pub _content_type: smithay::wayland::content_type::ContentTypeState,
+    pub _single_pixel: smithay::wayland::single_pixel_buffer::SinglePixelBufferState,
     pub _pointer_constraints: PointerConstraintsState,
     pub _relative_pointer: RelativePointerManagerState,
     pub _idle_inhibit: IdleInhibitManagerState,
@@ -618,6 +621,29 @@ pub struct SurfaceBuf {
     pub rgba: Vec<u8>,
     pub w: u32,
     pub h: u32,
+    /// Set while the surface is viewport-scaled (wp_viewporter crop/stretch or
+    /// buffer_scale): `rgba`/`w`/`h` are then the scaled logical surface, and
+    /// this keeps the client's own buffer so a viewport-only commit can
+    /// re-scale without a new attach.
+    pub raw: Option<Box<RawBuf>>,
+}
+
+/// The client's buffer as imported, before viewport scaling, and the plan it
+/// was scaled with.
+pub struct RawBuf {
+    pub rgba: Vec<u8>,
+    pub w: u32,
+    pub h: u32,
+    pub plan: ViewPlan,
+}
+
+/// How a surface's buffer maps to its logical size: the source crop in buffer
+/// pixels `(x, y, w, h)` stretched to `dw` x `dh`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct ViewPlan {
+    pub crop: (f64, f64, f64, f64),
+    pub dw: u32,
+    pub dh: u32,
 }
 
 impl State {
