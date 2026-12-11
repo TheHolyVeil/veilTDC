@@ -299,6 +299,13 @@ pub fn run(
     let _cursor_shape = CursorShapeManagerState::new::<State>(&dh);
     let _xdg_dialog = smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<State>(&dh);
     let _content_type = smithay::wayland::content_type::ContentTypeState::new::<State>(&dh);
+    // Any client may inject keys (wtype, on-screen keyboards, IMEs), as on sway:
+    // the keys go straight to the focused client, past Veil's own keybinds.
+    let _virtual_kb = smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState::new::<
+        State,
+        _,
+    >(&dh, |_client| true);
+    let xdg_foreign = smithay::wayland::xdg_foreign::XdgForeignState::new::<State>(&dh);
     let _single_pixel =
         smithay::wayland::single_pixel_buffer::SinglePixelBufferState::new::<State>(&dh);
     let _pointer_constraints = PointerConstraintsState::new::<State>(&dh);
@@ -470,6 +477,8 @@ pub fn run(
         _cursor_shape,
         _xdg_dialog,
         _content_type,
+        _virtual_kb,
+        xdg_foreign,
         _single_pixel,
         _pointer_constraints,
         _relative_pointer,

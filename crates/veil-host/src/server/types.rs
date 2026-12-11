@@ -350,6 +350,8 @@ pub struct State {
     pub _cursor_shape: CursorShapeManagerState,
     pub _xdg_dialog: smithay::wayland::shell::xdg::dialog::XdgDialogState,
     pub _content_type: smithay::wayland::content_type::ContentTypeState,
+    pub _virtual_kb: smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState,
+    pub xdg_foreign: smithay::wayland::xdg_foreign::XdgForeignState,
     pub _single_pixel: smithay::wayland::single_pixel_buffer::SinglePixelBufferState,
     pub _pointer_constraints: PointerConstraintsState,
     pub _relative_pointer: RelativePointerManagerState,

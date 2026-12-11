@@ -603,13 +603,20 @@ mod tests {
         ));
 
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-        // Let the kernel deliver it, then tick: exit is noticed, backoff starts.
-        std::thread::sleep(Duration::from_millis(150));
-        assert!(sup.tick(t0).is_empty());
-        assert!(matches!(
+        // Poll until the kernel has delivered it and tick notices the exit
+        // (backoff starts). A fixed sleep here was flaky under a loaded run.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !matches!(
             sup.get("bar").unwrap().state,
             SupervisorState::Backoff { .. }
-        ));
+        ) {
+            assert!(sup.tick(t0).is_empty());
+            assert!(
+                Instant::now() < deadline,
+                "the killed child's exit was never noticed"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(
             !sup.is_supervised_pid(pid),
             "a dead child is no longer trusted"

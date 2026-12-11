@@ -210,6 +210,12 @@ impl smithay::wayland::shell::xdg::dialog::XdgDialogHandler for State {
     }
 }
 
+impl smithay::wayland::xdg_foreign::XdgForeignHandler for State {
+    fn xdg_foreign_state(&mut self) -> &mut smithay::wayland::xdg_foreign::XdgForeignState {
+        &mut self.xdg_foreign
+    }
+}
+
 delegate_compositor!(State);
 delegate_cursor_shape!(State);
 delegate_data_device!(State);
@@ -233,4 +239,6 @@ delegate_presentation!(State);
 smithay::delegate_xdg_dialog!(State);
 smithay::delegate_content_type!(State);
 smithay::delegate_single_pixel_buffer!(State);
+smithay::delegate_virtual_keyboard_manager!(State);
+smithay::delegate_xdg_foreign!(State);
 smithay::delegate_layer_shell!(State);
